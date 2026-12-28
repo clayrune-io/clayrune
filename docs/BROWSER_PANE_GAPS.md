@@ -1,5 +1,106 @@
 # Browser pane — gap list vs. a real browser
 
+## 2026-12-28: sound and passkeys (MC-1315 part c)
+
+Measured on Windows build 26300 with the real pane launcher, CDP pipe and
+`--headless=new`. Installed Chrome was 159.0.8154.113 and Playwright Chromium
+was 151.0.7922.34. Each run used a fresh throwaway profile, a secure-context
+`http://localhost` page and trusted input. The probes left the Runtime domain
+disabled. The two engines ran in parallel. Tones lasted 0.9 seconds per source
+at about −60 dBFS. Host output was measured on the browser process tree's
+Windows render session using the default multimedia endpoint meter, without
+listening to or recording the host mix. [Windows audio metering](https://learn.microsoft.com/en-us/windows/win32/api/endpointvolume/nf-endpointvolume-iaudiometerinformation-getpeakvalue)
+
+| Probe | Installed Chrome 159 | Playwright Chromium 151 |
+|---|---|---|
+| Media without a gesture | `play()` rejected with `NotAllowedError`. AudioContext suspended | Same |
+| Media after a click | `play()` resolved. Media advanced about 0.37 s in 0.4 s | Resolved and advanced 0.36–0.37 s |
+| Web Audio after a click | Context running. Clock advanced about 0.40 s | Running. Clock advanced 0.40–0.41 s |
+| Host render endpoint | Unmuted session, peaks 0.000916 for media and 0.001 for Web Audio | Same |
+| Same launch with `--mute-audio` | Both peaks zero. Media time, element mute/volume and context state still behaved as above | Same |
+| `Page.startScreenRecording({audio:true})` | Target audio in AV1/Opus fragmented MP4. Header alone at 2.4 s, media after stop | Command absent |
+
+### Sound today and options
+
+The page's observations match Chrome's documented fresh-origin autoplay
+behavior. A headed control was not run. [Chrome autoplay policy](https://developer.chrome.com/blog/autoplay)
+
+The pane sends JPEG frames to the viewer, with no audio track. Both engines
+send unmuted sound to the host's default audio endpoint. A remote viewer hears
+nothing through the pane while people at the host can hear the page at ordinary
+volume. The mute flag is one launch-line change for a fresh browser instance.
+It also silences local playback, sibling and agent tabs in the same process,
+and Chrome 159's DevTools recording. Choosing silence only for an exclusively
+remote pane takes scoping and lifecycle work because local and remote viewers
+can share an already-running instance.
+
+| Route | Windows headless | macOS and Linux headless | Latency, bandwidth, dependencies and risk |
+|---|---|---|---|
+| Native CDP tab recording | Chrome 159 measured. One visible tab was recorded while a sibling and a real background agent-read tab played distinct tones in the same Chromium. All three reported successful playback. Decoded audio contained the target's 431 Hz signal. The 877/1031 Hz bins were 83/103 dB below it. Under `--mute-audio`, the recording decoded to silence. Chromium 151 lacks the command. | Source uses the target's Chromium audio group and compositor, with screen-capture and AV1/libaom build gates. The source suggests support on both platforms for capable builds. Measurements were Windows-only. | Before stop, `IO.read` returned only the 36-byte MP4 file-type header at 2.4 s. After stop, two quiet test clips averaged 62–117 kbit/s total, 48–99 kbit/s Opus, before transport/base64. Live playback and tunnel latency are unmeasured. Chrome needs no extra installation to capture. The probe used ffprobe/FFmpeg only to inspect recorded bytes. Live use would need reliable fragment delivery, media demux or compatible viewer decoding, lifecycle limits and a separate host-suppression strategy. Medium investigation, large live feature. [Chromium implementation](https://chromium.googlesource.com/chromium/src/+/main/content/browser/devtools/protocol/media_recorder.cc) |
+| Packaged MV3 extension, `chrome.tabCapture` into an offscreen document | API and full-headless extension support documented. Capture was not measured on either engine. | Same documentation applies to full desktop Chromium builds. Capture on both platforms is unmeasured. | Audio-only stream is tab-scoped and Chrome suppresses local playback of that tab by default. Runs outside the site's JS world and needs no Runtime domain, but page-level detectability and capture of protected media are unverified. Needs an installed extension and a trusted human start tied to the current tab, then Opus encoding/transport and viewer playback. Stable Chrome 137+ removed unpacked command-line loading. Automatic deployment and invocation in the pane need validation. Design budget 80–250 ms on LAN and 64–128 kbit/s stereo Opus plus framing and network overhead. Large. [Tab capture](https://developer.chrome.com/docs/extensions/reference/api/tabCapture) · [Headless extensions](https://playwright.dev/docs/chrome-extensions) · [Chrome installation change](https://developer.chrome.com/blog/extension-news-june-2025) · [Opus rates](https://www.rfc-editor.org/rfc/rfc7587.html) |
+| OS process capture or a dedicated audio sink | Host output verified. WASAPI application loopback can include one process tree (Windows build 20348+). Capture itself is unmeasured. Default endpoint loopback mixes all apps. | macOS 14.2+ Core Audio process taps need audio-recording consent. ScreenCaptureKit filters audio by app. Linux PipeWire/PulseAudio can monitor a dedicated sink with a running user audio service. Both documentation only. | A browser process tree or audio sink includes all tabs routed there, including agent tabs. Chromium's audio service was a child in the Windows probe. Meets isolation only with a dedicated browser/audio boundary for the visible tab, which changes tab and signed-in context handling. Needs native capture code or a configured user audio service, plus encoding and transport. Same Opus bandwidth and LAN latency budget as extension, with OS-specific startup and buffer cost unmeasured. Large and high risk. [Microsoft loopback](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/) · [Core Audio taps](https://developer.apple.com/documentation/CoreAudio/capturing-system-audio-with-core-audio-taps) · [ScreenCaptureKit](https://developer.apple.com/videos/play/wwdc2022/10156/?time=341) · [PipeWire loopback](https://docs.pipewire.org/page_module_loopback.html) |
+
+Page-side media hooks or `getDisplayMedia()` require a page-visible API or
+change the page's media behavior, and general CDP screencast and Media events
+carry images and diagnostics. These routes do not meet the requirements.
+Neither tab-level candidate has established invisibility to every site.
+Cast mirroring requires a Cast sink and does not expose a track to the pane.
+[Cast protocol](https://chromedevtools.github.io/devtools-protocol/tot/Cast/)
+
+An eventual stream needs a viewer gesture for playback, explicit ownership of
+the selected human tab, revocation on switch or disconnect, and measured A/V
+offset and tunnel bandwidth. Uncompressed 48 kHz stereo 16-bit PCM would
+consume 1.54 Mbit/s before framing.
+
+**Recommendation for Dave.** Consider scoped host mute as the small privacy
+fix. For remote listening, test the extension's audio-only design first
+because it can suppress host playback while retaining a per-tab stream. Keep
+CDP recording as a Chrome-only candidate if fragment cadence and independent
+host suppression can be demonstrated. An OS mix is unsuitable for the
+shared-browser design.
+
+### Passkeys today and options
+
+The page saw `PublicKeyCredential` on both builds.
+`isUserVerifyingPlatformAuthenticatorAvailable()` and
+`isConditionalMediationAvailable()` both returned true. On both builds,
+`getClientCapabilities()` returned true for `conditionalCreate`,
+`conditionalGet`, `userVerifyingPlatformAuthenticator`,
+`passkeyPlatformAuthenticator`, and `hybridTransport`. Those answers do not
+establish that the pane can display or control a native prompt.
+
+| WebAuthn request | Installed Chrome 159 | Playwright Chromium 151 |
+|---|---|---|
+| Platform `create()`, resident key and UV required | Windows Security opened “Save your passkey” on the host for the localhost fixture. The page returned `AbortError` at 1,212 ms. The OS dialog stayed open after abort and browser exit. | `NotAllowedError` at 22 ms. Recorded no new dialog during this request. Chrome's concurrent dialog was already present at Chromium's host baseline, so this does not establish Chromium behavior with an idle Windows broker. |
+| Cross-platform `create()`, resident key and UV required | `NotAllowedError` at 4 ms | `NotAllowedError` at 18 ms |
+| Discoverable `get()`, UV required | `NotAllowedError` at 41 ms | `NotAllowedError` at 50 ms |
+| `get()` with USB transport hint and synthetic credential ID | `NotAllowedError` at 3 ms | `NotAllowedError` at 18 ms |
+| Conditional `get()` with a passkey autofill field | Pending until test abort, `AbortError` at 1,209 ms | Pending until test abort, `AbortError` at 1,213 ms |
+| Page input after each result | Trusted click beacon in 1.5–3.1 ms | Trusted click beacon in 1.3–1.9 ms |
+
+Each credential call had a 1.2 s page-side abort and a 3 s request timeout
+hint. Neither engine returned a credential. The input desktop stayed
+`Default` during polling. The other calls ran while the Chrome platform
+create dialog could still occupy the Windows credential broker. The Chrome dialog remained on the host after the
+browser exited, outside the screencast. Windows refused the targeted close and
+UI Automation access. The dialog remained visible after targeted input. The fixture never selected
+Continue and no credential was saved. The operator was asked to cancel the
+specific localhost prompt. The probe used only localhost on Windows. Real security keys, remote phones,
+macOS and Linux authenticators are unmeasured. The probe does not measure how
+long a site without an abort waits or whether a provider-specific sign-in
+works.
+
+| Option | Size and limits |
+|---|---|
+| Explain the limitation and offer the site's own alternate sign-in flow or open the verified site on the viewing device | Small. A static help/status notice is feasible now. A prompt-specific notice needs a reliable native event. Page capability checks would yield false positives, and the measured Windows dialog appeared outside the pane. A sign-in on the viewing device creates a separate browser session unless the site explicitly supports a handoff. |
+| Cancel the pending request | Medium investigation. The site can abort its own promise. The probe demonstrates that page abort and browser close did not dismiss the OS dialog. The documented CDP WebAuthn domain handles virtual authenticators. No native observation or cancel command was identified. A dashboard cancel should promise native dismissal only after an authenticated, request-bound browser/OS control proves it. |
+| Use the viewing device's authenticator for the remote session | Large and security-sensitive. Native FIDO hybrid QR requires browser UI, a compatible phone, and BLE proximity to the browser host, so a tunnel alone does not make it work. A supported remote desktop with native WebAuthn redirection is a separate deployment option, with client/host constraints. No remotely completing in-pane flow was verified. [WebAuthn](https://www.w3.org/TR/webauthn-3/) · [FIDO hybrid](https://fidoalliance.org/passkeys/) · [Microsoft redirection](https://learn.microsoft.com/en-us/azure/virtual-desktop/redirection-configure-webauthn) |
+| DevTools virtual authenticator | Small for a disposable test fixture, unacceptable as a remote sign-in substitute. Enabling the domain changes authenticator behavior, even with `enableUI`. It stores exportable private keys and can simulate presence and verification, changing what the relying party's result proves. The probe did not enable it. [Chromium handler](https://chromium.googlesource.com/chromium/src/+/main/content/browser/devtools/protocol/webauthn_handler.cc) · [WebAuthn CDP schema](https://chromedevtools.github.io/devtools-protocol/tot/WebAuthn/) |
+
+**Recommendation for Dave.** A clear limitation notice is the smallest
+honest offer. Defer a Cancel control and remote completion until a supported
+native ceremony path is proven, including cleanup after abort.
+
 ## 2026-12-28: native save picker notice (MC-1315)
 
 At 390 and 1280, Chrome 159 and Playwright Chromium 151 expose
@@ -162,7 +263,7 @@ Chrome and Chromium, not measured).
 | Drag and drop, PDF viewer, pointer lock | work |
 | Fullscreen | the page is told 1920x1024 whatever the pane size |
 
-Not measured yet: sound (no audio path exists in the code) and passkey prompts.
+See the [2026-12-28 sound and passkeys measurements](#2026-12-28-sound-and-passkeys-mc-1315-part-c).
 
 Build order: (1) installed Chrome, (2) dropdowns and date/colour pickers,
 permission questions, HTTP sign-in, (3) save, print, app links, fullscreen,
