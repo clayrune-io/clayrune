@@ -101,7 +101,7 @@ def events(session, *, allow_chat_grant=True) -> Iterator[tuple[str, Any, Any]]:
     freeze), so downloads_seq is the ONLY way progress or completion reaches the pane; tabs and
     dialogs are the same pattern."""
     last = last_dl = last_tabs = last_dialog = last_file_chooser = -1
-    last_select_menu = 0
+    picker_sequences = dict.fromkeys(('select_menu', 'date_picker', 'date_picker_failed'), (0, None))
     last_http_signin = (0, None)
     last_notice = outcomes.checkpoint(session)
     fps = max_fps()
@@ -163,11 +163,18 @@ def events(session, *, allow_chat_grant=True) -> Iterator[tuple[str, Any, Any]]:
             fc = session.get('file_chooser')
             yield ('msg', {'file_chooser': {'mode': fc.get('mode')} if fc else None}, None)
             sent = True
-        if (menu_seq := session.get('select_menu_seq', 0)) != last_select_menu:
-            last_select_menu = menu_seq
-            menu = session.get('select_menu')
-            yield ('msg', {'select_menu': menu if menu and menu['target_id'] == session.get('active_target_id') else None}, None)
-            sent = True
+        for kind, previous in picker_sequences.items():
+            active = session.get('active_target_id')
+            stamp = (session.get(kind + '_seq', 0), active)
+            if stamp[0] and stamp != previous:
+                picker_sequences[kind] = stamp
+                data = session.get(kind)
+                tab = (session.get('tabs') or {}).get(active) or {}
+                disposition = (session.get('page_disposition') or {}).get(active)
+                visible = (data and data['target_id'] == active and not tab.get('agent_control')
+                           and disposition not in ('agent-control', 'agent-popup', 'hidden'))
+                yield ('msg', {kind: data if visible else None}, None)
+                sent = True
         http_seq = session.get('http_signin_seq', 0)
         if http_seq and (stamp := (http_seq, session.get('active_target_id'))) != last_http_signin:
             last_http_signin = stamp

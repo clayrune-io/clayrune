@@ -1966,7 +1966,7 @@ def _run_cdp(session):
                                      session_id=fc_sid)
                             session['file_chooser'] = None
                             _bump(session, 'file_chooser_seq')
-                        elif method == '_select_menu_answer':
+                        elif method in ('_select_menu_answer', '_date_picker_answer'):
                             pickers.answer(params)
                         elif method == '_http_signin_answer':
                             http_signin.start(params['id'])

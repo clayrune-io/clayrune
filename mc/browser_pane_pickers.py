@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from flask import Blueprint, jsonify, request
 
-from mc import state
+from mc import browser_pane_date_picker as dates, state
 from mc.browser_route_access import dashboard_only, refuse_unresolved_dashboard
 from mc.browser_stream import bump
 
@@ -40,6 +40,7 @@ class Menu:
     object_id: str
     group: str
     data: dict[str, Any]
+    kind: str = 'select_menu'
 
 
 def _tab_allowed(pane: dict[str, Any], target: str) -> bool:
@@ -74,10 +75,12 @@ class SelectMenus:
             return
         try:
             method, params, sid = next(self.flow) if result is None else self.flow.send(result)
+            self.waiting = self.send(method, params, session_id=sid)
         except StopIteration:
             self._stop_flow()
-        else:
-            self.waiting = self.send(method, params, session_id=sid)
+        except Exception as exc:
+            print(f'[browser] native picker failed: {type(exc).__name__}', flush=True)
+            self.clear()
 
     def _stop_flow(self) -> None:
         self.waiting = None
@@ -86,9 +89,15 @@ class SelectMenus:
             self.flow = None
         if self.probe_group is not None:
             group, sessions = self.probe_group
-            for sid in sessions:
-                self.send('Runtime.releaseObjectGroup', {'objectGroup': group}, session_id=sid)
             self.probe_group = None
+            for sid in sessions:
+                self._release(group, sid)
+
+    def _release(self, group: str, sid: str | None) -> None:
+        try:
+            self.send('Runtime.releaseObjectGroup', {'objectGroup': group}, session_id=sid)
+        except Exception as exc:
+            print(f'[browser] native picker object release failed: {type(exc).__name__}', flush=True)
 
     def _start(self, flow: Flow, target: str) -> None:
         self.flow = flow
@@ -111,8 +120,12 @@ class SelectMenus:
             self.clear()
 
     def after_input(self, method: str, params: dict[str, Any], input_id: int) -> None:
-        if (method != 'Input.dispatchMouseEvent' or params.get('type') != 'mouseReleased'
-                or params.get('button') != 'left'):
+        click = (method == 'Input.dispatchMouseEvent' and params.get('type') == 'mouseReleased'
+                 and params.get('button') == 'left')
+        key = (method == 'Input.dispatchKeyEvent' and params.get('type') == 'keyUp'
+               and (params.get('key') in ('F4', 'Enter', ' ')
+                    or (params.get('key') == 'ArrowDown' and params.get('modifiers', 0) & 1)))
+        if not (click or key):
             return
         target = self.pane.get('active_target_id')
         if isinstance(target, str) and _tab_allowed(self.pane, target):
@@ -147,17 +160,16 @@ class SelectMenus:
                     return
             result = yield self._snapshot(sid, oid)
             if data := result.get('result', {}).get('value'):
-                data['id'] = group
-                data['target_id'] = target
-                self.menu = Menu(target, document, sid, oid, group, data)
-                self.probe_group = None  # Retain the selected element until answer or dismissal.
-                for other in sessions - {sid}:
-                    self.send('Runtime.releaseObjectGroup', {'objectGroup': group}, session_id=other)
-                self.pane['select_menu'] = data
-                bump(self.pane, 'select_menu_seq')
+                self._publish(Menu(target, document, sid, oid, group, data), sessions)
                 return
             result = yield ('DOM.describeNode', {'objectId': oid, 'depth': 0, 'pierce': True}, sid)
             node = result.get('node', {})
+            attrs = node.get('attributes', [])
+            if node.get('nodeName') == 'INPUT' and dates.has_date_type(attrs):
+                data = yield from dates.open_picker(sid, oid, tab.get('session_id'))
+                if data:
+                    self._publish(Menu(target, document, sid, oid, group, data, 'date_picker'), sessions)
+                return
             if node.get('frameId') and node.get('nodeName') in ('IFRAME', 'FRAME'):
                 frame_id = node['frameId']
                 oid = None
@@ -175,6 +187,15 @@ class SelectMenus:
             else:
                 return
 
+    def _publish(self, menu: Menu, sessions: set[str | None]) -> None:
+        self.probe_group = None
+        for other in sessions - {menu.sid}:
+            self._release(menu.group, other)
+        menu.data.update(id=menu.group, target_id=menu.target)
+        self.menu = menu
+        self.pane[menu.kind] = menu.data
+        bump(self.pane, menu.kind + '_seq')
+
     @staticmethod
     def _snapshot(sid: str | None, oid: str) -> Command:
         return ('Runtime.callFunctionOn', {'objectId': oid, 'functionDeclaration': _SNAPSHOT,
@@ -182,10 +203,26 @@ class SelectMenus:
 
     def answer(self, params: dict[str, Any]) -> None:
         menu = self.menu
-        if menu is None or menu.data is not params['menu'] or not _tab_allowed(self.pane, menu.target):
+        if (menu is None or self.flow is not None or menu.data is not params['menu']
+                or not _tab_allowed(self.pane, menu.target)):
             return
-        self._stop_flow()
-        self._start(self._answer(menu, params['index']), menu.target)
+        if self.pane['tabs'][menu.target].get('loader_id') != menu.document:
+            self.clear()
+            return
+        flow = self._answer_date(menu, params['value']) if menu.kind == 'date_picker' else self._answer(menu, params['index'])
+        self._start(flow, menu.target)
+
+    def _answer_date(self, menu: Menu, value: str | None) -> Flow:
+        applied = value is None
+        try:
+            if value is not None:
+                key_sid = self.pane['tabs'][menu.target].get('session_id')
+                applied = yield from dates.apply(menu.data, value, menu.sid, menu.object_id, key_sid)
+        finally:
+            self._dismiss(menu)
+            if not applied:
+                self.pane['date_picker_failed'] = {'id': menu.group, 'target_id': menu.target}
+                bump(self.pane, 'date_picker_failed_seq')
 
     def _answer(self, menu: Menu, index: int | None) -> Flow:
         try:
@@ -211,11 +248,13 @@ class SelectMenus:
             self._dismiss(menu)
 
     def _dismiss(self, menu: Menu) -> None:
-        self.send('Runtime.releaseObjectGroup', {'objectGroup': menu.group}, session_id=menu.sid)
+        self._release(menu.group, menu.sid)
         if self.menu is menu:
             self.menu = None
-            if self.pane.pop('select_menu', None) is not None:
-                bump(self.pane, 'select_menu_seq')
+            if menu.kind == 'date_picker':
+                self.pane.pop('date_picker_pending', None)
+            if self.pane.pop(menu.kind, None) is not None:
+                bump(self.pane, menu.kind + '_seq')
 
     def event(self, message: dict[str, Any]) -> bool:
         method = message.get('method')
@@ -228,9 +267,14 @@ class SelectMenus:
             for frame, sid in tuple(self.frames.items()):
                 if sid == params.get('sessionId'):
                     self.frames.pop(frame)
-        if self.target and (not _tab_allowed(self.pane, self.target)
-                            or (method == 'Page.frameNavigated' and self.menu is not None
-                                and message.get('sessionId') == self.menu.sid)):
+        target = self.target
+        menu = self.menu
+        navigated = (target and method == 'Page.frameNavigated'
+                     and (message.get('sessionId') == self.pane.get('tabs', {}).get(target, {}).get('session_id')
+                          or (menu is not None and message.get('sessionId') == menu.sid)))
+        detached = (menu is not None and method == 'Target.detachedFromTarget'
+                    and params.get('sessionId') == menu.sid)
+        if target and (not _tab_allowed(self.pane, target) or navigated or detached):
             self.clear()
         if self.waiting is not None and message.get('id') == self.waiting:
             if 'error' in message or monotonic() >= self.deadline:
@@ -246,6 +290,8 @@ class SelectMenus:
 
 
 def register_routes(bp: Blueprint) -> None:
+    dates.register_routes(bp, _tab_allowed)
+
     @bp.post('/api/browser/select-menu')
     @dashboard_only('answer a browser select menu')
     def answer_select_menu():

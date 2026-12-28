@@ -41,6 +41,16 @@ import json  # noqa: E402
 from mc import state  # noqa: E402
 state.CONFIG.update(json.loads(os.environ.get('MC_BENCH_CONFIG') or '{}'))
 
+if os.environ.get('MC_SMOKE_LANG_CONTROLS'):
+    from mc import browser_display_flags
+    _display_args = browser_display_flags.display_args
+
+    def _language_aware_args(*args, **kwargs):
+        return [*_display_args(*args, **kwargs),
+                '--enable-blink-features=LangAttributeAwareFormControlUI']
+
+    browser_display_flags.display_args = _language_aware_args
+
 br._profiles_root = lambda: str(tmp / 'profiles')
 br._named_profiles_root = lambda: str(tmp / 'profiles_named')
 br._downloads_root = lambda: str(tmp / 'downloads')
@@ -153,6 +163,12 @@ def _registered():
     return {'registered': [dict(v, pid=k) for k, v in registered.items()]}
 
 
+@app.route('/_harness/date-picker/<sid>')
+def _date_picker(sid):
+    prompt = browser_sessions.get(sid, {}).get('date_picker') or {}
+    return {key: prompt.get(key) for key in ('id', 'target_id')}
+
+
 @app.route('/_harness/device/<sid>')
 def _device_state(sid):
     session = browser_sessions.get(sid)
@@ -173,6 +189,7 @@ def _shell():
     <body style="margin:0;background:#333">
     <div id="modal-layer"></div><div id="minimized-tray"></div>
     <script>window.nextModalZ = 100;
+      window.showToast ??= text => document.body.dataset.toast = text;
       // What live-connections.js reads from index.html; the pane asks it for its stream.
       var openModals = new Map(), focusedModalId = null, agentEventSources = {},
         activeAgentTab = {}, splitAgentTab = {}, _sendInFlight = {};</script>

@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-28] - Browser pane shows website date and time pickers
+
+- Open a native date, time, date-and-time, month, or week picker from the desktop or phone pane. Apply a choice within the site's limits, or clear an optional field. The page receives Chromium's trusted keyboard edits.
+
 ## [2026-12-28] - Browser pane shows the address that failed
 
 - When a page fails to load, the address bar shows the site's address, including on an HTTP sign-in error page.

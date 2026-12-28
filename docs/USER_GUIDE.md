@@ -2248,6 +2248,14 @@ Update.
 
 Tap or click a website dropdown to open its options in the pane. Scroll to see the rest of a long list, choose an available option, or select **Cancel**. On a keyboard, use the arrow keys and Enter or press Escape to close the list. Multiple-selection lists that show their options on the page still use the site's controls.
 
+### Pick a website date or time
+
+Tap or click the picker icon on a native date, time, date-and-time, month,
+or week field. Choose or enter a value and select **Apply**. The picker starts
+with the field's current value and respects the site's limits and increments.
+**Clear** is available on optional fields. **Cancel** closes the picker.
+If the site rejects the entry, the pane asks you to check the field.
+
 ### Answer a website's HTTP sign-in prompt
 
 If a page requests HTTP Basic or Digest sign-in, the pane shows **Site sign-in** with the site's address and fields for your username and password. Select **Sign in** or **Cancel**. Chromium may reuse a successful sign-in in other tabs of that pane. An agent tab that encounters its own challenge asks for a person to sign in through a dashboard tab. A challenged form submission can be retried from the site after you sign in.
