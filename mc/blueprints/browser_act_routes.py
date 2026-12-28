@@ -243,7 +243,7 @@ def _act_on_element(conn, access, action, ref, selector, value, data):
     conn = pc.document_connection(conn, page)
     script = _ACT_JS.replace('__HELPERS__', HELPERS).replace('__ARGS__', json.dumps(args))
     result = pc.evaluate(conn, page, script, recheck_document=True,
-                         user_gesture=access.unattended and action == 'click')
+                         user_gesture=action == 'click')
     if result.get('error') in _ACTION_ERRORS:
         detail, status = _ACTION_ERRORS[result['error']]
         raise pc.PageError(result['error'], detail, status)

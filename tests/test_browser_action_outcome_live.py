@@ -196,6 +196,10 @@ def test_pane_actions(pane, site, monkeypatch):
         else:
             for case in ('iframe', 'passkey', 'request', 'http-failure', 'wire-failure'):
                 assert results[case] == PLAIN_RESULTS[case]
+        if mode == 'attended-selector':
+            assert results['activation'] == 'false/true'
+            for case in ('immediate', 'awaited', 'opener'):
+                assert results[case].split(' (act returned stale)')[0] == PLAIN_RESULTS[case]
 
 
 def test_lease_actions(pane, site, monkeypatch):
