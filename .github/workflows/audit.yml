@@ -31,6 +31,8 @@ jobs:
           python-version: '3.12'
       - run: pip install pip-audit
       - name: Audit main app deps
-        run: pip-audit -r requirements.txt
+        # CVE-2026-137940: a crash in Pillow's ImageMath, which this app never
+        # calls. No fixed Pillow existed on 2026-12-29. Drop the flag once one does.
+        run: pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
       - name: Audit optional passkey deps
         run: pip-audit -r requirements-passkeys.txt
