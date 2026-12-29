@@ -1546,23 +1546,11 @@ function escPromptWithImages(raw, ts) {
           `onclick="_openImageViewer(this.src, {source: this})"></span>`);
         return tok;
       });
-    // Isolate embedded Hebrew/Arabic runs so an English-base line doesn't
-    // let neutrals (quotes, commas) at the RTL boundary resolve against the
-    // outer paragraph. Only when the LINE's own base direction is ltr — see
-    // the matching comment in rich-text.js's formatAgentText for why a
-    // Hebrew-first line must never be wrapped this way, and why the gate
-    // must run against the built HTML (skipping already-isolated content:
-    // the label-prefix span above, and image tokens once restored) rather
-    // than the raw line — "> Ron: <Hebrew>" has 'R' (Latin) as its raw first
-    // strong char, which would wrongly read as an ltr-base line, bdi-wrap
-    // the Hebrew, and then have BOTH the prefix span and the bdi excluded
-    // from the outer dir="auto" scan, flipping the whole line to ltr. Found
-    // live: "> Ron: <Hebrew> `npm run build`" computed direction=ltr.
-    // MC-1000 round 2.
+    // Line direction (text-direction.js), judged on the built HTML with image
+    // tokens restored, not on the raw line: "> Ron: <Hebrew>" has the Latin
+    // name first, and that name is isolated above. MC-1000 round 2.
     const _dirProbeHtml = _imgTokens.length ? t.replace(/@@CLImg(\d+)@@/g, (_, i) => _imgTokens[+i] || '') : t;
-    if (window._isolateRtlRuns && window._baseDirIgnoringIsolated && window._baseDirIgnoringIsolated(_dirProbeHtml) === 'ltr') {
-      t = window._isolateRtlRuns(t);
-    }
+    if (window.fixLineDir) t = window.fixLineDir(t, _dirProbeHtml);
     return `<div dir="auto">${t.trim() === '' ? '&nbsp;' : t}</div>`;
   });
   let html = lineHtml.join('');

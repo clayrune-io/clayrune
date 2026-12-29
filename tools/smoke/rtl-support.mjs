@@ -432,6 +432,52 @@ try {
       out.backlogEn = { direction: dirOf(enDiv) };
     }
 
+    // 11. ROUND 5 (Guy, 2026-12-29): Hebrew lines that OPEN with an English
+    //     term, code next to an English word, and one shared right edge.
+    {
+      const pane = document.createElement('div');
+      pane.className = 'agent-output';
+      pane.style.cssText = 'display:flex;flex-direction:column;width:400px;height:auto;max-height:none';
+      root.appendChild(pane);
+      const add = (line, cls = 'agent-line') => {
+        const d = document.createElement('div');
+        d.className = cls;
+        d.setAttribute('dir', 'auto');
+        d.innerHTML = window.formatAgentText(line);
+        pane.appendChild(d);
+        return d;
+      };
+      const short = add('כל נמען');
+      const spf = add('2. **SPF.** הרשומה היום כל עוד הוא תקין אבל כדאי להוסיף `amazonses.com`');
+      const reply = add('3. Reply-To (אצלי): אגדיר כתובת מוכנה כדי שתשובה תגיע לתיבה');
+      const heading = add('## SPF ועוד דברים חשובים');
+      const entra = add('1. **ב־Entra** (`entra.microsoft.com`): ליצור רישום');
+      const enShort = add('Short line');
+      const enQuote = add('Use the word שלום in the greeting text');
+      const tool = add('[tool: Bash]', 'agent-line agent-line-tool');
+      const r = (el) => el.getBoundingClientRect();
+      const bold = entra.querySelector('.hl-bold');
+      const latin = document.createRange();
+      const tn = bold.firstChild;
+      latin.setStart(tn, tn.data.indexOf('E')); latin.setEnd(tn, tn.data.length);
+      const mark = spf.querySelector('.rtl-mark');
+      const cell = document.createElement('div');
+      cell.innerHTML = window.buildPipeTable(['| שם | כתובת דואר |', '|---|---|', '| SPF רשומה ישנה | תקין |']);
+      pane.appendChild(cell);
+      out.round5 = {
+        dirs: [short, spf, reply, heading, entra].map(dirOf),
+        rightEdges: [short, spf, reply, heading, entra].map((d) => Math.round(r(d).right)),
+        numOnRight: r(spf).right - r(spf.querySelector('.hl-num')).right,
+        codeLeftOfEntra: r(entra.querySelector('.hl-code')).right <= latin.getBoundingClientRect().left + 1,
+        enDirs: [enShort, enQuote, tool].map(dirOf),
+        enShortWidth: r(enShort).width, paneWidth: r(pane).width,
+        enQuoteBdi: enQuote.querySelectorAll('bdi').length,
+        markSelectable: mark ? getComputedStyle(mark).userSelect : null,
+        tableDir: dirOf(cell.querySelector('table')),
+        cellDir: dirOf(cell.querySelector('td')),
+      };
+    }
+
     // 9. ROUND 2 fix 4 — an ENGLISH agent line quoting a Hebrew phrase in
     //    double quotes must isolate the Hebrew run (quotes included) as one
     //    element, and must not disturb an unrelated "Answered:" label's own
@@ -580,6 +626,18 @@ try {
   (ca.gapBetweenAnsweredAndColon !== null && ca.gapBetweenAnsweredAndColon < 2)
     ? ok(`ltr "Answered:" colon sits immediately right of "Answered" (${ca.gapBetweenAnsweredAndColon.toFixed(2)}px gap)`)
     : fail(`"Answered" / ":" gap=${ca.gapBetweenAnsweredAndColon}px — colon is not immediately adjacent`);
+
+  // 11. Round 5
+  const r5 = result.round5;
+  const check = (c, m) => c ? ok(m) : fail(`${m} -- ${JSON.stringify(r5)}`);
+  check(r5.dirs.every((d) => d === 'rtl'), 'Hebrew lines opening with an English term (number, heading, Reply-To) are rtl');
+  check(new Set(r5.rightEdges).size === 1, 'short and long Hebrew bubbles share one right edge');
+  check(r5.numOnRight < 30, 'the "2." of a line opening with SPF sits on the right');
+  check(r5.codeLeftOfEntra === true, 'code after an English word keeps Hebrew reading order');
+  check(r5.enDirs.every((d) => d === 'ltr') && r5.enQuoteBdi === 1, 'English line quoting a Hebrew word, and a tool chip, stay ltr');
+  check(r5.enShortWidth < r5.paneWidth / 2, 'English bubble still shrinks to its text');
+  check(r5.markSelectable === 'none', 'the direction mark stays out of copied text');
+  check(r5.tableDir === 'rtl' && r5.cellDir === 'rtl', 'a Hebrew table reads right to left');
 
 } catch (e) {
   fail(`harness error: ${e.message}`);

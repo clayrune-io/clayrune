@@ -76,7 +76,7 @@ function renderAgentConsole() {
             ? escPromptWithImages(l)
             : (cls.includes('agent-line-tool') || cls.includes('agent-line-error') || cls.includes('agent-line-followup') || cls.includes('agent-line-queued')
                 ? esc(l) : formatAgentText(l));
-          result += `<div class="${cls}">${html}</div>`;
+          result += `<div class="${cls}" dir="auto">${html}</div>`;
         }
       }
       flushTable();
@@ -152,6 +152,7 @@ function updateConsoleOutput(sessionId) {
     const div = document.createElement('div');
     const cls = agentLineCls(lastLine);
     div.className = cls;
+    div.dir = 'auto';
     if (cls.includes('agent-line-tool') || cls.includes('agent-line-error') || cls.includes('agent-line-followup') || cls.includes('agent-line-queued') || cls.includes('agent-line-prompt')) {
       div.textContent = lastLine;
     } else {

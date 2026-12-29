@@ -626,7 +626,7 @@ async function openDocFromHistory(docPath, title, projectId) {
       tableLines.push(line);
     } else {
       flushTable();
-      bodyHTML += `<div class="agent-line" data-line="${i + 1}">${formatAgentText(line)}</div>`;
+      bodyHTML += `<div class="agent-line" dir="auto" data-line="${i + 1}">${formatAgentText(line)}</div>`;
     }
   }
   flushTable();

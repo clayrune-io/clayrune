@@ -666,7 +666,7 @@ async function viewSynthesis(hivemindId) {
     for (const line of lines) {
       if (isTableLine(line)) { tableLines.push(line); }
       else if (tableLines.length > 0 && line.trim() === '') { tableLines.push(line); }
-      else { flushTable(); bodyHTML += `<div class="agent-line">${formatAgentText(line)}</div>`; }
+      else { flushTable(); bodyHTML += `<div class="agent-line" dir="auto">${formatAgentText(line)}</div>`; }
     }
     flushTable();
 

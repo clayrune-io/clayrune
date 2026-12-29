@@ -4605,6 +4605,11 @@
     font-family: 'JetBrains Mono', ui-monospace, monospace;
     font-size: var(--mc-zoom-font, 12.5px);
   }
+  /* RTL narration: shrink-to-fit bubbles share a LEFT edge, so Hebrew lines
+     started at a different right edge each. Full width gives them one right
+     edge; the bubble stays on the agent's side. :not() keeps chips and the
+     user's bubble shrink-to-fit. */
+  .agent-output .agent-line:not([class*="agent-line-"]):dir(rtl) { align-self: stretch; }
   .agent-output .agent-line:empty { display: none; }
   /* User input / followup — right accent bubble */
   .agent-output .agent-line-prompt {
@@ -5192,8 +5197,11 @@
      bidi algorithm mirrors path separators and digit order. MC-1000. */
   .hl-code, .hl-path, .hl-url, .hl-file-link, .hl-num, .agent-img-path, .backlog-num {
     direction: ltr;
-    unicode-bidi: embed;
+    /* isolate, not embed: an embedded run joins the English word before it, so
+       "Entra (entra.microsoft.com)" swapped order inside a Hebrew line. */
+    unicode-bidi: isolate;
   }
+  .rtl-mark { user-select: none; -webkit-user-select: none; }
   /* Agent file deep-links ([file:…] → /api/serve-file). A pill, not a raw
      underline, so it reads as a "here's a file" affordance rather than a URL. */
   .hl-file-link {
@@ -5210,7 +5218,7 @@
   .hl-file-path {
     font-family: var(--mono, monospace); font-size: 0.85em;
     color: var(--text-dim, inherit); overflow-wrap: anywhere; user-select: all;
-    direction: ltr; unicode-bidi: embed;
+    direction: ltr; unicode-bidi: isolate;
   }
   /* Inline image embeds in agent output (any render context) */
   .agent-img-wrap { display: block; margin: 8px 0; }
@@ -5417,7 +5425,7 @@
     border-collapse: collapse; font-size: inherit; line-height: 1.4;
   }
   .agent-output .hl-table th {
-    color: #93c5fd; text-align: left;
+    color: #93c5fd; text-align: start;
     padding: 4px 12px; border-bottom: 2px solid var(--border2); white-space: nowrap;
   }
   .agent-output .hl-table td {
@@ -5459,7 +5467,7 @@
   .plan-viewer-body .hl-codeblock { display: block; background: #0d1017; border: 1px solid var(--border); border-radius: 4px; padding: 8px 10px; margin: 4px 0; color: #a5d6ff; overflow-x: auto; }
   .plan-viewer-body .hl-table { display: block; background: #0d1117; border: 1px solid var(--border); border-radius: 4px; padding: 2px 0; margin: 4px 0; overflow-x: auto; max-width: 100%; }
   .plan-viewer-body .hl-table table { border-collapse: collapse; font-size: inherit; line-height: 1.4; }
-  .plan-viewer-body .hl-table th { color: #93c5fd; text-align: left; padding: 4px 12px; border-bottom: 2px solid var(--border2); white-space: nowrap; }
+  .plan-viewer-body .hl-table th { color: #93c5fd; text-align: start; padding: 4px 12px; border-bottom: 2px solid var(--border2); white-space: nowrap; }
   .plan-viewer-body .hl-table td { color: #c9d1d9; padding: 3px 12px; border-bottom: 1px solid var(--border); white-space: nowrap; }
   .plan-viewer-body .hl-table tr:last-child td { border-bottom: none; }
   .plan-viewer-body .hl-table-pre { display: block; background: #0d1117; border: 1px solid var(--border); border-radius: 4px; padding: 6px 10px; margin: 4px 0; color: #c9d1d9; overflow-x: auto; word-break: normal; white-space: pre; line-height: 1.4; max-width: 100%; }
@@ -5540,7 +5548,7 @@
     border-collapse: collapse; font-size: inherit; line-height: 1.4;
   }
   .ac-session-output .hl-table th {
-    color: #93c5fd; text-align: left;
+    color: #93c5fd; text-align: start;
     padding: 4px 12px; border-bottom: 2px solid var(--border2); white-space: nowrap;
   }
   .ac-session-output .hl-table td {

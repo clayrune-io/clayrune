@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-29] - Hebrew and Arabic replies line up on the right (MC-1000)
+
+- Right-to-left reply bubbles share one right edge instead of each shrinking against the left side.
+- A Hebrew or Arabic line that opens with an English term ("SPF: ...", "Reply-To ...") now reads right to left, with its number on the right. Headings, documents, plans and tables follow the same rule.
+- Code next to an English word inside a right-to-left line keeps its place in the sentence.
+
 ## [2026-12-28] - Project deletion leaves chat history consistent (MC-1305)
 
 - If a project file is held open and deletion is refused, the project, attachments, and chat log remain in place. Readers from a deleted project can no longer put its old chat rows into a replacement project. Case aliases are handled on disks that treat them as the same file.

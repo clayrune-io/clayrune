@@ -399,7 +399,7 @@ function openPlanViewer(sessionId) {
         ? escPromptWithImages(line)
         : (cls.includes('agent-line-tool') || cls.includes('agent-line-error') || cls.includes('agent-line-followup') || cls.includes('agent-line-queued')
             ? esc(line) : formatAgentText(line));
-      bodyHTML += `<div class="${cls}">${html}</div>`;
+      bodyHTML += `<div class="${cls}" dir="auto">${html}</div>`;
     }
   }
   flushTable();

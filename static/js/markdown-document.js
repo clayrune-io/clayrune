@@ -18,7 +18,7 @@ function renderMarkdownDocument(raw) {
       tableLines.push(line);
     } else {
       flushTable();
-      bodyHTML += `<div class="agent-line">${formatAgentText(line)}</div>`;
+      bodyHTML += `<div class="agent-line" dir="auto">${formatAgentText(line)}</div>`;
     }
   }
   flushTable();
