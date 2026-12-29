@@ -202,7 +202,11 @@ export function mountSplitSend(project, session, output, render) {
     }
     const version = moveVersion;
     try {
-      const response = await fetch(endpoint);
+      // POST, not GET: the phone app strips a GET's browser headers, and the
+      // server then refuses the page as if it were an agent.
+      const response = await fetch(`${endpoint}/read`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+      });
       if (response.ok) {
         const data = await response.json();
         if (version === moveVersion) {

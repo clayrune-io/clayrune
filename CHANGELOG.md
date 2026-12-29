@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-29] - "Send to new chat" appears in the phone app (MC-1310)
+
+- A waiting message now shows its **Send to new chat** button in the Android app. The app's reads were refused as if an agent had made them, so the button never appeared there.
+
 ## [2026-12-29] - Rebuilt chats keep one copy of each waiting message
 
 - Open chats and reconnecting tabs recover rebuilt history without duplicating or skipping messages.

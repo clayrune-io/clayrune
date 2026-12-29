@@ -41,7 +41,8 @@ try {
   browser = await chromium.launch();
   const project = 'split_send_smoke';
   for (const [width, height, sid] of [[1280, 900, 'parent-wide'], [412, 915, 'parent-phone']]) {
-    const context = await browser.newContext({ viewport: { width, height }, isMobile: width < 500, hasTouch: width < 500 });
+    const context = await browser.newContext({ viewport: { width, height }, isMobile: width < 500, hasTouch: width < 500,
+      extraHTTPHeaders: width < 500 ? { 'X-Smoke-Phone-App': '1' } : {} });
     const page = await context.newPage();
     const pageErrors = [];
     page.on('pageerror', error => pageErrors.push(error.message));
@@ -174,7 +175,7 @@ try {
     assert(await bubbleFor(ids[1]).getByRole('button', { name: 'Moved to a new chat', exact: true }).isVisible());
     assert(await moveButton(bubbleFor(ids[0])).isVisible());
     const handoff = await page.evaluate(async ({ project, sid }) => {
-      const response = await fetch(`/api/project/${project}/agent/split-send/${sid}`);
+      const response = await fetch(`/api/project/${project}/agent/split-send/${sid}/read`, { method: 'POST' });
       return (await response.json()).items.find(item => item.phase === 'moved');
     }, { project, sid });
     await page.waitForFunction(({ project, child }) =>

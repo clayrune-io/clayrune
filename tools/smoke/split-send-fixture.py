@@ -111,6 +111,18 @@ def rebuild(sid):
     return {'ok': True}
 
 
+def native_get(app):
+    """The Android app re-issues each GET natively, without browser headers."""
+    def call(environ, start_response):
+        if environ['REQUEST_METHOD'] == 'GET' and environ.get('HTTP_X_SMOKE_PHONE_APP'):
+            for name in ('HTTP_ORIGIN', 'HTTP_SEC_FETCH_SITE', 'HTTP_SEC_FETCH_MODE', 'HTTP_SEC_FETCH_DEST'):
+                environ.pop(name, None)
+        return app(environ, start_response)
+    return call
+
+
+server.app.wsgi_app = native_get(server.app.wsgi_app)
+
 with make_server('127.0.0.1', int(os.environ['MC_PORT']), server.app, threaded=True) as instance:
     print('SPLIT_SMOKE_READY', flush=True)
     instance.serve_forever()

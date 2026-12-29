@@ -9,6 +9,7 @@ from pathlib import Path
 from flask import Blueprint, jsonify, request
 
 from mc import mid_turn_send, midturn_rollover, off_record, split_send as split
+from mc.blueprints import split_send_read_routes
 from mc.core import _log
 from mc.human_only_gate import human_only, refuse_non_human_reader
 from mc.midturn_rollover import withdraw_user_message
@@ -195,8 +196,15 @@ def _view(project: str, parent: str) -> dict:
 def split_state(project: str, parent: str):
     if refusal := refuse_non_human_reader('view waiting message handoffs'):
         return refusal
+    return _state_response(project, parent)
+
+
+def _state_response(project: str, parent: str):
     with _agent().get_manager(project).lock:
         return jsonify(_view(project, parent))
+
+
+split_send_read_routes.register(bp, _state_response)
 
 
 @bp.post('/api/project/<project>/agent/split-send/<parent>')
