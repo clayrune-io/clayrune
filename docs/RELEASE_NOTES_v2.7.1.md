@@ -19,6 +19,7 @@ After updating, restart Clayrune and reload any open dashboard tab.
 ## Chats
 
 - **Send a waiting message to a new chat.** Its attachments go with it, and the answer comes back to the first chat.
+- Waiting messages no longer show twice after the server rebuilds a chat, and an open chat keeps updating after you switch its engine.
 - **Load earlier conversation** no longer moves the text you are reading, and skips parts already on screen.
 - A command an agent started in the background keeps running when the chat's context rolls over. Not tested on macOS or Linux.
 - Typing no longer lags with several projects open.
