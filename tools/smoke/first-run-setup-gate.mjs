@@ -570,7 +570,7 @@ try {
     await page.click('#setup-overlay .wt-btn-primary'); // Next -> import (never skipped on a forced re-run, even when the scan failed)
     await page.waitForTimeout(150);
     st = await overlayState(page);
-    if (st.title !== 'Bring in your Claude Code projects') { fail(`expected the import step on a forced re-run, got: ${st.title}`); return; }
+    if (st.title !== 'Bring in your existing projects') { fail(`expected the import step on a forced re-run, got: ${st.title}`); return; }
 
     await page.click('#setup-overlay .wt-btn-primary'); // Next
     await page.waitForTimeout(150);
