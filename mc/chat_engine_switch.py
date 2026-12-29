@@ -37,7 +37,7 @@ from typing import Any, Callable, Mapping
 from flask import jsonify, make_response, request
 
 from mc import allowance_state, codex_key_billing, engine_fallback, engine_selection, regular_chat, state
-from mc import agent_runtime, handoff_opening, handoff_turns, triggered_turns
+from mc import agent_log_version, agent_runtime, handoff_opening, handoff_turns, triggered_turns
 from mc.core import TimestampedLines, _log, now_iso
 
 CHOICE = 'engine_choice'
@@ -468,7 +468,7 @@ def _claim(ar: Any, project_id: str, session_id: str, stub: dict[str, Any],
         if live is not expected or session_id in state.pending_launches:
             raise SwitchRefused('This chat just changed. Send the message again.')
         if live is None:
-            state.agent_sessions[session_id] = stub
+            agent_log_version.publish(state.agent_sessions, session_id, stub)
             return None, False
         if ar._lead_checkin.holds_send(live) or any(live.get(flag) for flag in _BUSY_FLAGS):
             raise SwitchRefused('This chat is starting a turn. Send the message again in a moment.')
@@ -483,7 +483,7 @@ def _claim(ar: Any, project_id: str, session_id: str, stub: dict[str, Any],
         stub[_STUB_LINES].extend(live['log_lines'], ts=getattr(live['log_lines'], 'ts', None))
         proc = (ar._stop_session(live, session_id, announce=False)
                 if live.get('proc') is not None or live.get('mode') == 'B' else None)
-        state.agent_sessions[session_id] = stub
+        agent_log_version.publish(state.agent_sessions, session_id, stub)
         return proc, running
 
 
@@ -511,7 +511,7 @@ def _give_back(ar: Any, project_id: str, session_id: str, stub: dict[str, Any],
             old.pop(CHOICE, None)
             old.update(status='stopped', process_alive=False, proc=None)
             old['log_lines'].append(f'[{reason}]')
-            state.agent_sessions[session_id] = old
+            agent_log_version.publish(state.agent_sessions, session_id, old)
         if old_row and not (old or old_row).get('incognito'):
             try:
                 ar._update_agent_log(project_id, restore)

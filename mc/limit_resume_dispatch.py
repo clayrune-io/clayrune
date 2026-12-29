@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from flask import Blueprint, jsonify
 
 from mc import limit_resume as policy
-from mc import delegation_pull
+from mc import agent_log_version, delegation_pull
 from mc import limit_wait_callback
 from mc.limit_resume_completion import finalize, prune_applied
 from mc.core import _log
@@ -95,7 +95,7 @@ def restore_waits(ar, *, include_completed: bool = True) -> None:
             if row['phase'] == 'submitting' and not recover_success:
                 session['log_lines'].append(
                     '[Reset continuation submission was interrupted; continue manually to avoid a duplicate.]')
-            ar.agent_sessions[sid] = session
+            agent_log_version.publish(ar.agent_sessions, sid, session)
             ar.get_manager(pid).session_ids.add(sid)
             if (row.get('completion_done') and recover_success
                     and deferred['kind'] != 'turn'):

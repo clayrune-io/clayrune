@@ -13,7 +13,7 @@ assert isolated != root and not (isolated / 'config.json').exists()
 sys.path.insert(0, str(root))
 
 import server
-from mc import agent_shim_adopt, log_lines_trim
+from mc import agent_log_version, agent_shim_adopt, log_lines_trim
 from mc.blueprints import agent_routes, split_send_routes
 from mc.core import TimestampedLines, now_iso
 from mc.split_send import SplitUserTurnLine
@@ -102,10 +102,12 @@ def rebuild(sid):
         # The restart checkpoint serializes the lines as strings and restores
         # their types from sidecar data, exercising a true buffer rebuild.
         checkpoint = agent_shim_adopt.project_session({'log_lines': trimmed}, log_tail=len(trimmed))
-        session['log_lines'] = agent_shim_adopt.restore_session(json.loads(json.dumps(checkpoint)))['log_lines']
-        session['log_lines'].insert(0, '[terminal:gone:fixture]', ts=None)
-        session['log_epoch'] = 1
-        assert len(session['log_lines']) < 2000
+        rebuilt = agent_shim_adopt.restore_session(json.loads(json.dumps(checkpoint)))['log_lines']
+        rebuilt.insert(0, '[terminal:gone:fixture]', ts=None)
+        # Publish the synthetic epoch and buffer together, as the real rebuilds do.
+        with agent_log_version.lock:
+            session.update(log_lines=rebuilt, log_epoch=1)
+        assert len(rebuilt) < 2000
     return {'ok': True}
 
 

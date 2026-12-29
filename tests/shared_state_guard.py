@@ -56,6 +56,8 @@ ALLOWED: tuple = (
      "once-per-process latch; resetting it would let a later test sweep profiles again"),
     ("mc.cli_health_version._generation",
      "a counter that only moves forward, so older cached answers stay invalid"),
+    ("mc.agent_log_version._last_epoch",
+     "a process-wide cursor floor that advances even when tests replace a live chat"),
 )
 
 _REGISTRIES = ("agent_sessions", "browser_sessions", "pending_launches",

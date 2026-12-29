@@ -44,6 +44,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Set, Tuple
 
 from mc import agent_shim as _shim
+from mc import agent_log_version
 from mc import agent_shim_client as _client
 from mc import reader_state_b as _reader_b
 from mc import split_send as _split_send
@@ -819,7 +820,7 @@ def start_one(claim: Claim, deps: Deps) -> Dict[str, Any]:
     carrier = READER_STATE.get(reader_path(engine, snapshot.get('mode')))
     if carrier is not None:
         carrier.carry(snapshot, session, claim.proc)
-    deps.agent_sessions[sid] = session
+    agent_log_version.publish(deps.agent_sessions, sid, session)
     mgr = deps.get_manager(str(session.get('project_id') or ''))
     if mgr is not None:
         mgr.session_ids.add(sid)

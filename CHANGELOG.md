@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-29] - Rebuilt chats keep one copy of each waiting message
+
+- Open chats and reconnecting tabs recover rebuilt history without duplicating or skipping messages.
+- Waiting messages show their **Send to new chat** button when a status poll receives the message before the live stream does.
+- Open chats keep receiving output after an engine switch or a usage-reset restore. A slow launch no longer holds up chat logs in the same project.
+
 ## [2026-12-29] - Hebrew and Arabic replies line up on the right (MC-1000)
 
 - Right-to-left reply bubbles share one right edge instead of each shrinking against the left side.

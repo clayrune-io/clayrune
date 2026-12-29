@@ -724,6 +724,73 @@ def test_stream_exact_cursor_no_reset(client):
     assert evs[0].get('type') == 'turn_start'
 
 
+def test_stream_and_status_do_not_wait_for_project_lock(client):
+    from concurrent.futures import ThreadPoolExecutor
+    from mc import state as mc_state
+    from mc.blueprints import agent_routes as ar
+
+    sid = 'sse-while-launching'
+    _seed_stream_session(sid, ['first line'])
+    mc_state.agent_sessions[sid].update(session_id=sid, task='task', started_at='')
+    path = '/api/project/sse-test-proj/agent'
+
+    def stream_line():
+        with client.application.test_client().get(f'{path}/stream?session={sid}', buffered=False) as stream:
+            return _sse_events(stream, 1)[0]['text']
+
+    def status_lines():
+        with client.application.test_client().get(f'{path}/status') as response:
+            return next(row['log_lines'] for row in response.json['sessions'] if row['session_id'] == sid)
+
+    with ThreadPoolExecutor(max_workers=2) as pool, ar.get_manager('sse-test-proj').lock:
+        stream_result = pool.submit(stream_line)
+        status_result = pool.submit(status_lines)
+        assert stream_result.result(timeout=3) == 'first line'
+        assert status_result.result(timeout=3) == ['first line']
+
+
+@pytest.mark.parametrize('reconnect', [False, True], ids=['open-stream', 'reconnect'])
+def test_stream_rebuild_replaces_cursor_with_snapshot(client, reconnect):
+    from mc import state as mc_state
+    from mc.core import TimestampedLines
+    from mc.split_send import SplitUserTurnLine
+
+    sid = 'sse-rebuilt'
+    _seed_stream_session(sid, ['old first', 'old second'])
+    session = mc_state.agent_sessions[sid]
+    url = f'/api/project/sse-test-proj/agent/stream?session={sid}&since=2&log_epoch=0'
+
+    def rebuild():
+        waiting = SplitUserTurnLine('> Ron: queued')
+        waiting.message_id = 'waiting-id'
+        session['log_lines'] = TimestampedLines([
+            '[terminal:gone:fixture]', 'recovered first', 'old second', waiting,
+        ], ts=[None, 100, 200, 300])
+        session['log_epoch'] = 1
+
+    if reconnect:
+        rebuild()
+    resp = client.get(url, buffered=False)
+    try:
+        if not reconnect:
+            assert _sse_events(resp, 1)[0]['type'] == 'turn_start'
+            rebuild()
+        reset = _sse_events(resp, 1)[0]
+        assert reset['type'] == 'reset'
+        assert reset['log_epoch'] == 1
+        assert reset['log_cursor'] == 4
+        assert reset['log_lines'] == ['recovered first', 'old second', '> Ron: queued']
+        assert reset['log_line_ts'] == [100, 200, 300]
+        assert reset['split_message_ids'] == {'2': 'waiting-id'}
+
+        session['log_lines'].append('after reset')
+        output = _sse_events(resp, 1)[0]
+        assert output['type'] == 'output'
+        assert (output['line_index'], output['text']) == (5, 'after reset')
+    finally:
+        resp.close()
+
+
 # ── live context counter (docs/CONTEXT_ECONOMY_SPEC.md §5) ───────────────────
 # Two gaps closed together: (1) GET /agent/status never returned
 # context_tokens at all (the key was absent, not null — a serializer

@@ -249,6 +249,17 @@ def test_restart_tick_same_session_and_context(integration, monkeypatch):
     assert lr.store().get('child')['attempts'] == 1
 
 
+def test_restored_wait_advances_log_epoch_after_restart(integration, monkeypatch):
+    env = integration
+    before = exhausted(session(log_epoch=1_700_000_000))
+    assert env.store.park(before)
+    reloaded = lr.ResumeStore(env.store.path)
+    monkeypatch.setattr(lr, '_store', reloaded)
+    dispatch.restore_waits(env.ar)
+    assert env.sessions['child']['log_epoch'] > before['log_epoch']
+    assert reloaded.get('child')['snapshot']['log_epoch'] == before['log_epoch']
+
+
 @pytest.mark.parametrize('flag', ['limit_resume_enabled', 'scheduler_paused'])
 def test_tick_obeys_config_and_scheduler_pause(integration, monkeypatch, flag):
     env = integration

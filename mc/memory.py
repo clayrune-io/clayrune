@@ -64,7 +64,7 @@ import mc.condense_mode as _condense_mode  # ML16: which executor a config selec
 import mc.archive_append as _archive_append  # ML26: append-mode archive write, no read-back
 from mc.scribe_refusal import opens_with_refusal as _opens_with_refusal  # S2.1: first sentence only
 
-from mc import state
+from mc import agent_log_version, state
 from mc.provider_env_scope import claude_child_env
 from mc.core import _atomic_write_text, _log, now_iso, TimestampedLines
 from mc.state import (
@@ -7259,7 +7259,7 @@ def _dispatch_condense(project):
             }
             mgr = get_manager(pid)
             with mgr.lock:
-                agent_sessions[session_id] = session
+                agent_log_version.publish(agent_sessions, session_id, session)
                 mgr.session_ids.add(session_id)
 
             # Reuse existing stream reader (blocks until proc exits)

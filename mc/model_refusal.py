@@ -23,6 +23,8 @@ import json
 import re
 import time
 
+from mc import agent_log_version
+
 KEY = 'model_fallback'
 _SENT = '_refusal_sent'            # [(message uuid, [visible lines], [raw texts])]
 _SENT_MAX = 200
@@ -118,16 +120,17 @@ def take_back(session, uuids):
     if not hit:
         return 0
     session[_SENT] = [s for s in sent if s[0] not in uuids]
-    lines = session.get('log_lines') or []
-    gone = _positions(lines, [x for s in hit for x in s[1]])
-    for i in gone:
-        session.setdefault(_TAKEN, []).append((i + 1, lines[i]))
-        lines[i] = TAKEN_BACK
+    with agent_log_version.lock:
+        lines = session.get('log_lines') or []
+        gone = _positions(lines, [x for s in hit for x in s[1]])
+        retractions = [(i + 1, lines[i]) for i in gone]
+        for i in gone:
+            lines[i] = TAKEN_BACK
+        if retractions:
+            session.setdefault(_TAKEN, []).extend(retractions)
     buf = session.get('_mc_turn_buf') or []
     for i in _positions(buf, [x for s in hit for x in s[2]]):
         buf[i] = TAKEN_BACK
-    if gone:
-        session['log_epoch'] = time.time()   # content behind the cursor changed
     return len(gone)
 
 
@@ -135,11 +138,11 @@ def taken_back_count(session):
     return len(session.get(_TAKEN) or ())
 
 
-def taken_back_since(session, seen, sent):
+def taken_back_since(session, seen, through, sent):
     """Texts a stream already delivered (position <= `sent`) that were taken
     back after its first `seen` records, so an open chat drops them at once
     instead of at the next status poll."""
-    return [text for pos, text in (session.get(_TAKEN) or [])[seen:] if pos <= sent]
+    return [text for pos, text in (session.get(_TAKEN) or [])[seen:through] if pos <= sent]
 
 
 def history_notice(raw_line, messages):
