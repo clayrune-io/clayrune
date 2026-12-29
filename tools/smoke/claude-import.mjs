@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Bring in your Claude Code projects (backlog ba3b73f9) — the UI half.
+ * Bring in projects from Claude Code and Codex.
  *
  * Covers, at 1440 and 390 wide:
  *   A. First-run wizard: the 'import' step appears after "Protect your work",
@@ -11,7 +11,7 @@
  *      in the list, added ones leave the list, and the card never scrolls
  *      sideways.
  *   B. Nothing to import  -> the step is left out of the wizard.
- *   C. Scan fails         -> the step is left out (a first run is never held up).
+ *   C. Failed histories are named while available projects can still be added.
  *   D. Create Project form -> "Bring in your existing projects" opens the same
  *      importer as a modal.
  *
@@ -20,7 +20,7 @@
  *
  * RUN   cd tools/smoke && node claude-import.mjs
  * Exit 0 = every assertion holds; 1 = a regression or a page error fired.
- * Screenshots land in docs/screenshots/claude-import-*.png (SHOTS=0 to skip).
+ * Screenshots land in _scratch/smoke-screens/screenshots (SHOTS=0 to skip).
  */
 import { readFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -47,9 +47,12 @@ const CLAYRUNE_PROJECT = {
   last_completed: null, live_agent: null, display_order: 0, provider: 'claude',
   use_streaming_agent: true, roster: [],
 };
-const ONE_PROVIDER_OK = {
-  providers: [{ name: 'claude', display_name: 'Claude Code', installed: true, in_use: true, default: true, auth_status: 'ok' }],
-  default: 'claude',
+const CODEX_SIGNED_IN = {
+  providers: [
+    { name: 'codex', display_name: 'Codex', installed: true, in_use: true, default: true, auth_status: 'ok' },
+    { name: 'claude', display_name: 'Claude Code', installed: true, in_use: false, default: false, auth_status: 'not_logged_in' },
+  ],
+  default: 'codex',
 };
 
 const NAMES = ['mission-control', 'clayrune-cloud', 'dotfiles', 'resume-site', 'trading-bot', 'my_notes', 'old-experiment', 'a-very-long-project-folder-name-that-keeps-going'];
@@ -58,6 +61,7 @@ const CANDIDATES = NAMES.map((name, i) => ({
   path: `/home/smoke/work/${name}`, name, id: name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, ''),
   last_activity: new Date(NOW - (i + 1) * 86400 * 1000 * (i + 1)).toISOString().replace(/\.\d+Z$/, 'Z'),
   session_count: 12 - i,
+  sources: i === 0 ? ['claude', 'codex'] : i === 3 ? ['codex'] : ['claude'],
 }));
 const SCAN_OK = { ok: true, candidates: CANDIDATES, total: CANDIDATES.length, truncated: false,
   skipped: { missing: 3, registered: 1, worktree: 2, install_dir: 0, home_or_root: 1, no_cwd: 0 } };
@@ -79,7 +83,7 @@ async function scenario(name, { width, scan, refuse = {}, setupDone = false }, r
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message || String(e)));
   const created = [];
-  const config = { setup_completed: setupDone, default_provider: 'claude', agent_model: 'tier:balanced' };
+  const config = { setup_completed: setupDone, default_provider: 'codex', agent_model: 'tier:balanced' };
   const json = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
   await page.route('**/*', (route) => {
@@ -95,7 +99,7 @@ async function scenario(name, { width, scan, refuse = {}, setupDone = false }, r
     if (path === '/api/local-auth/status') return json(route, { configured: true });
     if (path === '/api/claude-import/scan') {
       if (scan === 'fail') return json(route, { ok: false, error: 'disk on fire' }, 500);
-      return json(route, scan);
+      return json(route, scan, scan.ok ? 200 : 500);
     }
     const m = path.match(/^\/api\/project\/([^/]+)$/);
     if (m && req.method() === 'POST') {
@@ -106,7 +110,7 @@ async function scenario(name, { width, scan, refuse = {}, setupDone = false }, r
       return json(route, { ok: true, id: decodeURIComponent(m[1]) });
     }
     if (path === '/api/characters') return json(route, []);
-    if (path === '/api/agent/providers') return json(route, ONE_PROVIDER_OK);
+    if (path === '/api/agent/providers') return json(route, CODEX_SIGNED_IN);
     if (path === '/api/system/update/status') return json(route, { is_git_repo: true, behind: 0, ahead: 0, has_local_changes: false, update_available: false, projects_in_install_dir: [] });
     return route.abort();
   });
@@ -141,9 +145,11 @@ async function walkToAfterProtect(page) {
 }
 
 const rows = (page) => page.evaluate(() => Array.from(document.querySelectorAll('#claude-import-root .ci-row')).map(r => ({
-  name: r.querySelector('.ci-name').textContent, on: r.querySelector('input').checked })));
+  name: r.querySelector('.ci-name').textContent, on: r.querySelector('input').checked,
+  sources: r.querySelector('.ci-sources').textContent })));
 const modalRows = (page) => page.evaluate(() => Array.from(document.querySelectorAll('[data-modal-id="__claude_import"] .ci-row')).map(r => ({
-  name: r.querySelector('.ci-name').textContent, on: r.querySelector('input').checked })));
+  name: r.querySelector('.ci-name').textContent, on: r.querySelector('input').checked,
+  sources: r.querySelector('.ci-sources').textContent })));
 const addLabel = (page) => page.evaluate(() => (document.querySelector('#claude-import-root .ci-actions button') || {}).textContent || null);
 const overflowX = (page, sel) => page.evaluate((s) => { const e = document.querySelector(s); return e ? e.scrollWidth - e.clientWidth : -1; }, sel);
 
@@ -156,12 +162,16 @@ try {
     await scenario('wizard: import step lists, ticks 5, adds through /api/project/<id>', { width, scan: SCAN_OK,
       refuse: { '/home/smoke/work/dotfiles': 'Path already used by project "Dots". Each project needs its own folder.' } }, async (page, created) => {
       await walkToAfterProtect(page);
-      check(await title(page) === 'Bring in your Claude Code projects', 'import step follows "Protect your work"', `expected import step, got: ${await title(page)}`);
+      check(await title(page) === 'Bring in your existing projects', 'import step follows "Protect your work"', `expected import step, got: ${await title(page)}`);
       const progress = await page.evaluate(() => document.querySelector('#setup-overlay .setup-band-progress').textContent);
       ok(`progress band reads: ${progress}`);
       await page.waitForSelector('#claude-import-root .ci-row');
       const r = await rows(page);
       check(r.length === 8 && r.map(x => x.name).join() === NAMES.join(), 'all 8 rows, in the order the server returned (newest first)', `rows: ${r.map(x => x.name)}`);
+      check(r[0]?.sources === 'Claude Code · Codex' && r[1]?.sources === 'Claude Code' && r[3]?.sources === 'Codex',
+        'labels show Claude Code, Codex, or both on one row', `source labels: ${r.map(x => x.sources)}`);
+      const note = await page.locator('#claude-import-root .ci-note').textContent();
+      check(note.includes('~/.claude') && note.includes('~/.codex'), 'read-only note names both histories', `note: ${note}`);
       check(r.filter(x => x.on).length === 5 && r.slice(0, 5).every(x => x.on), 'exactly the 5 most recent are ticked', `ticked: ${r.filter(x => x.on).map(x => x.name)}`);
       check(await addLabel(page) === 'Add 5 projects', 'button reads "Add 5 projects"', `button: ${await addLabel(page)}`);
       const skipped = await page.evaluate(() => (document.querySelector('#claude-import-root .ci-skipped') || {}).textContent || '');
@@ -174,7 +184,7 @@ try {
       await page.click('#claude-import-root .ci-row:nth-child(6) input');
       check(await addLabel(page) === 'Add 5 projects', 'ticking another updates the count', `button: ${await addLabel(page)}`);
 
-      if (width < 600) check(await overflowX(page, '#setup-overlay .wt-card') <= 1, 'card does not scroll sideways at 390', `card overflowX=${await overflowX(page, '#setup-overlay .wt-card')}`);
+      check(await overflowX(page, '#setup-overlay .wt-card') <= 1, `card does not scroll sideways at ${width}`, `card overflowX=${await overflowX(page, '#setup-overlay .wt-card')}`);
 
       await page.click('#claude-import-root .ci-actions button');
       await page.waitForSelector('#claude-import-root .ci-results');
@@ -186,6 +196,9 @@ try {
       const b = created.find(c => c.id === 'mission_control').body;
       check(b.name === 'mission-control' && b.project_path === '/home/smoke/work/mission-control' && b.domain === 'general' && b.status === 'active',
         'body has name, project_path, domain, status (the Create Project shape)', `body: ${JSON.stringify(b)}`);
+      const codexOnly = created.find(c => c.id === 'resume_site');
+      check(codexOnly && !('provider' in codexOnly.body), 'Codex-only project inherits the configured engine with Claude signed out',
+        `Codex-only create: ${JSON.stringify(codexOnly)}`);
       const res = await page.evaluate(() => document.querySelector('#claude-import-root .ci-results').textContent);
       check(/Added 4 projects: mission-control, resume-site, trading-bot, my_notes/.test(res), 'reports what was added', `results: ${res}`);
       check(/dotfiles not added: Path already used by project "Dots"/.test(res), 'reports the refused project with the server reason', `results: ${res}`);
@@ -205,9 +218,37 @@ try {
       check(await title(page) === 'Take the tour?', 'goes straight to the tour offer', `title: ${await title(page)}`);
     });
 
-    await scenario('wizard: scan fails -> step left out', { width, scan: 'fail' }, async (page) => {
+    await scenario('wizard: scan endpoint unavailable -> step left out', { width, scan: 'fail' }, async (page) => {
       await walkToAfterProtect(page);
       check(await title(page) === 'Take the tour?', 'goes straight to the tour offer', `title: ${await title(page)}`);
+    });
+
+    if (width === 390) {
+      await scenario('wizard: both history scans fail', {
+        width, scan: { ok: false, errors: { claude: 'denied', codex: 'denied' } },
+      }, async (page) => {
+        await walkToAfterProtect(page);
+        const warning = await page.locator('#claude-import-root .ci-scan-warning').textContent();
+        check(warning === 'Could not read Claude Code or Codex history.', 'names both failed histories', `warning: ${warning}`);
+        await page.click('#setup-overlay .wt-btn-primary');
+        await page.waitForFunction(() => document.querySelector('#setup-overlay .wt-title')?.textContent === 'Take the tour?');
+        ok('can continue to the tour after both failures');
+      });
+    }
+
+    const failed = width === 390 ? 'claude' : 'codex';
+    const good = failed === 'claude' ? CANDIDATES[3] : CANDIDATES[1];
+    const label = failed === 'claude' ? 'Claude Code' : 'Codex';
+    await scenario(`wizard: ${label} scan fails and the other project can be added`, {
+      width, scan: { ...SCAN_OK, candidates: [good], total: 1, errors: { [failed]: 'denied' } },
+    }, async (page, created) => {
+      await walkToAfterProtect(page);
+      const warning = await page.locator('#claude-import-root .ci-scan-warning').textContent();
+      check(warning === `Could not read ${label} history.`, 'names the failed history', `warning: ${warning}`);
+      check((await rows(page))[0]?.name === good.name, 'the other history is still listed', 'available project is missing');
+      await page.click('#claude-import-root .ci-actions button');
+      await page.waitForSelector('#claude-import-root .ci-results');
+      check(created[0]?.id === good.id, 'can add from the other history', `POSTs: ${created.map(c => c.id)}`);
     });
 
     await scenario('Create Project form links to the importer modal', { width, scan: SCAN_OK, setupDone: true }, async (page, created) => {
@@ -219,7 +260,8 @@ try {
       check(await page.evaluate(() => !document.querySelector('[data-modal-id="__new_project"]')), 'the Create Project form closed', 'Create Project form still open');
       const r = await modalRows(page);
       check(r.length === 8 && r.filter(x => x.on).length === 5, 'modal lists 8, 5 ticked', `rows: ${JSON.stringify(r)}`);
-      if (width < 600) check(await overflowX(page, '[data-modal-id="__claude_import"] .modal-content') <= 1, 'modal does not scroll sideways at 390', 'modal overflows sideways');
+      check(r[0]?.sources === 'Claude Code · Codex' && r[3]?.sources === 'Codex', 'modal labels both sources', `rows: ${JSON.stringify(r)}`);
+      check(await overflowX(page, '[data-modal-id="__claude_import"] .modal-content') <= 1, `modal does not scroll sideways at ${width}`, 'modal overflows sideways');
       await shot(page, `claude-import-modal-${tag}-${width}.png`);
       await page.click('[data-modal-id="__claude_import"] .ci-actions button');
       await page.waitForSelector('[data-modal-id="__claude_import"] .ci-results');

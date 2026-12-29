@@ -24,11 +24,11 @@ longer exist" instead of silently hiding them.
 from __future__ import annotations
 
 import json
-import os
 import re
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable, Optional
+
+from mc.project_import_scan import FolderFilters, ScanHistory, folder_key, scan_result
 
 # A transcript line can carry a pasted image (megabytes). The `cwd` of a session
 # is on its first message lines, so only the head of the file is ever read.
@@ -38,8 +38,6 @@ _MAX_TRANSCRIPTS_TRIED = 5
 _CWD_RE = re.compile(r'"cwd"\s*:\s*"((?:[^"\\]|\\.)*)"')
 # `_encode('.clayrune/agents/')`, as it appears inside a transcript dir name.
 _WORKTREE_DIR_MARK = '--clayrune-agents-'
-# Cap on the list returned to the browser; `total` still reports the full count.
-MAX_CANDIDATES = 300
 
 
 def default_claude_home() -> Path:
@@ -51,16 +49,6 @@ def default_claude_home() -> Path:
 def _encode(path: str) -> str:
     """Claude Code's directory naming: every non-alphanumeric becomes `-`."""
     return re.sub(r'[^A-Za-z0-9]', '-', path)
-
-
-def _norm(path: str) -> str:
-    """Comparison key for a folder: resolved, case-folded on Windows."""
-    try:
-        p = str(Path(path).resolve())
-    except Exception:
-        p = path
-    p = p.rstrip('\\/') or p
-    return p.lower() if os.name == 'nt' else p
 
 
 def _cwds_in_head(transcript: Path) -> list:
@@ -97,72 +85,27 @@ def _folder_cwd(dir_name: str, transcripts_newest_first: list) -> Optional[str]:
     return None
 
 
-def is_agent_worktree(path: str) -> bool:
-    """`.clayrune/agents/<id>` anywhere in the path (either slash style)."""
-    parts = [p.lower() for p in re.split(r'[\\/]+', path) if p]
-    return any(parts[i] == '.clayrune' and parts[i + 1] == 'agents'
-               for i in range(len(parts) - 1))
-
-
-def _is_dir_root_or_home(path: str, home: Path) -> bool:
-    key = _norm(path)
-    if key == _norm(str(home)):
-        return True
-    try:
-        p = Path(path).resolve()
-    except Exception:
-        return False
-    return p == p.parent  # a filesystem root (C:\ or /)
-
-
-def _slug(name: str) -> str:
-    """Same rule as the add-project form's autoSlug()."""
-    return re.sub(r'[^a-z0-9]+', '_', name.lower()).strip('_')
-
-
-def _unique_id(base: str, taken: set) -> str:
-    base = base or 'project'
-    cand, n = base, 2
-    while cand in taken:
-        cand = f'{base}_{n}'
-        n += 1
-    taken.add(cand)
-    return cand
-
-
-def _iso(ts: float) -> str:
-    return datetime.fromtimestamp(ts, tz=timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-
-
 def scan(*, claude_home: Optional[Path] = None,
          registered_paths: Iterable[str] = (),
          registered_ids: Iterable[str] = (),
          app_dir: Optional[Path] = None,
          home: Optional[Path] = None,
          allow_install_dir: bool = False) -> dict:
-    """Dry run. Returns
-    `{'candidates': [...newest first...], 'total': N, 'truncated': bool,
-      'skipped': {'missing': n, 'registered': n, 'worktree': n,
-                  'install_dir': n, 'home_or_root': n, 'no_cwd': n}}`.
-    Each candidate: `path`, `name`, `id`, `last_activity` (ISO, UTC),
-    `session_count`. Never raises on a bad directory: an unreadable one is
-    counted under `no_cwd` and skipped."""
-    from mc.core import path_is_within  # lazy: same reason as default_claude_home
+    """Return the Claude-only dry-run list."""
+    filters = FolderFilters(registered_paths=registered_paths, app_dir=app_dir,
+                            home=home, allow_install_dir=allow_install_dir)
+    return scan_result([scan_history(filters, claude_home=claude_home)], registered_ids)
 
+
+def scan_history(filters: FolderFilters, *, claude_home: Path | None = None) -> ScanHistory:
     root = Path(claude_home) if claude_home is not None else default_claude_home()
-    home = Path(home) if home is not None else Path.home()
-    skipped = {'missing': 0, 'registered': 0, 'worktree': 0,
-               'install_dir': 0, 'home_or_root': 0, 'no_cwd': 0}
-    registered = {_norm(p) for p in registered_paths if p}
-    taken_ids = set(registered_ids)
-    # folder key -> candidate (two transcript dirs can name one folder: a path
-    # reached by two spellings, or a symlink).
-    found: dict = {}
+    history = ScanHistory()
+    skipped = history.skipped
 
     try:
         dirs = [d for d in root.iterdir() if d.is_dir()]
-    except OSError:
-        dirs = []
+    except FileNotFoundError:
+        return history
 
     for d in dirs:
         # Clayrune makes one transcript dir per agent worktree; its encoded name
@@ -184,38 +127,10 @@ def scan(*, claude_home: Optional[Path] = None,
         if not cwd:
             skipped['no_cwd'] += 1
             continue
-        if is_agent_worktree(cwd):
-            skipped['worktree'] += 1
+        key = folder_key(cwd)
+        reason = filters.skip_reason(cwd, key)
+        if reason:
+            skipped[reason] += 1
             continue
-        if not os.path.isdir(cwd):
-            skipped['missing'] += 1
-            continue
-        if _is_dir_root_or_home(cwd, home):
-            skipped['home_or_root'] += 1
-            continue
-        if app_dir is not None and not allow_install_dir and path_is_within(cwd, app_dir):
-            skipped['install_dir'] += 1
-            continue
-        key = _norm(cwd)
-        if key in registered:
-            skipped['registered'] += 1
-            continue
-        newest = stamped[0][0]
-        prior = found.get(key)
-        if prior:
-            prior['session_count'] += len(stamped)
-            prior['_ts'] = max(prior['_ts'], newest)
-            continue
-        found[key] = {'path': cwd, 'name': Path(cwd).name or cwd,
-                      'session_count': len(stamped), '_ts': newest}
-
-    ordered = sorted(found.values(), key=lambda c: c['_ts'], reverse=True)
-    total = len(ordered)
-    out = []
-    for c in ordered[:MAX_CANDIDATES]:
-        out.append({'path': c['path'], 'name': c['name'],
-                    'id': _unique_id(_slug(c['name']), taken_ids),
-                    'last_activity': _iso(c['_ts']),
-                    'session_count': c['session_count']})
-    return {'candidates': out, 'total': total,
-            'truncated': total > len(out), 'skipped': skipped}
+        history.add(key, cwd, stamped[0][0], len(stamped), {'claude'})
+    return history

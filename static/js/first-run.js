@@ -181,9 +181,9 @@ const SETUP_STEPS = [
     // list, Add) lives in claude-import.js and is shared with the standalone
     // modal. Left out when there is nothing to offer, unless re-run from Settings.
     id: 'import',
-    title: 'Bring in your Claude Code projects',
+    title: 'Bring in your existing projects',
     wide: true,
-    body: () => `<div class="setup-lead">These are folders you have already used with Claude Code. Tick the ones you want on your dashboard; you can add more any time from Create Project.</div><div id="claude-import-root" style="margin-top:12px"></div>`,
+    body: () => `<div class="setup-lead">Select the folders from Claude Code and Codex that you want on your dashboard. You can add more any time from Create Project.</div><div id="claude-import-root" style="margin-top:12px"></div>`,
     onEnter: () => {
       if (typeof window.claudeImportMount === 'function') window.claudeImportMount(document.getElementById('claude-import-root'), { variant: 'setup' });
     },

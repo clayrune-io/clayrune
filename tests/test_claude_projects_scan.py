@@ -22,6 +22,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from mc import claude_projects_scan as scan_mod  # noqa: E402
+from mc.project_import_scan import is_agent_worktree  # noqa: E402
 
 
 def _encode(p) -> str:
@@ -187,20 +188,22 @@ def test_huge_first_line_does_not_hide_cwd(tmp_path):
 
 
 def test_is_agent_worktree():
-    assert scan_mod.is_agent_worktree('C:\\a\\b\\.clayrune\\agents\\x')
-    assert scan_mod.is_agent_worktree('/a/b/.clayrune/agents/x/sub')
-    assert not scan_mod.is_agent_worktree('/a/.clayrune/other')
-    assert not scan_mod.is_agent_worktree('/a/agents/.clayrune')
+    assert is_agent_worktree('C:\\a\\b\\.clayrune\\agents\\x')
+    assert is_agent_worktree('/a/b/.clayrune/agents/x/sub')
+    assert not is_agent_worktree('/a/.clayrune/other')
+    assert not is_agent_worktree('/a/agents/.clayrune')
 
 
 # ── route ────────────────────────────────────────────────────────────────────
 
 def test_route_scans_and_excludes_registered(tree, monkeypatch, tmp_path):
     import server
+    from mc import agent_runtime
     from mc.blueprints import project_routes as pr
 
     server.app.config['TESTING'] = True
     monkeypatch.setattr(scan_mod, 'default_claude_home', lambda: tree.claude_home)
+    monkeypatch.setattr(agent_runtime, '_CODEX_HOME', tmp_path / 'empty-codex')
     monkeypatch.setattr(pr, 'load_projects', lambda: [
         {'id': 'reg', 'project_path': str(tree.registered)},
         {'id': 'fresh_app', 'project_path': ''},
@@ -215,18 +218,6 @@ def test_route_scans_and_excludes_registered(tree, monkeypatch, tmp_path):
     assert 'already-here' not in names and 'install-root' not in names
     assert {c['name']: c['id'] for c in body['candidates']}['fresh-app'] == 'fresh_app_2'
     assert body['skipped']['registered'] == 1
-
-
-def test_route_reports_failure_as_json_500(monkeypatch):
-    import server
-    server.app.config['TESTING'] = True
-
-    def boom(**kw):
-        raise RuntimeError('disk on fire')
-    monkeypatch.setattr(scan_mod, 'scan', boom)
-    r = server.app.test_client().get('/api/claude-import/scan')
-    assert r.status_code == 500
-    assert r.get_json()['ok'] is False and 'disk on fire' in r.get_json()['error']
 
 
 def test_worktree_directory_is_skipped_by_name_before_any_transcript_is_read(tmp_path, monkeypatch):

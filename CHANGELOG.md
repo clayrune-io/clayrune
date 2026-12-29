@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-29] - Find Codex folders in project import
+
+- First-run setup and **Create Project** list folders from Claude Code and Codex together. A shared folder appears once with both source labels.
+- The list shows which history could not be read and keeps projects found in the other history.
+
 ## [2026-12-29] - "Send to new chat" appears in the phone app (MC-1310)
 
 - A waiting message now shows its **Send to new chat** button in the Android app. The app's reads were refused as if an agent had made them, so the button never appeared there.

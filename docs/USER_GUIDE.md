@@ -189,9 +189,14 @@ The fastest way to get value:
 That's the loop. Everything else — Hivemind, Scheduler, Backlog, Memory,
 Plans — extends or organizes that loop.
 
-Creating a project or adding existing Claude Code projects needs no dashboard
-passcode. Import adds selected projects in sequence; failed additions remain
-selected with the server's reason, and successful additions leave the list.
+Choose **Bring in your existing projects** during setup or from **Create Project**
+to find folders you used in Claude Code or Codex. A folder used in both appears
+once with both labels. Clayrune reads the two histories without changing them.
+If one history cannot be read, you can still add folders from the other.
+Creating or importing a project needs no dashboard passcode. Imported projects
+inherit the default engine. Successful additions leave the list, and failed
+additions remain selected with the server's reason.
+
 Change a workspace folder in the project profile by typing the path or using
 **Browse**, then confirm with your **Dashboard passcode**. If none is set, the
 prompt offers to set one first on the host. Cancel a typed change to restore the
