@@ -26,7 +26,7 @@ def homes(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, 'home', classmethod(lambda cls: home))
     monkeypatch.setattr(claude_projects_scan, 'default_claude_home', lambda: claude)
     monkeypatch.setattr(agent_runtime, '_CODEX_HOME', codex)
-    monkeypatch.setattr(codex_projects_scan, 'gettempdir', lambda: str(temp))
+    monkeypatch.setattr(project_import_scan, 'gettempdir', lambda: str(temp))
     return SimpleNamespace(home=home, claude=claude, codex=codex, temp=temp)
 
 
@@ -79,6 +79,7 @@ def test_filters_codex_folders_by_shared_and_codex_specific_rules(homes, tmp_pat
     assert result['skipped'] == {
         'missing': 1, 'registered': 1, 'worktree': 1, 'install_dir': 1,
         'home_or_root': 2, 'temp': 1, 'codex_exec': 1, 'no_cwd': 1,
+        'clayrune_data': 0, 'claude_working': 0,
     }
     [candidate] = result['candidates']
     assert candidate['path'] == str(folders['keep'])
@@ -114,6 +115,43 @@ def test_missing_codex_home_is_empty(homes):
     result = _scan(homes)
     assert result['candidates'] == [] and result['total'] == 0
     assert not any(result['skipped'].values())
+
+
+@pytest.mark.parametrize('source', ['claude', 'codex'])
+def test_helper_and_app_working_folders_are_filtered_from_both_sources(homes, tmp_path, monkeypatch, source):
+    alternate = tmp_path / 'alternate-clayrune'
+    monkeypatch.setenv('CLAYRUNE_HOME', str(alternate))
+    monkeypatch.setenv('APPDATA', str(homes.home / 'Roaming'))
+    app = project_import_scan._claude_app_home(homes.home)
+    dropped = [
+        homes.home / '.clayrune' / 'transform_cwd', alternate / 'worker',
+        homes.temp, homes.temp / 'scratch',
+        app / 'scratch-workspaces', app / 'local-agent-mode-sessions' / 'session-7',
+    ]
+    keep = app / 'my-project'
+    for sid, cwd in enumerate([*dropped, keep]):
+        cwd.mkdir(parents=True, exist_ok=True)
+        if source == 'claude':
+            _transcript(homes.claude, cwd)
+        else:
+            _rollout(homes.codex, cwd, sid=f'session-{sid}')
+    filters = project_import_scan.FolderFilters()
+    scanner = claude_projects_scan if source == 'claude' else codex_projects_scan
+    result = project_import_scan.scan_result([scanner.scan_history(filters)], [])
+    assert [c['path'] for c in result['candidates']] == [str(keep)]
+    assert [result['skipped'][k] for k in ['clayrune_data', 'temp', 'claude_working']] == [2, 2, 2]
+
+
+@pytest.mark.parametrize(('platform', 'subpath'), [
+    ('win32', 'Roaming/Claude'),
+    ('darwin', 'Library/Application Support/Claude'),
+    ('linux', '.config/Claude'),
+])
+def test_claude_app_home_by_platform(tmp_path, monkeypatch, platform, subpath):
+    monkeypatch.setenv('APPDATA', str(tmp_path / 'Roaming'))
+    with monkeypatch.context() as context:
+        context.setattr(project_import_scan.sys, 'platform', platform)
+        assert project_import_scan._claude_app_home(tmp_path) == tmp_path / subpath
 
 
 def test_combines_before_sorting_capping_and_assigning_ids(client, homes, tmp_path, monkeypatch):

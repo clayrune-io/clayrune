@@ -3,14 +3,22 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from tempfile import gettempdir
 from typing import Iterable
 
 MAX_CANDIDATES = 300
-_SKIP_REASONS = ('missing', 'registered', 'worktree', 'install_dir', 'home_or_root', 'no_cwd')
+_SKIP_REASONS = ('missing', 'registered', 'worktree', 'install_dir', 'home_or_root', 'no_cwd',
+                 'clayrune_data', 'temp', 'claude_working')
+
+
+def encode_claude_path(path: str) -> str:
+    """Claude Code's transcript directory name for a workspace path."""
+    return re.sub(r'[^A-Za-z0-9]', '-', path)
 
 
 def folder_key(path: str) -> str:
@@ -28,19 +36,60 @@ def is_agent_worktree(path: str) -> bool:
     return ('.clayrune', 'agents') in zip(parts, parts[1:])
 
 
+def _claude_app_home(home: Path) -> Path:
+    if sys.platform == 'win32':
+        appdata = os.environ.get('APPDATA')
+        return (Path(appdata) if appdata else home / 'AppData' / 'Roaming') / 'Claude'
+    if sys.platform == 'darwin':
+        return home / 'Library' / 'Application Support' / 'Claude'
+    return home / '.config' / 'Claude'
+
+
 class FolderFilters:
     def __init__(self, *, registered_paths: Iterable[str] = (),
                  app_dir: Path | None = None, home: Path | None = None,
                  allow_install_dir: bool = False):
+        home = home if home is not None else Path.home()
         self.registered = {folder_key(p) for p in registered_paths if p}
-        self.home = folder_key(str(home if home is not None else Path.home()))
+        self.home = folder_key(str(home))
         self.app_dir = None if allow_install_dir else app_dir
+        claude_app = _claude_app_home(home)
+        excluded = {
+            home / '.clayrune': 'clayrune_data',
+            Path(gettempdir()): 'temp',
+            claude_app / 'scratch-workspaces': 'claude_working',
+            claude_app / 'local-agent-mode-sessions': 'claude_working',
+        }
+        if os.environ.get('CLAYRUNE_HOME'):
+            from mc.secrets_store import clayrune_home
+            excluded[clayrune_home()] = 'clayrune_data'
+        self._excluded = {
+            Path(path): reason
+            for root, reason in excluded.items()
+            for path in (os.path.normcase(str(root)), folder_key(str(root)))
+        }
+        self._encoded_excluded = tuple(encode_claude_path(str(p)).lower() for p in self._excluded)
+
+    def might_be_excluded(self, transcript_dir_name: str) -> bool:
+        name = transcript_dir_name.lower()
+        return any(name == prefix or name.startswith(prefix + '-') for prefix in self._encoded_excluded)
+
+    def excluded_reason(self, path: str, key: str) -> str | None:
+        original = Path(os.path.abspath(path))
+        resolved = Path(key)
+        for root, reason in self._excluded.items():
+            if original.is_relative_to(root) or resolved.is_relative_to(root):
+                return reason
+        return None
 
     def skip_reason(self, path: str, key: str) -> str | None:
         from mc.core import path_is_within
 
         if is_agent_worktree(path) or is_agent_worktree(key):
             return 'worktree'
+        excluded = self.excluded_reason(path, key)
+        if excluded:
+            return excluded
         if not os.path.isdir(path):
             return 'missing'
         if key == self.home or Path(key).parent == Path(key):

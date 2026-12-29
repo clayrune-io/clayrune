@@ -24,11 +24,13 @@ longer exist" instead of silently hiding them.
 from __future__ import annotations
 
 import json
+import os
 import re
+from itertools import islice
 from pathlib import Path
 from typing import Iterable, Optional
 
-from mc.project_import_scan import FolderFilters, ScanHistory, folder_key, scan_result
+from mc.project_import_scan import FolderFilters, ScanHistory, encode_claude_path, folder_key, scan_result
 
 # A transcript line can carry a pasted image (megabytes). The `cwd` of a session
 # is on its first message lines, so only the head of the file is ever read.
@@ -36,7 +38,7 @@ _HEAD_BYTES = 256 * 1024
 # How many of a folder's newest transcripts to try before giving up on a cwd.
 _MAX_TRANSCRIPTS_TRIED = 5
 _CWD_RE = re.compile(r'"cwd"\s*:\s*"((?:[^"\\]|\\.)*)"')
-# `_encode('.clayrune/agents/')`, as it appears inside a transcript dir name.
+# Encoded `.clayrune/agents/` marker inside a transcript directory name.
 _WORKTREE_DIR_MARK = '--clayrune-agents-'
 
 
@@ -44,11 +46,6 @@ def default_claude_home() -> Path:
     """Claude Code's transcript store, via the one definition the runtime uses."""
     from mc.agent_runtime import _CLAUDE_HOME  # lazy: keep this module leaf-level
     return _CLAUDE_HOME
-
-
-def _encode(path: str) -> str:
-    """Claude Code's directory naming: every non-alphanumeric becomes `-`."""
-    return re.sub(r'[^A-Za-z0-9]', '-', path)
 
 
 def _cwds_in_head(transcript: Path) -> list:
@@ -79,9 +76,28 @@ def _folder_cwd(dir_name: str, transcripts_newest_first: list) -> Optional[str]:
         if not cwds:
             continue
         for c in cwds:
-            if _encode(c) == dir_name:
+            if encode_claude_path(c) == dir_name:
                 return c
         return cwds[0]
+    return None
+
+
+def _excluded_history_dir(directory: Path, filters: FolderFilters) -> str | None:
+    if not filters.might_be_excluded(directory.name):
+        return None
+    # Encoding is lossy: e.g. ".../Temp-files" and ".../Temp/files" collide.
+    # Confirm the cwd from a few directory entries without listing or stamping
+    # the full history. Fall back to the regular scan if no entry confirms it.
+    try:
+        with os.scandir(directory) as entries:
+            for entry in islice(entries, _MAX_TRANSCRIPTS_TRIED):
+                if not entry.name.endswith('.jsonl') or not entry.is_file():
+                    continue
+                for cwd in _cwds_in_head(Path(entry.path)):
+                    if encode_claude_path(cwd).lower() == directory.name.lower():
+                        return filters.excluded_reason(cwd, folder_key(cwd))
+    except OSError:
+        return None
     return None
 
 
@@ -113,6 +129,10 @@ def scan_history(filters: FolderFilters, *, claude_home: Path | None = None) -> 
         # The cwd check below still catches a worktree under another spelling.
         if _WORKTREE_DIR_MARK in d.name.lower():
             skipped['worktree'] += 1
+            continue
+        excluded = _excluded_history_dir(d, filters)
+        if excluded:
+            skipped[excluded] += 1
             continue
         try:
             transcripts = [f for f in d.glob('*.jsonl') if f.is_file()]

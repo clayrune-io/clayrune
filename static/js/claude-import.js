@@ -16,7 +16,9 @@ const CI_SKIP_LABEL = {
   install_dir: ['Clayrune install folder', 'Clayrune install folders'],
   home_or_root: ['home or root folder', 'home or root folders'],
   no_cwd: ['unreadable history entry', 'unreadable history entries'],
+  clayrune_data: ['Clayrune data folder', 'Clayrune data folders'],
   temp: ['temporary folder', 'temporary folders'],
+  claude_working: ['Claude app working folder', 'Claude app working folders'],
   codex_exec: ['folder with only scripted Codex runs', 'folders with only scripted Codex runs'],
 };
 
@@ -54,13 +56,15 @@ async function claudeImportPrefetch(opts) {
     scan.scanErrors = data.errors || {};
     if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
     scan.data = data;
-    scan.ticked = new Set(data.candidates.slice(0, CI_DEFAULT_TICKED).map(c => c.path));
+    const repeat = data.candidates.filter(c => c.session_count >= 2);
+    const defaults = (repeat.length ? repeat : data.candidates).slice(0, CI_DEFAULT_TICKED);
+    scan.ticked = new Set(defaults.map(c => c.path));
     scan.phase = 'ready';
   } catch (e) {
     scan.error = String((e && e.message) || e);
     scan.phase = 'error';
   }
-  if (_ci === scan) _ciRender();
+  if (_ci === scan) _ciRender({ recenter: true });
 }
 
 // The wizard can skip an empty scan. Keep the step if a source reported a
@@ -149,14 +153,19 @@ function _ciBodyHTML() {
     </div>`;
 }
 
-function _ciRender() {
+function _ciRender({ recenter = false } = {}) {
   if (!_ciRoot || !_ciRoot.isConnected) return;
+  const dialog = recenter ? _ciRoot.closest('.ci-dialog') : null;
+  const previousHeight = dialog?.offsetHeight;
   const list = _ciRoot.querySelector('#ci-list');
   const keep = list ? list.scrollTop : 0;
   _ciRoot.innerHTML = `<div class="ci-root ci-${_ciVariant}">${_ciBodyHTML()}
     <div class="ci-note">Clayrune reads project history in <code>~/.claude</code> and <code>~/.codex</code> without changing it.</div></div>`;
   const again = _ciRoot.querySelector('#ci-list');
   if (again && keep) again.scrollTop = keep;
+  if (dialog && !dialog.style.height && dialog.offsetHeight && dialog.offsetHeight !== previousHeight) {
+    centerModalElement(dialog.parentElement);
+  }
 }
 
 function claudeImportToggle(i, on) {
@@ -226,7 +235,7 @@ function openClaudeImport() {
   win.className = 'modal-window';
   win.dataset.modalId = modalId;
   const content = document.createElement('div');
-  content.className = 'modal-content';
+  content.className = 'modal-content ci-dialog';
   content.innerHTML = `
     <div class="modal-header" style="padding:16px 24px 12px 28px;border-radius:6px 6px 0 0">
       <div class="modal-window-controls">
@@ -245,12 +254,12 @@ function openClaudeImport() {
   win.style.zIndex = z;
   openModals.set(modalId, { projectId: null, element: win, minimized: false, zIndex: z });
   if (typeof mcPushSurfaceHistory === 'function') mcPushSurfaceHistory();
-  centerModalElement(win);
   focusModal(modalId);
   // Always rescan: what is on disk, and what is registered, may have changed.
   _ciRoot = win.querySelector('#claude-import-root');
   _ciVariant = 'modal';
   claudeImportPrefetch({ force: true });
+  centerModalElement(win);
 }
 
 // ── interop: window re-exposure for inline/generated/cross-module callers ──

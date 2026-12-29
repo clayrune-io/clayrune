@@ -3,10 +3,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from tempfile import gettempdir
 from typing import Iterator
 
-from mc.core import path_is_within
 from mc.project_import_scan import FolderFilters, ScanHistory, folder_key
 
 
@@ -44,7 +42,7 @@ def scan_history(filters: FolderFilters, *, codex_home: Path | None = None) -> S
     from mc.agent_runtime import _CODEX_HOME, read_codex_rollout_meta
 
     history = ScanHistory()
-    history.skipped.update({'temp': 0, 'codex_exec': 0})
+    history.skipped['codex_exec'] = 0
     folders: dict[str, _FolderSessions] = {}
     keys: dict[str, str] = {}
     for rollout in _rollouts(codex_home if codex_home is not None else _CODEX_HOME):
@@ -63,14 +61,10 @@ def scan_history(filters: FolderFilters, *, codex_home: Path | None = None) -> S
         scripted = originator == 'codex_exec' or (not originator and meta.get('source') == 'exec')
         folder.interactive |= not scripted
 
-    temp_dir = gettempdir()
     for key, folder in folders.items():
         reason = filters.skip_reason(folder.cwd, key)
-        if reason is None:
-            if path_is_within(folder.cwd, temp_dir):
-                reason = 'temp'
-            elif not folder.interactive:
-                reason = 'codex_exec'
+        if reason is None and not folder.interactive:
+            reason = 'codex_exec'
         if reason:
             history.skipped[reason] += 1
         else:

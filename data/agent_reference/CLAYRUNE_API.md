@@ -32,9 +32,12 @@ appears once. The latest activity and combined session count are used. The
 response returns up to 300 folders, newest first, and `total` counts all matches.
 
 `skipped` counts missing, registered, worktree, install-directory, home/root,
-and unreadable history entries. Codex also reports `temp` for folders under
-the system temporary directory and `codex_exec` for folders used only by scripted
-Codex runs. A missing history directory counts as empty. A failed source adds
+and unreadable history entries. Both sources also count `clayrune_data` for
+folders inside Clayrune data, `temp` for the system temporary directory and its
+descendants, and `claude_working` for the Claude app's `scratch-workspaces` and
+`local-agent-mode-sessions` folders and their descendants. Codex reports
+`codex_exec` for folders used only by scripted Codex runs. A missing history
+directory counts as empty. A failed source adds
 its diagnostic under `errors.claude` or `errors.codex` while the other source
 can still return results. If both scans fail, the route returns HTTP 500 with
 `{ok: false, error, errors}`. To add a candidate, the dashboard uses the

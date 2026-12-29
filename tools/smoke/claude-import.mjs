@@ -4,7 +4,7 @@
  *
  * Covers, at 1440 and 390 wide:
  *   A. First-run wizard: the 'import' step appears after "Protect your work",
- *      lists newest first, pre-ticks only the 5 most recent, the Add button
+ *      lists newest first, pre-ticks up to 5 with repeat use, the Add button
  *      counts the ticks, Add POSTs /api/project/<id> once per ticked project
  *      (the add-project endpoint, same body shape as the Create Project form),
  *      a refused project is reported by name with the server's reason and stays
@@ -13,7 +13,7 @@
  *   B. Nothing to import  -> the step is left out of the wizard.
  *   C. Failed histories are named while available projects can still be added.
  *   D. Create Project form -> "Bring in your existing projects" opens the same
- *      importer as a modal.
+ *      importer as a content-sized modal with a resizable, scrolling list.
  *
  * Hermetic like first-run-setup-gate.mjs: route-mocked /api/*, real index.html
  * and static/js/*.js, no running server.
@@ -60,11 +60,18 @@ const NOW = Date.now();
 const CANDIDATES = NAMES.map((name, i) => ({
   path: `/home/smoke/work/${name}`, name, id: name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, ''),
   last_activity: new Date(NOW - (i + 1) * 86400 * 1000 * (i + 1)).toISOString().replace(/\.\d+Z$/, 'Z'),
-  session_count: 12 - i,
+  session_count: i === 1 ? 1 : 12 - i,
   sources: i === 0 ? ['claude', 'codex'] : i === 3 ? ['codex'] : ['claude'],
 }));
 const SCAN_OK = { ok: true, candidates: CANDIDATES, total: CANDIDATES.length, truncated: false,
-  skipped: { missing: 3, registered: 1, worktree: 2, install_dir: 0, home_or_root: 1, no_cwd: 0 } };
+  skipped: { missing: 3, registered: 1, worktree: 2, install_dir: 0, home_or_root: 1, no_cwd: 0,
+    clayrune_data: 1, temp: 2, claude_working: 1 } };
+const EMPTY = { ...SCAN_OK, candidates: [], total: 0, skipped: {} };
+const SINGLE = { ...SCAN_OK, candidates: [CANDIDATES[1]], total: 1 };
+const MANY = { ...SCAN_OK, total: 25, candidates: Array.from({ length: 25 }, (_, i) => ({
+  ...CANDIDATES[i % CANDIDATES.length], id: `folder_${i + 1}`, name: `Folder ${i + 1}`,
+  path: `/home/smoke/work/folder_${i + 1}`, session_count: 1,
+})) };
 
 const ok = (m) => console.log('  ✓ ' + m);
 let bad = 0;
@@ -74,7 +81,7 @@ const check = (cond, good, badMsg) => (cond ? ok(good) : fail(badMsg));
 let browser;
 let n = 0;
 
-async function scenario(name, { width, scan, refuse = {}, setupDone = false }, run) {
+async function scenario(name, { width, scan, refuse = {}, setupDone = false, holdScan = false }, run) {
   n++;
   console.log(`\n[${n}] ${name} @${width}`);
   const ctx = await browser.newContext({ viewport: { width, height: width < 600 ? 800 : 900 }, isMobile: width < 600, hasTouch: width < 600 });
@@ -83,6 +90,9 @@ async function scenario(name, { width, scan, refuse = {}, setupDone = false }, r
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message || String(e)));
   const created = [];
+  let releaseScan;
+  const scanReady = new Promise(resolve => { releaseScan = resolve; });
+  if (!holdScan) releaseScan();
   const config = { setup_completed: setupDone, default_provider: 'codex', agent_model: 'tier:balanced' };
   const json = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
@@ -98,8 +108,9 @@ async function scenario(name, { width, scan, refuse = {}, setupDone = false }, r
     if (path === '/api/update-ping/choice') return json(route, { ok: true });   // setup's update-check step awaits this save
     if (path === '/api/local-auth/status') return json(route, { configured: true });
     if (path === '/api/claude-import/scan') {
-      if (scan === 'fail') return json(route, { ok: false, error: 'disk on fire' }, 500);
-      return json(route, scan, scan.ok ? 200 : 500);
+      return scanReady.then(() => scan === 'fail'
+        ? json(route, { ok: false, error: 'disk on fire' }, 500)
+        : json(route, scan, scan.ok ? 200 : 500));
     }
     const m = path.match(/^\/api\/project\/([^/]+)$/);
     if (m && req.method() === 'POST') {
@@ -117,8 +128,9 @@ async function scenario(name, { width, scan, refuse = {}, setupDone = false }, r
 
   try {
     await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
-    await run(page, created);
+    await run(page, created, releaseScan);
   } finally {
+    releaseScan();
     if (pageErrors.length) fail(`[${name}] uncaught exception(s): ${pageErrors.join(' | ')}`);
     await ctx.close();
   }
@@ -152,6 +164,49 @@ const modalRows = (page) => page.evaluate(() => Array.from(document.querySelecto
   sources: r.querySelector('.ci-sources').textContent })));
 const addLabel = (page) => page.evaluate(() => (document.querySelector('#claude-import-root .ci-actions button') || {}).textContent || null);
 const overflowX = (page, sel) => page.evaluate((s) => { const e = document.querySelector(s); return e ? e.scrollWidth - e.clientWidth : -1; }, sel);
+const MODAL = '[data-modal-id="__claude_import"]';
+
+async function openImporter(page) {
+  await page.waitForFunction(() => typeof window.openNewProjectForm === 'function');
+  await page.evaluate(() => window.openNewProjectForm());
+  await page.click('[data-modal-id="__new_project"] a:has-text("Bring in your existing projects")');
+}
+
+const dialogGeometry = (page) => page.locator(`${MODAL} .ci-dialog`).evaluate(dialog => {
+  const panel = dialog.getBoundingClientRect();
+  const rect = selector => dialog.querySelector(selector)?.getBoundingClientRect();
+  return {
+    y: panel.top, bottom: panel.bottom, height: panel.height,
+    maxHeight: parseFloat(getComputedStyle(dialog).maxHeight), viewport: innerHeight,
+    bottomGap: panel.bottom - rect('.ci-note').bottom,
+    widthGap: dialog.clientWidth - rect('.ci-modal-body').width,
+    listHeight: rect('.ci-list')?.height || 0,
+    addBottom: rect('.ci-actions button')?.bottom,
+    listScroll: dialog.querySelector('.ci-list')?.scrollHeight || 0,
+  };
+});
+
+function checkDialogFit(state, g, width) {
+  const expectedGap = width === 390 ? 20 : 24;
+  check(Math.abs(g.bottomGap - expectedGap) <= 2 && Math.abs(g.widthGap) <= 1
+    && g.bottom <= g.viewport + 1 && g.y >= -1
+    && g.height <= g.maxHeight + 1 && (!g.addBottom || g.addBottom < g.bottom),
+  `${state}: body fills width and only the ${expectedGap}px padding sits below the note`,
+  `${state}: dialog geometry ${JSON.stringify(g)}`);
+}
+
+async function dragSouth(page, delta) {
+  const handle = await page.locator(`${MODAL} .mc-resize-s`).boundingBox();
+  const x = handle.x + handle.width / 2;
+  const y = handle.y + handle.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(x, y + delta, { steps: 5 });
+  } finally {
+    await page.mouse.up();
+  }
+}
 
 try {
   browser = await chromium.launch();
@@ -172,16 +227,19 @@ try {
         'labels show Claude Code, Codex, or both on one row', `source labels: ${r.map(x => x.sources)}`);
       const note = await page.locator('#claude-import-root .ci-note').textContent();
       check(note.includes('~/.claude') && note.includes('~/.codex'), 'read-only note names both histories', `note: ${note}`);
-      check(r.filter(x => x.on).length === 5 && r.slice(0, 5).every(x => x.on), 'exactly the 5 most recent are ticked', `ticked: ${r.filter(x => x.on).map(x => x.name)}`);
+      check(r.filter(x => x.on).map(x => x.name).join() === [0, 2, 3, 4, 5].map(i => NAMES[i]).join(),
+        'ticks the five most recent folders with repeat use', `ticked: ${r.filter(x => x.on).map(x => x.name)}`);
       check(await addLabel(page) === 'Add 5 projects', 'button reads "Add 5 projects"', `button: ${await addLabel(page)}`);
       const skipped = await page.evaluate(() => (document.querySelector('#claude-import-root .ci-skipped') || {}).textContent || '');
-      check(/3 folders that no longer exist/.test(skipped) && /2 Clayrune agent worktrees/.test(skipped), 'says what it left out', `skipped line: ${skipped}`);
+      check(['3 folders that no longer exist', '2 Clayrune agent worktrees', '1 Clayrune data folder',
+        '2 temporary folders', '1 Claude app working folder'].every(label => skipped.includes(label)),
+      'names the skipped folders and counts', `skipped line: ${skipped}`);
       await shot(page, `claude-import-wizard-${tag}-${width}.png`);
 
-      // untick the 2nd (clayrune-cloud), tick the 6th (my_notes) -> still 5
-      await page.click('#claude-import-root .ci-row:nth-child(2) input');
-      check(await addLabel(page) === 'Add 4 projects', 'unticking one updates the count', `button: ${await addLabel(page)}`);
+      // Swap a repeat-use folder for a one-session folder.
       await page.click('#claude-import-root .ci-row:nth-child(6) input');
+      check(await addLabel(page) === 'Add 4 projects', 'unticking one updates the count', `button: ${await addLabel(page)}`);
+      await page.click('#claude-import-root .ci-row:nth-child(2) input');
       check(await addLabel(page) === 'Add 5 projects', 'ticking another updates the count', `button: ${await addLabel(page)}`);
 
       check(await overflowX(page, '#setup-overlay .wt-card') <= 1, `card does not scroll sideways at ${width}`, `card overflowX=${await overflowX(page, '#setup-overlay .wt-card')}`);
@@ -191,7 +249,7 @@ try {
       check(await page.locator('[data-modal-id^="__human-proof-"]').count() === 0,
         'wizard imports without a passcode prompt', 'wizard import prompted for proof');
       check(created.length === 5, 'one POST per ticked project', `POSTs: ${created.map(c => c.id)}`);
-      const want = ['mission_control', 'dotfiles', 'resume_site', 'trading_bot', 'my_notes'];
+      const want = ['mission_control', 'clayrune_cloud', 'dotfiles', 'resume_site', 'trading_bot'];
       check(created.map(c => c.id).join() === want.join(), 'POSTs go to /api/project/<suggested id>', `ids: ${created.map(c => c.id)}`);
       const b = created.find(c => c.id === 'mission_control').body;
       check(b.name === 'mission-control' && b.project_path === '/home/smoke/work/mission-control' && b.domain === 'general' && b.status === 'active',
@@ -200,10 +258,10 @@ try {
       check(codexOnly && !('provider' in codexOnly.body), 'Codex-only project inherits the configured engine with Claude signed out',
         `Codex-only create: ${JSON.stringify(codexOnly)}`);
       const res = await page.evaluate(() => document.querySelector('#claude-import-root .ci-results').textContent);
-      check(/Added 4 projects: mission-control, resume-site, trading-bot, my_notes/.test(res), 'reports what was added', `results: ${res}`);
+      check(/Added 4 projects: mission-control, clayrune-cloud, resume-site, trading-bot/.test(res), 'reports what was added', `results: ${res}`);
       check(/dotfiles not added: Path already used by project "Dots"/.test(res), 'reports the refused project with the server reason', `results: ${res}`);
       const after = await rows(page);
-      check(after.map(x => x.name).join() === ['clayrune-cloud', 'dotfiles', 'old-experiment', 'a-very-long-project-folder-name-that-keeps-going'].join(),
+      check(after.map(x => x.name).join() === ['dotfiles', 'my_notes', 'old-experiment', 'a-very-long-project-folder-name-that-keeps-going'].join(),
         'added projects left the list; the refused one stayed', `rows after: ${after.map(x => x.name)}`);
       await shot(page, `claude-import-wizard-${tag}-${width}-added.png`);
 
@@ -252,10 +310,7 @@ try {
     });
 
     await scenario('Create Project form links to the importer modal', { width, scan: SCAN_OK, setupDone: true }, async (page, created) => {
-      await page.waitForFunction(() => typeof window.openNewProjectForm === 'function');
-      await page.evaluate(() => window.openNewProjectForm());
-      await page.waitForSelector('[data-modal-id="__new_project"] a:has-text("Bring in your existing projects")');
-      await page.click('[data-modal-id="__new_project"] a:has-text("Bring in your existing projects")');
+      await openImporter(page);
       await page.waitForSelector('[data-modal-id="__claude_import"] .ci-row');
       check(await page.evaluate(() => !document.querySelector('[data-modal-id="__new_project"]')), 'the Create Project form closed', 'Create Project form still open');
       const r = await modalRows(page);
@@ -269,6 +324,53 @@ try {
         'standalone imports without a passcode prompt', 'standalone import prompted for proof');
       check(created.length === 5, 'modal Add creates the 5 ticked projects through the same endpoint', `POSTs: ${created.length}`);
     });
+
+    for (const [state, scan, text] of [
+      ['empty', EMPTY, 'No projects to bring in.'],
+      ['error', 'fail', 'Could not scan project history'],
+      ['one row', SINGLE, CANDIDATES[1].name],
+      ['25 rows', MANY, MANY.candidates[0].name],
+    ]) {
+      await scenario(`modal fits ${state}`, { width, scan, setupDone: true, holdScan: true }, async (page, _created, releaseScan) => {
+        await openImporter(page);
+        await page.getByText('Looking through your Claude Code and Codex history', { exact: false }).waitFor();
+        const loading = await dialogGeometry(page);
+        checkDialogFit('loading', loading, width);
+        releaseScan();
+        await page.locator(MODAL).getByText(text, { exact: false }).first().waitFor();
+        const loaded = await dialogGeometry(page);
+        checkDialogFit(state, loaded, width);
+        if (width === 1440 && state === '25 rows') {
+          check(loaded.y < loading.y && Math.abs(loaded.y - (loaded.viewport - loaded.height) / 2) <= 2,
+            'the taller dialog is centered after loading', `loading y=${loading.y}; loaded geometry ${JSON.stringify(loaded)}`);
+        }
+        if (state === 'one row') {
+          check((await modalRows(page))[0]?.on, 'a single one-session folder is preselected', 'single-session fallback did not tick the row');
+        }
+        if (state !== '25 rows') return;
+
+        const r = await modalRows(page);
+        check(r.length === 25 && r.every((row, i) => row.on === (i < 5)),
+          'if every folder has one session, ticks the first five', `ticked: ${r.filter(row => row.on).map(row => row.name)}`);
+        const list = page.locator(`${MODAL} .ci-list`);
+        const scrolled = await list.evaluate(el => { el.scrollTop = el.scrollHeight; return el.scrollTop; });
+        check(scrolled > 0 && (await dialogGeometry(page)).bottomGap === loaded.bottomGap,
+          'only the list scrolls, leaving Add and the note visible', `list scrollTop ${scrolled}`);
+        await list.evaluate(el => { el.scrollTop = 0; });
+        await shot(page, `mc1319-modal-${tag}-${width}.png`);
+        if (width !== 1440) return;
+        await dragSouth(page, -160);
+        const smaller = await dialogGeometry(page);
+        await dragSouth(page, 100);
+        const taller = await dialogGeometry(page);
+        check(smaller.height < loaded.height - 120 && taller.height >= smaller.height + 90
+          && Math.abs((taller.listHeight - smaller.listHeight) - (taller.height - smaller.height)) <= 2
+          && taller.listScroll > taller.listHeight,
+        'dragging taller gives the added height to the scrolling list',
+        `before drag: ${JSON.stringify(loaded)}; smaller: ${JSON.stringify(smaller)}; taller: ${JSON.stringify(taller)}`);
+        checkDialogFit('after drag-resize', taller, width);
+      });
+    }
   }
 } finally {
   if (browser) await browser.close();

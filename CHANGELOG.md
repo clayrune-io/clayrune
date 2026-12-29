@@ -4,6 +4,8 @@
 
 - First-run setup and **Create Project** list folders from Claude Code and Codex together. A shared folder appears once with both source labels.
 - The list shows which history could not be read and keeps projects found in the other history.
+- Import leaves out temporary folders and app working folders. It selects up to five recently used folders with at least two sessions when available.
+- The import window fits short lists. For long lists, the list scrolls while Add and the read-only note stay visible.
 
 ## [2026-12-29] - "Send to new chat" appears in the phone app (MC-1310)
 
