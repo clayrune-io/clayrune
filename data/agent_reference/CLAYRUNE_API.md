@@ -16,11 +16,36 @@ When asking a human to unlock the vault, include `http://<dashboard-host>:<port>
 | Verb | Path | Purpose |
 |---|---|---|
 | GET | `/api/projects` | List all projects + state (live_agent, last_updated, …). |
+| GET | `/api/claude-import/scan` | Find folders in Claude Code and Codex history for project import. Read-only. |
 | POST | `/api/project/<project_id>` | Create or update a project. Creation and protected fields are dashboard-only. On an existing record, any body containing `id` or `project_path` also requires `passcode`. Creation needs no passcode. Protected fields cover workspace routing, engine and agent setup, tool access, safety controls and external sync. A refusal applies to the entire request. Existing-project metadata and `log_msg` remain open. The existing steward-role proof applies to fields bound to a role. See [Project routing guard](../../docs/PROJECT_ROUTING_GUARD.md). |
 | DELETE | `/api/project/<project_id>` | Delete a project (records only; not the workspace). **Human-only: agent and unattended callers get 403.** |
 | POST | `/api/project/<project_id>/generate_summary` | Re-generate the project's one-line summary from recent activity. |
 | GET | `/api/project/<project_id>/scribe-stats` | Memory-Scribe telemetry: extracted/checkpoint/skipped counters. |
 | POST | `/api/project/<project_id>/import` | Import legacy session/data into a project. |
+
+`GET /api/claude-import/scan` reads `~/.claude/projects` and Codex rollouts
+(`.jsonl` and `.jsonl.zst`) under `~/.codex/sessions`. It returns
+`{ok, candidates, total, truncated, skipped, errors}` on HTTP 200.
+Each candidate has `path`, `name`, a suggested `id`, UTC `last_activity`,
+`session_count`, and `sources` containing `claude`, `codex`, or both. A folder
+appears once. The latest activity and combined session count are used. The
+response returns up to 300 folders, newest first, and `total` counts all matches.
+
+`skipped` counts missing, registered, worktree, install-directory, home/root,
+and unreadable history entries. Both sources also count `clayrune_data` for
+folders inside Clayrune data, `temp` for the system temporary directory and its
+descendants, and `claude_working` for the Claude app's `scratch-workspaces` and
+`local-agent-mode-sessions` folders and their descendants. On Windows, both
+count `%SystemRoot%` and its descendants under `system_dir` when that variable
+is set. Codex counts folders used only by scripted Codex runs under `codex_exec`
+and empty folders ending in `Codex/<YYYY-MM-DD>/<slug>` under `codex_empty_chat`.
+The generated `work` and `outputs` directories count as empty when they contain
+no entries. Other entries and unreadable directories keep a chat folder eligible.
+A missing history directory counts as empty. A failed source adds its diagnostic
+under `errors.claude` or `errors.codex` while the other source
+can still return results. If both scans fail, the route returns HTTP 500 with
+`{ok: false, error, errors}`. To add a candidate, the dashboard uses the
+normal project creation endpoint. Imported projects inherit the default engine.
 
 ## Project memory (MEMORY.md + archive)
 

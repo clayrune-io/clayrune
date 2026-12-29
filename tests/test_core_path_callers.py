@@ -48,8 +48,10 @@ def test_store_still_refuses_data_dir_overlap(mixed_namespaces, tmp_path):
         AgentChannelStore(tmp_path / 'child', data_dir=tmp_path)
 
 
-def test_scanner_still_excludes_install_dir(mixed_namespaces, tmp_path):
-    from mc import claude_projects_scan
+def test_scanner_still_excludes_install_dir(mixed_namespaces, tmp_path, monkeypatch):
+    from mc import claude_projects_scan, project_import_scan
+
+    monkeypatch.setattr(project_import_scan, 'gettempdir', lambda: str(tmp_path / 'system-temp'))
 
     install = tmp_path / 'install'
     install.mkdir()

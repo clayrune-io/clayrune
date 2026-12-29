@@ -7152,7 +7152,7 @@ _CODEX_SANDBOX_DENIAL_RE = re.compile(
 _CODEX_HOME = Path.home() / '.codex' / 'sessions'
 
 # Read-through cache for a rollout's line-1 session_meta, keyed by file path →
-# (mtime, size, cwd, thread_id). Reading only line 1 is cheap, but list_sessions()
+# (mtime, size, metadata). Reading only line 1 is cheap, but list_sessions()
 # has to do it for every rollout on the machine (Codex has no per-project
 # directory the way Claude does — scan-and-filter on cwd is the only option,
 # per the audit), so repeat calls (project-modal reopens) still pay to re-open
@@ -7265,36 +7265,39 @@ def _codex_rollout_files() -> List[Path]:
         return []
 
 
-def _codex_read_meta(f: Path) -> Tuple[Optional[str], Optional[str]]:
-    """(cwd, thread_id) from a rollout's line-1 `session_meta` record, or
-    (None, None) on any read/parse failure. Cached by (mtime, size) — rollouts
-    are append-only and line 1 never changes once written."""
+def read_codex_rollout_meta(f: Path) -> tuple[float, dict]:
+    """Return the file's mtime and first-line metadata, cached by (mtime, size)."""
     try:
         st = f.stat()
     except OSError:
-        return None, None
+        return 0.0, {}
     key = str(f)
     cached = _CODEX_META_CACHE.get(key)
     if cached and cached[0] == st.st_mtime and cached[1] == st.st_size:
-        return cached[2], cached[3]
-    cwd: Optional[str] = None
-    thread_id: Optional[str] = None
+        return cached[0], cached[2]
+    meta = {}
     try:
         with open_codex_rollout(f) as fh:
             first = fh.readline()
         rec = json.loads(first)
         if isinstance(rec, dict) and rec.get('type') == 'session_meta':
-            payload = rec.get('payload') or {}
+            payload = rec.get('payload')
             if isinstance(payload, dict):
-                cwd = payload.get('cwd')
-                thread_id = payload.get('id') or payload.get('session_id')
-    except Exception:
-        pass
+                meta = {name: payload[name] for name in ('cwd', 'id', 'session_id', 'originator', 'source')
+                        if name in payload}
+    except Exception as exc:
+        _log(f'[runtime:codex] could not read rollout metadata from {f.name}: {exc}', flush=True)
     if len(_CODEX_META_CACHE) >= _CODEX_META_CACHE_MAX:
         for k in list(_CODEX_META_CACHE)[:_CODEX_META_CACHE_MAX // 4]:
             _CODEX_META_CACHE.pop(k, None)
-    _CODEX_META_CACHE[key] = (st.st_mtime, st.st_size, cwd, thread_id)
-    return cwd, thread_id
+    _CODEX_META_CACHE[key] = (st.st_mtime, st.st_size, meta)
+    return st.st_mtime, meta
+
+
+def _codex_read_meta(f: Path) -> Tuple[Optional[str], Optional[str]]:
+    """Get the cwd and thread ID used by conversation readers."""
+    _, meta = read_codex_rollout_meta(f)
+    return meta.get('cwd'), meta.get('id') or meta.get('session_id')
 
 
 def _codex_same_path(a: Optional[str], b: Optional[str]) -> bool:

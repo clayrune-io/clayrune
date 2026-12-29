@@ -21,11 +21,17 @@ PROJECT_ROOT = Path(__file__).parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from mc import claude_projects_scan as scan_mod  # noqa: E402
+from mc import claude_projects_scan as scan_mod, project_import_scan  # noqa: E402
+from mc.project_import_scan import is_agent_worktree  # noqa: E402
 
 
 def _encode(p) -> str:
     return re.sub(r'[^A-Za-z0-9]', '-', str(p))
+
+
+@pytest.fixture(autouse=True)
+def fake_temp_root(tmp_path, monkeypatch):
+    monkeypatch.setattr(project_import_scan, 'gettempdir', lambda: str(tmp_path / 'system-temp'))
 
 
 def _transcript(claude_home: Path, folder: Path, *, sessions=1, age_s=0, cwds=None,
@@ -115,7 +121,8 @@ def test_filters_and_ordering(tree):
     assert r['candidates'][-1]['name'] == 'older_app'      # 10 days old
     assert r['total'] == 5 and r['truncated'] is False
     assert r['skipped'] == {'missing': 1, 'registered': 1, 'worktree': 1,
-                            'install_dir': 1, 'home_or_root': 1, 'no_cwd': 1}
+                            'install_dir': 1, 'home_or_root': 1, 'no_cwd': 1,
+                            'clayrune_data': 0, 'temp': 0, 'claude_working': 0, 'system_dir': 0}
 
 
 def test_session_count_and_twin_merge(tree):
@@ -187,20 +194,22 @@ def test_huge_first_line_does_not_hide_cwd(tmp_path):
 
 
 def test_is_agent_worktree():
-    assert scan_mod.is_agent_worktree('C:\\a\\b\\.clayrune\\agents\\x')
-    assert scan_mod.is_agent_worktree('/a/b/.clayrune/agents/x/sub')
-    assert not scan_mod.is_agent_worktree('/a/.clayrune/other')
-    assert not scan_mod.is_agent_worktree('/a/agents/.clayrune')
+    assert is_agent_worktree('C:\\a\\b\\.clayrune\\agents\\x')
+    assert is_agent_worktree('/a/b/.clayrune/agents/x/sub')
+    assert not is_agent_worktree('/a/.clayrune/other')
+    assert not is_agent_worktree('/a/agents/.clayrune')
 
 
 # ── route ────────────────────────────────────────────────────────────────────
 
 def test_route_scans_and_excludes_registered(tree, monkeypatch, tmp_path):
     import server
+    from mc import agent_runtime
     from mc.blueprints import project_routes as pr
 
     server.app.config['TESTING'] = True
     monkeypatch.setattr(scan_mod, 'default_claude_home', lambda: tree.claude_home)
+    monkeypatch.setattr(agent_runtime, '_CODEX_HOME', tmp_path / 'empty-codex')
     monkeypatch.setattr(pr, 'load_projects', lambda: [
         {'id': 'reg', 'project_path': str(tree.registered)},
         {'id': 'fresh_app', 'project_path': ''},
@@ -215,18 +224,6 @@ def test_route_scans_and_excludes_registered(tree, monkeypatch, tmp_path):
     assert 'already-here' not in names and 'install-root' not in names
     assert {c['name']: c['id'] for c in body['candidates']}['fresh-app'] == 'fresh_app_2'
     assert body['skipped']['registered'] == 1
-
-
-def test_route_reports_failure_as_json_500(monkeypatch):
-    import server
-    server.app.config['TESTING'] = True
-
-    def boom(**kw):
-        raise RuntimeError('disk on fire')
-    monkeypatch.setattr(scan_mod, 'scan', boom)
-    r = server.app.test_client().get('/api/claude-import/scan')
-    assert r.status_code == 500
-    assert r.get_json()['ok'] is False and 'disk on fire' in r.get_json()['error']
 
 
 def test_worktree_directory_is_skipped_by_name_before_any_transcript_is_read(tmp_path, monkeypatch):
@@ -245,3 +242,34 @@ def test_worktree_directory_is_skipped_by_name_before_any_transcript_is_read(tmp
     r = scan_mod.scan(claude_home=ch, registered_paths=[], registered_ids=[],
                       home=tmp_path / 'nohome')
     assert r['candidates'] == [] and r['skipped']['worktree'] == 1
+
+
+def test_excluded_claude_history_skips_full_listing_and_keeps_similarly_named_folder(tmp_path, monkeypatch):
+    home = tmp_path / 'home'
+    claude = home / '.claude' / 'projects'
+    helper = home / '.clayrune' / 'transform_cwd'
+    adjacent = tmp_path / 'system-temp-project'
+    for folder in (helper, adjacent):
+        folder.mkdir(parents=True)
+    helper_history = _transcript(claude, helper, sessions=6)
+    _transcript(claude, adjacent)
+
+    original_glob = Path.glob
+    original_read = scan_mod._cwds_in_head
+    checked = []
+
+    def no_full_listing(path, *args, **kwargs):
+        assert path != helper_history
+        return original_glob(path, *args, **kwargs)
+
+    def count_reads(path):
+        if path.parent == helper_history:
+            checked.append(path)
+        return original_read(path)
+
+    monkeypatch.setattr(Path, 'glob', no_full_listing)
+    monkeypatch.setattr(scan_mod, '_cwds_in_head', count_reads)
+    result = scan_mod.scan(claude_home=claude, home=home)
+    assert len(checked) == 1
+    assert result['skipped']['clayrune_data'] == 1
+    assert [c['path'] for c in result['candidates']] == [str(adjacent)]

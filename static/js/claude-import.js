@@ -1,7 +1,5 @@
-// ── Bring in existing Claude Code projects (backlog ba3b73f9) ────────────────
-// A new install has an empty grid although ~/.claude/projects already records
-// every folder the user has run `claude` in. GET /api/claude-import/scan lists
-// them (dry run); the ticked ones are created through POST /api/project/<id>,
+// GET /api/claude-import/scan lists folders from Claude Code and Codex history.
+// The ticked ones are created through POST /api/project/<id>,
 // the SAME endpoint the "Create Project" form uses, so the folder-in-use check,
 // the install-dir refusal and the fence install all apply unchanged.
 //
@@ -10,13 +8,20 @@
 // Project form). State lives here, so a re-render of the host keeps the ticks.
 
 const CI_DEFAULT_TICKED = 5;   // "nothing pre-ticked beyond the 5 most recent"
+const CI_SOURCE_LABEL = { claude: 'Claude Code', codex: 'Codex' };
 const CI_SKIP_LABEL = {
-  missing: 'folders that no longer exist',
-  registered: 'already in Clayrune',
-  worktree: 'Clayrune agent worktrees',
-  install_dir: 'the Clayrune install itself',
-  home_or_root: 'your home folder',
-  no_cwd: 'history folders it could not read',
+  missing: ['folder that no longer exists', 'folders that no longer exist'],
+  registered: ['already in Clayrune', 'already in Clayrune'],
+  worktree: ['Clayrune agent worktree', 'Clayrune agent worktrees'],
+  install_dir: ['Clayrune install folder', 'Clayrune install folders'],
+  home_or_root: ['home or root folder', 'home or root folders'],
+  no_cwd: ['unreadable history entry', 'unreadable history entries'],
+  clayrune_data: ['Clayrune data folder', 'Clayrune data folders'],
+  temp: ['temporary folder', 'temporary folders'],
+  claude_working: ['Claude app working folder', 'Claude app working folders'],
+  system_dir: ['Windows system folder', 'Windows system folders'],
+  codex_exec: ['folder with only scripted Codex runs', 'folders with only scripted Codex runs'],
+  codex_empty_chat: ['empty Codex chat folder', 'empty Codex chat folders'],
 };
 
 let _ci = _ciFresh();
@@ -24,7 +29,7 @@ let _ciRoot = null;       // the element currently showing the importer
 let _ciVariant = 'modal'; // 'setup' (inside the first-run card) | 'modal'
 
 function _ciFresh() {
-  return { phase: 'idle', data: null, ticked: new Set(), results: [], error: '' };
+  return { phase: 'idle', data: null, ticked: new Set(), results: [], error: '', scanErrors: {} };
 }
 
 function _ciEsc(s) { return (typeof esc === 'function') ? esc(s) : String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -43,27 +48,31 @@ function _ciAgo(iso) {
 // the first-run wizard calls it on every start so a re-run sees today's disk.
 async function claudeImportPrefetch(opts) {
   if (!(opts && opts.force) && (_ci.phase === 'loading' || _ci.phase === 'ready')) return;
-  _ci = _ciFresh();
-  _ci.phase = 'loading';
+  const scan = _ciFresh();
+  scan.phase = 'loading';
+  _ci = scan;
   _ciRender();
   try {
     const res = await fetch(API_BASE + '/api/claude-import/scan');
     const data = await res.json().catch(() => ({}));
+    scan.scanErrors = data.errors || {};
     if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    _ci.data = data;
-    _ci.ticked = new Set(data.candidates.slice(0, CI_DEFAULT_TICKED).map(c => c.path));
-    _ci.phase = 'ready';
+    scan.data = data;
+    const repeat = data.candidates.filter(c => c.session_count >= 2);
+    const defaults = (repeat.length ? repeat : data.candidates).slice(0, CI_DEFAULT_TICKED);
+    scan.ticked = new Set(defaults.map(c => c.path));
+    scan.phase = 'ready';
   } catch (e) {
-    _ci.error = String((e && e.message) || e);
-    _ci.phase = 'error';
+    scan.error = String((e && e.message) || e);
+    scan.phase = 'error';
   }
-  _ciRender();
+  if (_ci === scan) _ciRender({ recenter: true });
 }
 
-// True when there is nothing to offer, so the setup wizard can leave the step
-// out. A failed scan counts: a first run must not be held up by it.
+// The wizard can skip an empty scan. Keep the step if a source reported a
+// failure so the user can see which one and still continue.
 function claudeImportKnownEmpty() {
-  if (_ci.results.length) return false;
+  if (_ci.results.length || Object.keys(_ci.scanErrors).length) return false;
   if (_ci.phase === 'error') return true;
   return _ci.phase === 'ready' && !(_ci.data && _ci.data.candidates.length);
 }
@@ -77,7 +86,8 @@ function claudeImportMount(el, opts) {
 
 function _ciSkippedLine() {
   const sk = (_ci.data && _ci.data.skipped) || {};
-  const parts = Object.keys(CI_SKIP_LABEL).filter(k => sk[k] > 0).map(k => `${sk[k]} ${CI_SKIP_LABEL[k]}`);
+  const parts = Object.keys(CI_SKIP_LABEL).filter(k => sk[k] > 0)
+    .map(k => `${sk[k]} ${CI_SKIP_LABEL[k][sk[k] === 1 ? 0 : 1]}`);
   return parts.length ? `<div class="ci-skipped">Left out: ${_ciEsc(parts.join(', '))}.</div>` : '';
 }
 
@@ -90,18 +100,30 @@ function _ciResultsHTML() {
   return h + `</div>`;
 }
 
+function _ciScanWarning() {
+  const sources = Object.entries(CI_SOURCE_LABEL)
+    .filter(([source]) => Object.hasOwn(_ci.scanErrors, source))
+    .map(([, label]) => label);
+  return sources.length
+    ? `<div class="ci-scan-warning ci-result-bad" role="status">Could not read ${sources.join(' or ')} history.</div>`
+    : '';
+}
+
 function _ciBodyHTML() {
   if (_ci.phase === 'idle' || _ci.phase === 'loading') {
-    return `<div class="ci-status">Looking through your Claude Code history&hellip;</div>`;
+    return `<div class="ci-status">Looking through your Claude Code and Codex history&hellip;</div>`;
   }
+  const scanWarning = _ciScanWarning();
   if (_ci.phase === 'error') {
-    return `<div class="ci-status ci-result-bad">Could not read your Claude Code history: ${_ciEsc(_ci.error)}</div>
+    return `${scanWarning || `<div class="ci-status ci-result-bad">Could not scan project history: ${_ciEsc(_ci.error)}</div>`}
       <button type="button" class="ci-btn" onclick="claudeImportRetry()">Try again</button>`;
   }
   const list = _ci.data.candidates;
   const adding = _ci.phase === 'adding';
   if (!list.length) {
-    return _ciResultsHTML() + `<div class="ci-status">${_ci.results.length ? 'Nothing else to bring in.' : 'No Claude Code projects to bring in.'}</div>` + _ciSkippedLine();
+    const empty = _ci.results.length ? 'Nothing else to bring in.'
+      : scanWarning ? 'No projects found in the available history.' : 'No projects to bring in.';
+    return scanWarning + _ciResultsHTML() + `<div class="ci-status">${empty}</div>` + _ciSkippedLine();
   }
   const n = list.filter(c => _ci.ticked.has(c.path)).length;
   const rows = list.map((c, i) => `
@@ -111,10 +133,13 @@ function _ciBodyHTML() {
         <span class="ci-name">${_ciEsc(c.name)}</span>
         <span class="ci-path" title="${_ciEsc(c.path)}">${_ciEsc(c.path)}</span>
       </span>
-      <span class="ci-meta">${c.session_count} session${c.session_count === 1 ? '' : 's'} &middot; ${_ciEsc(_ciAgo(c.last_activity))}</span>
+      <span class="ci-meta">
+        <span class="ci-sources">${(c.sources || ['claude']).map(source => CI_SOURCE_LABEL[source]).filter(Boolean).join(' · ')}</span>
+        <span>${c.session_count} session${c.session_count === 1 ? '' : 's'} &middot; ${_ciEsc(_ciAgo(c.last_activity))}</span>
+      </span>
     </label>`).join('');
   const addCls = _ciVariant === 'setup' ? 'ci-btn' : 'btn-add ci-add';
-  return _ciResultsHTML() + `
+  return scanWarning + _ciResultsHTML() + `
     <div class="ci-bar">
       <span class="ci-count">${n} of ${list.length} selected</span>
       <span class="ci-bar-links">
@@ -130,14 +155,19 @@ function _ciBodyHTML() {
     </div>`;
 }
 
-function _ciRender() {
+function _ciRender({ recenter = false } = {}) {
   if (!_ciRoot || !_ciRoot.isConnected) return;
+  const dialog = recenter ? _ciRoot.closest('.ci-dialog') : null;
+  const previousHeight = dialog?.offsetHeight;
   const list = _ciRoot.querySelector('#ci-list');
   const keep = list ? list.scrollTop : 0;
   _ciRoot.innerHTML = `<div class="ci-root ci-${_ciVariant}">${_ciBodyHTML()}
-    <div class="ci-note">Clayrune only reads your Claude Code history. Nothing in <code>~/.claude</code> is changed.</div></div>`;
+    <div class="ci-note">Clayrune reads project history in <code>~/.claude</code> and <code>~/.codex</code> without changing it.</div></div>`;
   const again = _ciRoot.querySelector('#ci-list');
   if (again && keep) again.scrollTop = keep;
+  if (dialog && !dialog.style.height && dialog.offsetHeight && dialog.offsetHeight !== previousHeight) {
+    centerModalElement(dialog.parentElement);
+  }
 }
 
 function claudeImportToggle(i, on) {
@@ -159,10 +189,11 @@ function claudeImportRetry() { claudeImportPrefetch({ force: true }); }
 // endpoint. A project that fails (folder already used, install dir, ...) is
 // reported by name with the server's own reason and left in the list.
 async function claudeImportAdd() {
-  if (_ci.phase !== 'ready' || !_ci.data) return;
-  const picks = _ci.data.candidates.filter(c => _ci.ticked.has(c.path));
+  const scan = _ci;
+  if (scan.phase !== 'ready' || !scan.data) return;
+  const picks = scan.data.candidates.filter(c => scan.ticked.has(c.path));
   if (!picks.length) return;
-  _ci.phase = 'adding';
+  scan.phase = 'adding';
   _ciRender();
   const results = [];
   const added = new Set();
@@ -185,11 +216,11 @@ async function claudeImportAdd() {
       results.push({ ok: false, name: c.name, error: String((e && e.message) || e) });
     }
   }
-  _ci.data.candidates = _ci.data.candidates.filter(c => !added.has(c.path));
-  _ci.ticked = new Set([..._ci.ticked].filter(p => !added.has(p)));
-  _ci.results = results;
-  _ci.phase = 'ready';
-  _ciRender();
+  scan.data.candidates = scan.data.candidates.filter(c => !added.has(c.path));
+  scan.ticked = new Set([...scan.ticked].filter(p => !added.has(p)));
+  scan.results = results;
+  scan.phase = 'ready';
+  if (_ci === scan) _ciRender();
   try { if (typeof refreshSilent === 'function') await refreshSilent(); } catch (_) { /* grid refresh is cosmetic */ }
 }
 
@@ -206,17 +237,17 @@ function openClaudeImport() {
   win.className = 'modal-window';
   win.dataset.modalId = modalId;
   const content = document.createElement('div');
-  content.className = 'modal-content';
+  content.className = 'modal-content ci-dialog';
   content.innerHTML = `
     <div class="modal-header" style="padding:16px 24px 12px 28px;border-radius:6px 6px 0 0">
       <div class="modal-window-controls">
         <button class="modal-minimize" onclick="minimizeModal('${modalId}')" title="Minimize">&#x2015;</button>
         <button class="modal-close" onclick="closeModalById('${modalId}')" title="Close">&#10005;</button>
       </div>
-      <h2 style="margin:0;font-size:18px;font-weight:700;color:var(--text)">Bring in your Claude Code projects</h2>
+      <h2 style="margin:0;font-size:18px;font-weight:700;color:var(--text)">Bring in your existing projects</h2>
     </div>
     <div class="ci-modal-body">
-      <div class="ci-lead">These are folders you have already used with Claude Code. Tick the ones you want on your dashboard.</div>
+      <div class="ci-lead">Select the folders from Claude Code and Codex that you want on your dashboard.</div>
       <div id="claude-import-root"></div>
     </div>`;
   win.appendChild(content);
@@ -225,12 +256,12 @@ function openClaudeImport() {
   win.style.zIndex = z;
   openModals.set(modalId, { projectId: null, element: win, minimized: false, zIndex: z });
   if (typeof mcPushSurfaceHistory === 'function') mcPushSurfaceHistory();
-  centerModalElement(win);
   focusModal(modalId);
   // Always rescan: what is on disk, and what is registered, may have changed.
   _ciRoot = win.querySelector('#claude-import-root');
   _ciVariant = 'modal';
   claudeImportPrefetch({ force: true });
+  centerModalElement(win);
 }
 
 // ── interop: window re-exposure for inline/generated/cross-module callers ──
