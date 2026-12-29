@@ -159,13 +159,19 @@ def test_status_names_the_answering_model(env, monkeypatch):
     assert row['model_fallback']['to_label'] == 'Opus 4.8'
 
 
-def test_open_chat_is_told_to_drop_the_text(env, monkeypatch):
+@pytest.mark.parametrize('reconnect', [False, True], ids=['open-stream', 'reconnect'])
+def test_open_chat_is_told_to_drop_the_text(env, monkeypatch, reconnect):
     from mc import model_refusal as mr
     live, _ = _moved(env, monkeypatch, status='running')
     text = 'HALF ANSWER'
     live['log_lines'] = ['> Ron: hi', text]
     mr.remember(live, {'uuid': 'u-half'}, [text], [])
-    r = env['client'].get('/api/project/p1/agent/stream?session=c1a2b3&since=0', buffered=False)
+    if reconnect:
+        mr.take_back(live, ['u-half'])
+    since = 2 if reconnect else 0
+    r = env['client'].get(
+        f'/api/project/p1/agent/stream?session=c1a2b3&since={since}&log_epoch=0&log_taken_back=0',
+        buffered=False)
     got = []
     try:
         for i, chunk in enumerate(r.response):
@@ -180,7 +186,8 @@ def test_open_chat_is_told_to_drop_the_text(env, monkeypatch):
             assert i < 40, got
     finally:
         r.close()
-    assert got[-1] == {'type': 'taken_back', 'texts': [text]}
+    assert not any(ev['type'] == 'reset' for ev in got)
+    assert got[-1] == {'type': 'taken_back', 'texts': [text], 'log_epoch': 0, 'log_taken_back': 1}
 
 
 # -- the browser side --------------------------------------------------------

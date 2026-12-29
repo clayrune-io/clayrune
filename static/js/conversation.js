@@ -3,13 +3,13 @@
 import { openAttendUnlockDialog } from './attend-unlock-dialog.js';
 import { confirmRegularChat, regularChatControl, regularChatFields } from './regular-chat.js';
 import { historySpawner } from './conversation-lineage.js';
-import { resetRolloverLoads, rolloverHistoryHTML } from './rollover-history.js';
+import { rolloverHistoryHTML } from './rollover-history.js';
 import { hideSkillAnnouncement } from './skill-announcement.js';
 import { deferChatRefresh } from './chat-selection.js';
 import { agentTimeAttrs, agentTimeTagsHTML, stampAgentNarration } from './agent-time-tag.js';
 import { splitAgentLines } from './code-block.js';
 import { browserChatControlHTML } from './browser-chat-marker.js';
-import { mountSplitSend, rememberSplitId, splitDisplayLine, splitLineIds, trimSplitLines, withSplitIds } from './split-send.js';
+import { mountSplitSend, rememberSplitId, splitDisplayLine, splitLineIds, trimSplitLines } from './split-send.js';
 import './send-timeout.js';
 import './send-refusal.js';
 import { clearTierFallback } from './tier-fallback-card.js';
@@ -6037,64 +6037,7 @@ async function fetchAgentStatus(projectId) {
           catch (_) {}
         }
       } else if (s.waiting_for_question === false) window.mcAnswerDrafts?.dropChat(sid);
-      if (s.log_lines && s.log_lines.length > 0) {
-        const _prevBufLen = (agentOutputBuffers[sid] || []).length;
-        // Defensive: older / runtime-dispatched sessions may not have seeded
-        // the user prompt into server-side log_lines, so a wholesale replace
-        // would wipe the locally-echoed `> {task}` prefix and the user's
-        // first message would disappear from the chat. Prepend it back when
-        // missing so the chat survives a refresh.
-        const _hasPrompt = s.log_lines.some(l => (l || '').trimStart().startsWith('> '));
-        const _prependPrompt = !_hasPrompt && s.task;
-        const _incoming = withSplitIds(_prependPrompt ? [`> ${s.task}`, ...s.log_lines] : s.log_lines,
-          s.split_message_ids, _prependPrompt ? 1 : 0);
-        // Parallel per-line ts (MC-954) — the prepended synthetic prompt line
-        // above has no server-side timestamp of its own (`null`, same
-        // "unknown" contract as any other unstamped line).
-        const _incomingTs = _prependPrompt
-          ? [null, ...(s.log_line_ts || [])] : (s.log_line_ts || []);
-        // Never replace rendered history with a shorter copy: a forked or
-        // rebuilt server buffer made a reply vanish until the next message.
-        // See _mergeShorterHistory (resume-preview.js).
-        if (!window._mergeShorterHistory?.(sid, _incoming, 'status-poll', _incomingTs)) {
-          resetRolloverLoads(sid);
-          agentOutputBuffers[sid] = _incoming;
-          agentOutputTimestamps[sid] = _incomingTs;
-        }
-        // Anchor the SSE since= cursor to the server's authoritative count so
-        // a subsequent connectAgentStream() resumes at the right index instead
-        // of replaying all log_lines from 0 (which would double the buffer
-        // and double-render every line in the DOM).
-        // Status fetches can resolve out of order with SSE. Never let an older
-        // response move the stream cursor backward: that reconnects with a
-        // stale `since=` value and replays an already-rendered line. Genuine
-        // server buffer rebuilds use the stream's explicit `reset` event.
-        window._advanceAgentServerCursor?.(sid, s.log_lines.length);
-        // MC backlog 7aeb4922: a revive-from-log rebuild replaces log_lines
-        // under this SAME session_id (history + revive markers + the new
-        // turn), which is very often LONGER than what was on screen — so it
-        // never trips the shrink guard above, and the length-only growth
-        // check below reads it as ordinary incremental progress. The
-        // server bumps log_epoch only on that kind of in-place rebuild, so a
-        // change here is the one signal that "this poll changed CONTENT
-        // already covered by our cursor", not merely appended past it.
-        const _epochChanged = (sid in agentLogEpoch) && agentLogEpoch[sid] !== (s.log_epoch || 0);
-        agentLogEpoch[sid] = s.log_epoch || 0;
-        // Render-gap recovery: if the buffer just GREW here (lines arrived while
-        // this panel was inactive/backgrounded and its SSE was parked), the
-        // refreshModal() at the end of this function PRESERVES the existing
-        // agent-output node (scroll/perf) and won't repaint it from the grown
-        // buffer — so the recovered lines stay invisible. Repaint from the buffer
-        // now. Gated on (a) growth and (b) no live SSE, so the actively-streaming
-        // chat (kept in sync incrementally by appendAgentLine) never flickers —
-        // UNLESS the epoch just changed, in which case a live SSE stream is no
-        // guarantee the DOM is in sync (the rebuild happened server-side, not
-        // via any event this stream connection knows to replay).
-        if (((agentOutputBuffers[sid] || []).length > _prevBufLen && !agentEventSources[sid])
-            || _epochChanged) {
-          if (document.getElementById(`agent-output-${sid}`)) _repaintAgentOutput(sid);
-        }
-      }
+      if (s.log_lines) window.applyAgentLogSnapshot?.(sid, s, 'status-poll');
       const existingHist = agentHistory.find(h => h.sessionId === sid);
       if (!existingHist) {
         agentHistory.unshift({ projectId, sessionId: sid, projectName: pName, task: s.task || '', status: s.status, startedAt: s.started_at || '', hivemindId: s.hivemind_id || '', hivemindWsId: s.hivemind_ws_id || '', hivemindRole: s.hivemind_role || '', triggerType: s.trigger_type || 'manual', triggerId: s.trigger_id || '', incognito: !!s.incognito, provider: s.provider || 'claude', agentModel: s.agent_model || '', model: s.model || '', billing: s.billing || 'subscription', modelSource: s.model_source || 'manual', character: s.character || null });

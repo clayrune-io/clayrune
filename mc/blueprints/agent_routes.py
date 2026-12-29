@@ -72,6 +72,7 @@ from mc.project_ledger_user_turn import track_human_send as _track_ledger_human_
 from mc import user_prohibitions as _user_prohibitions
 from mc import project_ledger as _ledger, project_ledger_git as _ledger_git
 from mc import lead_checkin as _lead_checkin
+from mc import agent_log_snapshot as _agent_log_snapshot
 from mc import human_only_gate as _human_only_gate  # off-the-record rows: dashboard only
 from mc import stdin_ack_owner as _stdin_ack_owner  # MC-1216: a late-landing write clears its own uncertain flag
 from mc import cli_notice as _cli_notice  # Claude Code's own notices as chat lines
@@ -7102,9 +7103,12 @@ def _read_agent_stream_b(proc, session):
             # TimestampedLines with `.ts` sliced in lock-step automatically,
             # so no separate ts-trim is needed here (MC-954).
             if len(session['log_lines']) > 2000:
-                session['log_lines'] = _log_lines_trim.trim(
-                    session['log_lines'], 2000, 1500,
-                    label=str(session.get('session_id', ''))[:12])
+                with get_manager(session['project_id']).lock:
+                    lines = session['log_lines']
+                    trimmed = _log_lines_trim.trim(lines, 2000, 1500,
+                                                  label=str(session.get('session_id', ''))[:12])
+                    if trimmed is not lines:
+                        session.update(log_lines=trimmed, log_epoch=_time.time())
     except Exception as e:
         if _session_owned_by(session, my_proc):
             if not session.get('waiting_for_question') and session.get('status') not in ('stopped',):
@@ -15199,6 +15203,8 @@ def agent_stream(project_id):
     """SSE endpoint streaming agent output for a specific session."""
     session_id = request.args.get('session', '')
     since = request.args.get('since', '0')
+    requested_epoch = request.args.get('log_epoch', type=float)
+    requested_taken = request.args.get('log_taken_back', 0, type=int)
 
     def generate():
         session = agent_sessions.get(session_id)
@@ -15208,7 +15214,10 @@ def agent_stream(project_id):
 
         is_mode_b = session.get('mode') == 'B'
         sent = int(since) if since.isdigit() else 0
-        taken_seen = _model_refusal.taken_back_count(session)
+        epoch = session.get('log_epoch', 0) if requested_epoch is None else requested_epoch
+        taken_seen = (_model_refusal.taken_back_count(session) if requested_epoch is None
+                      else max(0, requested_taken))
+        log_lock = get_manager(project_id).lock
         tick = 0
         idle_sent = False  # track whether we've sent turn_complete for current idle
         last_guardian_state = None
@@ -15228,7 +15237,22 @@ def agent_stream(project_id):
                 is_mode_b = session.get('mode') == 'B'
                 taken_seen = _model_refusal.taken_back_count(session)
             session['_last_sse_poll_time'] = _time.time()
-            lines = _lead_checkin.visible_lines(session)
+            with log_lock:
+                lines = _lead_checkin.visible_lines(session)
+                current_epoch = session.get('log_epoch', 0)
+                taken_now = _model_refusal.taken_back_count(session)
+            if current_epoch != epoch:
+                epoch = current_epoch
+                taken_seen = taken_now
+                # Send one complete replacement to version-aware clients so
+                # a concurrent status poll cannot interrupt a partial replay.
+                if requested_epoch is not None:
+                    snapshot = _agent_log_snapshot.payload(lines, epoch, taken_seen)
+                    sent = snapshot['log_cursor']
+                    yield f"data: {json.dumps({'type': 'reset', **snapshot})}\n\n"
+                else:
+                    sent = 0
+                    yield f"data: {json.dumps({'type': 'reset'})}\n\n"
             # MC-954: `lines` is a TimestampedLines (mc/core.py) — every
             # append/extend call site across the codebase already stamped
             # `.ts` at PRODUCTION time, not observation time. This loop only
@@ -15253,25 +15277,30 @@ def agent_stream(project_id):
             if sent > len(lines):
                 yield f"data: {json.dumps({'type': 'reset'})}\n\n"
                 sent = 0
-            _taken_now = _model_refusal.taken_back_count(session)
-            if _taken_now != taken_seen:
-                _gone = _model_refusal.taken_back_since(session, taken_seen, sent)
-                taken_seen = _taken_now
-                if _gone and lines is session['log_lines']:
-                    yield f"data: {json.dumps({'type': 'taken_back', 'texts': _gone})}\n\n"
+            if taken_now != taken_seen:
+                _gone = _model_refusal.taken_back_since(session, taken_seen, taken_now, sent)
+                taken_seen = taken_now
+                if (_gone or requested_epoch is not None) and lines is session['log_lines']:
+                    event = {'type': 'taken_back', 'texts': _gone}
+                    if requested_epoch is not None:
+                        event.update(log_epoch=epoch, log_taken_back=taken_seen)
+                    yield f"data: {json.dumps(event)}\n\n"
             if sent < len(lines):
                 # Identify every output by its authoritative one-based
                 # position.  /agent/status reconciliation can render a line
                 # before its delayed SSE event arrives; the position lets the
                 # browser discard that late duplicate without text-deduping
                 # legitimate repeated messages.
-                for line_index, line in enumerate(lines[sent:], start=sent + 1):
+                tail = lines[sent:]
+                for line_index, line in enumerate(tail, start=sent + 1):
                     _ts = ts_list[line_index - 1] if line_index - 1 < len(ts_list) else None
                     output = {'type': 'output', 'text': line, 'line_index': line_index, 'ts': _ts}
+                    if requested_epoch is not None:
+                        output['log_epoch'] = epoch
                     if isinstance(line, _split_send.SplitUserTurnLine):
                         output['split_message_id'] = line.message_id
                     yield f"data: {json.dumps(output)}\n\n"
-                sent = len(lines)
+                sent += len(tail)
 
             # Send pending AskUserQuestion data. We keep `pending_questions`
             # populated until the user answers (cleared in /agent/followup) so
@@ -17490,24 +17519,13 @@ def agent_status(project_id):
     _children_running = _delegation_running.running_by_parent(
         agent_sessions, {k for k, v in list(agent_sessions.items())
                          if v.get('project_id') == project_id}, load_project)
+    log_lock = get_manager(project_id).lock
     for sid, s in list(agent_sessions.items()):
         if s['project_id'] == project_id:
-            # Filter log_lines and its parallel per-line timestamp array
-            # (MC-954) in lock-step — a plain list-comp on log_lines alone
-            # would desync log_line_ts's indices from the lines the client
-            # actually receives.
-            _raw_lines = _lead_checkin.visible_lines(s)
-            _raw_ts = getattr(_raw_lines, 'ts', None) or []
-            _kept_lines = []
-            _kept_ts = []
-            _split_ids = {}
-            for _li, _l in enumerate(_raw_lines):
-                if _l.startswith('[terminal:') and _l.split(':')[1] not in terminal_sessions:
-                    continue
-                if isinstance(_l, _split_send.SplitUserTurnLine):
-                    _split_ids[len(_kept_lines)] = _l.message_id
-                _kept_lines.append(_l)
-                _kept_ts.append(_raw_ts[_li] if _li < len(_raw_ts) else None)
+            with log_lock:
+                lines = _lead_checkin.visible_lines(s)
+                epoch = s.get('log_epoch', 0)
+                taken_back = _model_refusal.taken_back_count(s)
             sessions.append({
                 'session_id': s['session_id'],
                 'split_returned': (s.get('source') == _split_send.SOURCE
@@ -17520,15 +17538,7 @@ def agent_status(project_id):
                 'provider_session_id': s.get('provider_session_id', ''),
                 'status': s['status'],
                 'task': (s.get(_lead_checkin.TURN) or {}).get('title') or s['task'],
-                'log_lines': _kept_lines,
-                **({_split_send.LINE_IDS: _split_ids} if _split_ids else {}),
-                'log_line_ts': _kept_ts,
-                # Backlog 7aeb4922: 0 for a session whose log_lines has only
-                # ever been appended to; bumped whenever revive-from-log
-                # replaced the array under this same session_id. Client uses
-                # a change here (not the line count) to know a poll's buffer
-                # growth is really a rebuild that needs a full repaint.
-                'log_epoch': s.get('log_epoch', 0),
+                **_agent_log_snapshot.payload(lines, epoch, taken_back),
                 'started_at': s['started_at'],
                 'plan_file': s.get('plan_file', ''),
                 'plan_files': _session_plan_files(s),

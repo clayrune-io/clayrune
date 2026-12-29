@@ -801,6 +801,9 @@ def start_one(claim: Claim, deps: Deps) -> Dict[str, Any]:
     assert a.checkpoint is not None
     snapshot = a.checkpoint['session']
     session = restore_session(snapshot)
+    # A checkpoint holds a tail. Pre-restart browsers can still have a cursor
+    # into the original buffer, even after new output grows past that cursor.
+    session['log_epoch'] = time.time()
     sid = claim.session_id
     session['session_id'] = sid
     session['proc'] = claim.proc

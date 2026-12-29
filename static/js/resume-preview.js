@@ -671,73 +671,85 @@ async function _readAgentBuffer(projectId, sessionId) {
         catch (_) {}
       }
     }
-    const serverLines = withSplitIds(sess.log_lines || [], sess.split_message_ids);
-    const serverSplitIds = splitLineIds(serverLines);
-    const serverTs = sess.log_line_ts || [];
-    const have = agentServerLines[sessionId] || 0;
-    // MC backlog 7aeb4922: a revive-from-log rebuild replaces log_lines under
-    // this same session_id with history + revive markers + the new turn,
-    // which is often LONGER than `have` — so it never trips the shrink check
-    // below, and the slice-from-`have` "missing tail" logic then assumes
-    // serverLines[0..have-1] still matches what's on screen when the rebuild
-    // actually changed content at some of those positions. Treat an epoch
-    // change the same as a shrink: never trust the tail slice, always adopt
-    // (or merge-guard) the full array.
-    const _epoch = sess.log_epoch || 0;
-    const _epochChanged = (sessionId in agentLogEpoch) && agentLogEpoch[sessionId] !== _epoch;
-    agentLogEpoch[sessionId] = _epoch;
-    if (serverLines.length < have || _epochChanged) {
-      // Server buffer shrank under our cursor (log_lines rebuilt by a
-      // revive after restart/purge, capped server-side, or a forked copy).
-      // Re-anchor the cursor so the slice recovery below can fire again, but
-      // keep the rendered history when it is longer (_mergeShorterHistory).
-      if (!_mergeShorterHistory(sessionId, serverLines, 'reconcile', serverTs)) {
-        resetRolloverLoads(sessionId);
-        agentOutputBuffers[sessionId] = withSplitIds(serverLines.slice(), serverSplitIds);
-        agentOutputTimestamps[sessionId] = serverTs.slice();
-        _repaintAgentOutput(sessionId);
-      }
-      _advanceAgentServerCursor(sessionId, serverLines.length);
-      return sess;
-    }
-    if (serverLines.length === have) return sess;  // buffer in sync — nothing more to recover
-    const missing = serverLines.slice(have);
-    const missingTs = serverTs.slice(have);
-    for (let _mi = 0; _mi < missing.length; _mi++) {
-      // By index, never missing.indexOf(text): that finds the FIRST copy of a
-      // repeated line, so later copies were skipped as already-delivered and
-      // read the wrong timestamp (MC-1179 FE1).
-      const text = missing[_mi];
-      // Race guard: SSE may have delivered the same line between fetch start
-      // and now. Re-check our cursor against the index this iteration targets.
-      if ((agentServerLines[sessionId] || 0) >= have + _mi + 1) continue;
-      if (!agentOutputBuffers[sessionId]) agentOutputBuffers[sessionId] = [];
-      if (!agentOutputTimestamps[sessionId]) agentOutputTimestamps[sessionId] = [];
-      const buffer = agentOutputBuffers[sessionId];
-      const splitId = serverSplitIds[have + _mi];
-      rememberSplitId(buffer, buffer.length, splitId);
-      agentOutputBuffers[sessionId].push(text);
-      agentOutputTimestamps[sessionId].push(missingTs[_mi] || null);
-      agentServerLines[sessionId] = (agentServerLines[sessionId] || 0) + 1;
-      // Mirror the SSE onmessage echo-dedup so a recovered `> Ron:` line
-      // wipes the local echo that sendFollowup left in the DOM.
-      if (text && text.trimStart().startsWith('> ')) {
-        const el = document.getElementById(`agent-output-${sessionId}`);
-        if (el) {
-          const echo = el.querySelector('.agent-echo');
-          if (echo) echo.remove();
-        }
-      }
-      // null/undefined ts → `false` (no date known — never guess "now" for
-      // a reconciled historical line).
-      appendAgentLine(sessionId, text, missingTs[_mi] || false, missingTs[_mi] || false, splitId);
-    }
+    applyAgentLogSnapshot(sessionId, sess, 'reconcile');
     return sess;
   } catch (e) {
     console.warn('[agent-reconcile] Status recovery failed:', e);
   } finally {
     _reconcileBusy[sessionId] = false;
   }
+}
+
+const agentLogTakenBack = {};
+
+// Polling and SSE share a cursor. Render the lines a poll claims, even when
+// SSE is connected: its copy of those lines will be deduped on arrival.
+function applyAgentLogSnapshot(sessionId, snapshot, source) {
+  const lines = snapshot.log_lines || [];
+  const cursor = snapshot.log_cursor ?? lines.length;
+  const epoch = snapshot.log_epoch || 0;
+  const seenEpoch = agentLogEpoch[sessionId] || 0;
+  const edits = snapshot.log_taken_back || 0;
+  const seenEdits = agentLogTakenBack[sessionId] || 0;
+  const have = agentServerLines[sessionId] || 0;
+  const rebuilt = epoch !== seenEpoch;
+  if (epoch < seenEpoch || (!rebuilt && edits < seenEdits)) return;
+  const edited = edits !== seenEdits;
+  // A versioned status response from the same buffer can arrive after SSE
+  // has advanced it. Genuine replacements have a new epoch.
+  if (!rebuilt && !edited && (cursor === have || (snapshot.log_cursor !== undefined && cursor < have))) return;
+
+  const shown = agentOutputBuffers[sessionId] || [];
+  const ts = snapshot.log_line_ts || [];
+  const ids = snapshot.split_message_ids || {};
+  agentLogEpoch[sessionId] = epoch;
+
+  if (rebuilt || edited || cursor < have || !shown.length || (source === 'status-poll' && !have)) {
+    // Some older or runtime-dispatched chats have no initial prompt in the
+    // server log. Keep the task visible on a cold status load.
+    const prepend = !rebuilt && source === 'status-poll' && lines.length && snapshot.task
+      && !lines.some(line => (line || '').trimStart().startsWith('> '));
+    const incoming = withSplitIds(prepend ? [`> ${snapshot.task}`, ...lines] : lines.slice(), ids, prepend ? 1 : 0);
+    const incomingTs = prepend ? [null, ...ts] : ts.slice();
+    if (rebuilt) {
+      clearTimeout(_historyReplay[sessionId]?.timer);
+      delete _historyReplay[sessionId];
+      agentServerLines[sessionId] = cursor;
+      agentLogTakenBack[sessionId] = edits;
+    } else {
+      _advanceAgentServerCursor(sessionId, cursor);
+    }
+    // If the guard kept a longer copy, the stream still needs to apply any
+    // in-place retractions the snapshot could not put on screen.
+    if (_mergeShorterHistory(sessionId, incoming, source, incomingTs)) return;
+    agentLogTakenBack[sessionId] = edits;
+    resetRolloverLoads(sessionId);
+    agentOutputBuffers[sessionId] = incoming;
+    agentOutputTimestamps[sessionId] = incomingTs;
+    _repaintAgentOutput(sessionId);
+    if (_isGenerating(sessionId)) showTypingIndicator(sessionId);
+    return;
+  }
+
+  const shownTs = agentOutputTimestamps[sessionId] ||= [];
+  const positions = snapshot.log_line_indices;
+  // Unfiltered logs are indexed directly. If status omitted expired terminal
+  // markers, find the first visible line past our raw cursor instead.
+  const start = positions ? positions.findIndex(position => position > have) : have;
+  for (let i = start < 0 ? lines.length : start; i < lines.length; i++) {
+    const line = lines[i];
+    const splitId = ids[i];
+    rememberSplitId(shown, shown.length, splitId);
+    shown.push(line);
+    shownTs.push(ts[i] || null);
+    agentServerLines[sessionId] = positions ? positions[i] : i + 1;
+    if (line && line.trimStart().startsWith('> ')) {
+      document.getElementById(`agent-output-${sessionId}`)?.querySelector('.agent-echo')?.remove();
+    }
+    appendAgentLine(sessionId, line, ts[i] || false, ts[i] || false, splitId);
+  }
+  _advanceAgentServerCursor(sessionId, cursor);
+  if (_isGenerating(sessionId)) showTypingIndicator(sessionId);
 }
 
 // History guard (2026-09-14): the chat view never replaces already-rendered
@@ -938,6 +950,9 @@ function _advanceAgentServerCursor(sessionId, lineCount) {
 }
 
 function _claimAgentOutputEvent(sessionId, msg) {
+  if (msg.log_epoch !== undefined && msg.log_epoch !== (agentLogEpoch[sessionId] || 0)) {
+    return { accepted: false, gap: msg.log_epoch > (agentLogEpoch[sessionId] || 0) };
+  }
   const current = agentServerLines[sessionId] || 0;
   const lineIndex = Number.isInteger(msg?.line_index) && msg.line_index > 0
     ? msg.line_index : null;
@@ -974,7 +989,10 @@ function connectAgentStream(projectId, sessionId) {
   // Use agentServerLines (actual server-received count) not agentOutputBuffers.length
   // which includes local echo lines the server doesn't know about.
   const since = agentServerLines[sessionId] || 0;
-  const es = new EventSource(API_BASE + `/api/project/${projectId}/agent/stream?session=${sessionId}&since=${since}`);
+  const logEpoch = agentLogEpoch[sessionId] || 0;
+  const logTakenBack = agentLogTakenBack[sessionId] || 0;
+  const es = new EventSource(API_BASE + `/api/project/${projectId}/agent/stream?session=${sessionId}&since=${since}`
+    + `&log_epoch=${logEpoch}&log_taken_back=${logTakenBack}`);
   agentEventSources[sessionId] = es;
 
   // Heartbeat watchdog: if no SSE event (data or heartbeat) arrives within 30s,
@@ -1121,6 +1139,8 @@ function connectAgentStream(projectId, sessionId) {
         renderAgentQuestion(sessionId, projectId, msg.questions, msg.question_id || '');
         _cachePendingQuestion(sessionId, msg.questions, msg.question_id || '');
         refreshModal();
+      } else if (msg.type === 'reset' && Array.isArray(msg.log_lines)) {
+        applyAgentLogSnapshot(sessionId, msg, 'stream-reset');
       } else if (msg.type === 'reset') {
         // Server log_lines was rebuilt SHORTER than our cursor (session
         // revived after a restart/purge, or the server-side line cap
@@ -1142,6 +1162,11 @@ function connectAgentStream(projectId, sessionId) {
           _repaintAgentOutput(sessionId);
         }
       } else if (msg.type === 'taken_back') {
+        if (msg.log_epoch !== undefined) {
+          if (msg.log_epoch !== (agentLogEpoch[sessionId] || 0)
+              || msg.log_taken_back <= (agentLogTakenBack[sessionId] || 0)) return;
+          agentLogTakenBack[sessionId] = msg.log_taken_back;
+        }
         blankTakenBackLines(sessionId, msg.texts);
         if (_isGenerating(sessionId)) showTypingIndicator(sessionId);
       } else if (msg.type === 'turn_start') {
@@ -1576,6 +1601,7 @@ window._advanceAgentServerCursor = _advanceAgentServerCursor;
 window._claimAgentOutputEvent = _claimAgentOutputEvent;
 window._repaintAgentOutput = _repaintAgentOutput;
 window._mergeShorterHistory = _mergeShorterHistory;
+window.applyAgentLogSnapshot = applyAgentLogSnapshot;
 window._settleHistoryReplay = _settleHistoryReplay;
 window.connectAgentStream = connectAgentStream;
 window.escPromptWithImages = escPromptWithImages;
