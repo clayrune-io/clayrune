@@ -31,7 +31,7 @@ import mc.mcp as _mcp
 import mc.mcp_installer as _mcpinst
 import mc.marketing_preview as _marketing_preview  # P1-1 Tier 1a (blueprint)
 import mc.agent_runtime as _agent_runtime  # Multi-provider abstraction
-from mc import dashboard_assets
+from mc import dashboard_assets, locations
 
 
 def _resolve_dirs():
@@ -40,16 +40,9 @@ def _resolve_dirs():
     Frozen (PyInstaller): assets from sys._MEIPASS, user data in %APPDATA%/MissionControl.
     Dev mode: both point to the repo root (backward-compatible).
     """
-    if getattr(sys, 'frozen', False):
-        app_dir = Path(sys._MEIPASS)
-        data_root = Path(os.environ.get(
-            'MC_DATA_DIR',
-            str(Path(os.environ.get('APPDATA', str(Path.home()))) / 'MissionControl')
-        ))
-    else:
-        app_dir = Path(__file__).parent
-        data_root = Path(os.environ['MC_DATA_DIR']) if os.environ.get('MC_DATA_DIR') else app_dir
-    return app_dir, data_root
+    source_root = Path(__file__).parent
+    app_dir = Path(sys._MEIPASS) if getattr(sys, 'frozen', False) else source_root
+    return app_dir, locations.app_data_root(source_root)
 
 _APP_DIR, _DATA_ROOT = _resolve_dirs()
 STATIC_DIR = str(_APP_DIR / 'static')
@@ -84,11 +77,12 @@ def _load_config():
     # Imported here, like migrate_desk_v1_default below: this function is
     # also run on its own, outside this module's namespace.
     from mc.condense_mode import DEFAULT as _condense_mode_default
+    from mc.locations import projects_folder
     defaults = {
         'port': 5199,
         'shared_rules_path': str(_DATA_ROOT / 'data' / 'SHARED_RULES.md'),
         'projects_base': str(Path.home()),
-        'auto_workspace_base': str(Path.home() / 'MissionControl'),
+        'auto_workspace_base': str(projects_folder()),
         # Off by default: a project's workspace folder must never be the
         # running install's own source tree (2026-09-14, Amit's "Blocked
         # update" report — root cause was a project pointed there with

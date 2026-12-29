@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator
 
+from mc import locations
 from mc import project_sync
 from mc.atomic_json import write_json_atomic
 from mc.dev_harness_catalogue import digest
@@ -36,7 +37,7 @@ def store_for_landing() -> HarnessStore:
     # and test harnesses. Never infer trusted state from the candidate repo.
     root = project_sync._data_root
     if root is None:
-        root = Path(os.environ.get('MC_DATA_DIR', str(Path(__file__).resolve().parents[1])))
+        root = locations.source_data_root(allow_empty_override=True)
     return HarnessStore(root / 'data')
 
 

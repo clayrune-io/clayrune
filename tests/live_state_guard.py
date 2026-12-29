@@ -45,6 +45,8 @@ import sys
 import threading
 from pathlib import Path
 
+from mc.locations import default_projects_folder, legacy_clayrune_home
+
 _MODE = os.environ.get("MC_LIVE_STATE_GUARD", "enforce").strip().lower()
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -123,11 +125,11 @@ def _vendor_prefixes() -> tuple[str, ...]:
 def _live_prefixes() -> tuple[str, ...]:
     """Every root a test must not write to, plus the real path behind each
     symlink (a worktree's data/projects points at the main checkout)."""
-    home = Path.home()
     seeds = [
         _REPO_ROOT / "data",
         _REPO_ROOT / "config.json",
-        home / ".clayrune",
+        legacy_clayrune_home(),
+        default_projects_folder(),
     ]
     try:
         seeds.extend((_REPO_ROOT / "data").iterdir())

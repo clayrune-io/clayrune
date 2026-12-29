@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import os
-import sys
 from pathlib import Path
+
+from mc import locations
 
 
 def is_profile_child(path: str | None, root: str) -> bool:
@@ -30,7 +31,4 @@ def browser_home() -> str:
     data root uses instance storage; guardrail_hooks.clayrune_home has a
     different contract and must continue honouring MC_DATA_DIR when frozen.
     """
-    data_dir = os.environ.get('MC_DATA_DIR')
-    if data_dir and not getattr(sys, 'frozen', False):
-        return os.path.abspath(os.path.join(data_dir, '.clayrune'))
-    return os.path.join(os.path.expanduser('~'), '.clayrune')
+    return locations.browser_home()

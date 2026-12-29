@@ -13,6 +13,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
+from mc import locations
 from mc.agent_job_caller import refuse_foreign_caller, refuse_unresolved_manual
 from mc.atomic_json import write_json_atomic
 from mc.dev_harness_catalogue import digest
@@ -198,8 +199,7 @@ def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if len(args) != 1 or not re.fullmatch(r'[0-9a-f]{32}', args[0]):
         return 2
-    app_root = Path(__file__).resolve().parents[1]
-    data_root = Path(os.environ.get('MC_DATA_DIR', str(app_root))) / 'data'
+    data_root = locations.source_data_root(allow_empty_override=True) / 'data'
     store = HarnessStore(data_root)
     candidates = list(store.root.glob('*/run_requests/' + args[0] + '.json'))
     if len(candidates) != 1:

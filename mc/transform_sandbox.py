@@ -23,6 +23,7 @@ import os
 from pathlib import Path
 from typing import Dict, Optional
 
+from mc import locations
 from mc.provider_env_scope import claude_child_env
 
 NEUTRAL_DIRNAME = 'transform_cwd'
@@ -45,7 +46,7 @@ def neutral_cwd() -> str:
     global _cached
     if _cached and Path(_cached).is_dir():
         return _cached
-    path = Path.home() / '.clayrune' / NEUTRAL_DIRNAME
+    path = locations.legacy_clayrune_home() / NEUTRAL_DIRNAME
     try:
         path.mkdir(parents=True, exist_ok=True)
     except OSError:

@@ -42,6 +42,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator, Optional
 
+from mc import locations
 from mc import run_ledger_store as _rows
 from mc.core import _log
 
@@ -76,12 +77,7 @@ def configure_spool(directory: Any) -> None:
 
 def data_root() -> Path:
     """`<data root>/data`, resolved like server._resolve_dirs()."""
-    env = os.environ.get('MC_DATA_DIR')
-    if env:
-        return Path(env) / 'data'
-    if getattr(sys, 'frozen', False):
-        return Path(os.environ.get('APPDATA', str(Path.home()))) / 'MissionControl' / 'data'
-    return Path(__file__).resolve().parent.parent / 'data'
+    return locations.data_root() / 'data'
 
 
 def enabled() -> bool:

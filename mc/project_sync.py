@@ -33,6 +33,8 @@ import threading
 import uuid
 from pathlib import Path
 
+from mc import locations
+
 # ── Injected helpers (set by register()) ─────────────────────────────────────
 
 _POPEN_FLAGS = 0
@@ -71,8 +73,7 @@ def register(popen_flags, startupinfo, log_activity,
 def _install_id_path() -> Path:
     """Stable location outside Clayrune's project data so a wipe+reinstall
     of Clayrune preserves the same sync-branch name."""
-    home = Path.home()
-    return home / '.clayrune' / 'install_id'
+    return locations.legacy_clayrune_home() / 'install_id'
 
 
 def get_install_id() -> str:

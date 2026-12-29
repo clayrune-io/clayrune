@@ -15,6 +15,7 @@ import re
 import threading
 from typing import Any, Mapping
 
+from mc import locations
 from mc import agent_runtime
 from mc.background_model_policy import automatic_model
 
@@ -23,7 +24,7 @@ FIELDS = frozenset({'model', 'effort', 'background_model', 'scribe_model',
 ROLE_FIELDS = ('scribe_model', 'condense_model', 'distiller_model', 'auto_model_classifier_model')
 _MODEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.:/@+\-]{0,199}\Z')
 _write_lock = threading.RLock()
-BACKUP_ROOT = Path.home() / '.clayrune' / 'provider-preferences-backups'
+BACKUP_ROOT = locations.legacy_clayrune_home() / 'provider-preferences-backups'
 SCHEMA_VERSION = 1
 
 

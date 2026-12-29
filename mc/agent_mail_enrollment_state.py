@@ -8,13 +8,14 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from mc import locations
 from mc.agent_mail_enrollment_keys import EnrollmentRefused
 from mc.agent_mail_service_manifest import ManifestState
 from mc.agent_mail_store import MailStore
 
 
 def default_enrollment_folder() -> Path:
-    return Path.home() / '.clayrune' / 'agent-mail'
+    return locations.legacy_clayrune_home() / 'agent-mail'
 
 
 def initialize(store: MailStore) -> None:

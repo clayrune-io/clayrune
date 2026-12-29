@@ -62,12 +62,12 @@ import contextvars
 import io
 import os
 import subprocess
-import sys
 import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping, Optional, Sequence
 
+from mc import locations
 from mc import launch_transaction as _launch_transaction
 from mc import agent_shim as _shim
 from mc import agent_shim_client as _client
@@ -132,14 +132,7 @@ def default_root() -> Path:
     or %APPDATA%/MissionControl (frozen)."""
     if _root_override is not None:
         return _root_override
-    env = os.environ.get('MC_DATA_DIR')
-    if env:
-        base = Path(env)
-    elif getattr(sys, 'frozen', False):
-        base = Path(os.environ.get('APPDATA', str(Path.home()))) / 'MissionControl'
-    else:
-        base = Path(__file__).resolve().parent.parent
-    return base / 'data' / 'agent_shims'
+    return locations.data_root() / 'data' / 'agent_shims'
 
 
 def _config() -> Mapping[str, Any]:

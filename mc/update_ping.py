@@ -67,6 +67,7 @@ import uuid
 from pathlib import Path
 from typing import Callable, Optional
 
+from mc import locations
 from mc.atomic_json import write_json_atomic
 
 DEFAULT_URL = 'https://clayrune.io/api/ping'
@@ -92,7 +93,7 @@ def wire(state_path, config_fn: Callable[[], dict], version_fn: Callable[[], str
     """Called once by server.py. `config_fn` returns the live CONFIG dict."""
     global STATE_PATH, PING_ID_PATH, _config_fn, _version_fn
     STATE_PATH = Path(state_path)
-    PING_ID_PATH = Path(ping_id_path) if ping_id_path else Path.home() / '.clayrune' / 'ping_id'
+    PING_ID_PATH = Path(ping_id_path) if ping_id_path else locations.legacy_clayrune_home() / 'ping_id'
     _config_fn = config_fn
     _version_fn = version_fn
     _load()
@@ -166,13 +167,16 @@ def blocked_reason(cfg: dict, environ=None) -> Optional[str]:
 
 def get_ping_id() -> str:
     """Random per-install UUID, created on first use. Never derived from the host."""
-    p = PING_ID_PATH or (Path.home() / '.clayrune' / 'ping_id')
+    p = PING_ID_PATH or (locations.legacy_clayrune_home() / 'ping_id')
     try:
         saved = p.read_text(encoding='utf-8').strip()
         if saved and re.fullmatch(r'[0-9a-f]{32}', saved):
             return saved
-    except Exception:
+    except FileNotFoundError:
         pass
+    except Exception as e:
+        from mc.core import _log
+        _log(f"[update-ping] reading install ID failed: {e}", flush=True)
     new = uuid.uuid4().hex
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(new, encoding='utf-8')

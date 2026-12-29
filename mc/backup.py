@@ -66,6 +66,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from mc import locations
 from mc.blueprints.project_routes import EXCLUDED_SIDECAR_SUFFIXES
 from mc import backup_path_guard as _path_guard
 from mc import claude_paths as _claude_paths
@@ -87,8 +88,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def _data_root() -> Path:
-    override = os.environ.get('MC_DATA_DIR')
-    return Path(override) if override else REPO_ROOT
+    return locations.source_data_root(REPO_ROOT)
 
 
 def _paths():

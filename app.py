@@ -72,19 +72,16 @@ import socket
 import webbrowser
 from pathlib import Path
 
+from mc import locations
+
 
 # ---------------------------------------------------------------------------
 # Path resolution
 # ---------------------------------------------------------------------------
 
 def _resolve_data_root():
-    """Return the user-data directory (same logic as server.py _resolve_dirs)."""
-    if getattr(sys, 'frozen', False):
-        return Path(os.environ.get(
-            'MC_DATA_DIR',
-            str(Path(os.environ.get('APPDATA', str(Path.home()))) / 'MissionControl')
-        ))
-    return Path(__file__).parent  # Dev: repo root
+    """Return the desktop data directory, honoring MC_DATA_DIR when frozen."""
+    return locations.app_data_root(Path(__file__).parent, desktop=True)
 
 
 DATA_ROOT = _resolve_data_root()

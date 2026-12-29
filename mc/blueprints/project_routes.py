@@ -48,6 +48,7 @@ from typing import Any, Callable
 
 from flask import Blueprint, abort, jsonify, request, send_file
 
+from mc import locations
 import mc.agent_runtime as _agent_runtime
 from mc import agent_log_file, agent_mail_deletion, project_deletion
 from mc import engine_selection
@@ -786,7 +787,7 @@ def update_project(project_id):
     if is_new:
         provided_path = (data.get('project_path') or '').strip()
         if not provided_path:
-            base = Path(state.CONFIG.get('auto_workspace_base') or str(Path.home() / 'MissionControl'))
+            base = locations.projects_folder(state.CONFIG.get('auto_workspace_base'))
             try:
                 candidate = base / project_id
                 n = 1

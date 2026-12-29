@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from mc import locations
 from mc import question_channel, steward_role_comms as comms
 from mc.steward_role_model import RoleError
 
@@ -50,7 +51,7 @@ def require_ready(project: dict, schedule: dict, event: str, detail: dict) -> st
                 raise RoleError('role channel reply digest dependency unavailable')
         # These tools use Path.home(), not CLAYRUNE_HOME. Match their source
         # without importing either script or reading any credential contents.
-        mail_home = Path.home() / '.clayrune'
+        mail_home = locations.legacy_clayrune_home()
         if (mail_home / 'mail_paused').exists():
             raise RoleError('role channel mail is paused')
         # Iteration yields names only; membership/get on os.environ can fetch

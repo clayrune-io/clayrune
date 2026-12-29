@@ -49,6 +49,7 @@ from contextlib import nullcontext
 from pathlib import Path
 import json
 
+from mc import locations
 from mc.ui_field_validation import validate_colors
 
 from flask import Blueprint, abort, current_app, jsonify, request
@@ -708,11 +709,11 @@ def browse_folders():
     raw = (request.args.get('path') or '').strip()
     if not raw:
         # Default landing: the auto-workspace base (creates if missing).
-        base = Path(state.CONFIG.get('auto_workspace_base') or str(Path.home() / 'MissionControl'))
+        base = locations.projects_folder(state.CONFIG.get('auto_workspace_base'))
         try:
             base.mkdir(parents=True, exist_ok=True)
-        except Exception:
-            pass
+        except Exception as e:
+            _log(f"[settings] creating workspace base failed: {e}", flush=True)
         target = base
     else:
         target = Path(raw).expanduser()
@@ -743,7 +744,7 @@ def browse_folders():
 
     parent = str(target.parent) if target.parent != target else None
     home = str(Path.home())
-    base = str(Path(state.CONFIG.get('auto_workspace_base') or str(Path.home() / 'MissionControl')))
+    base = str(locations.projects_folder(state.CONFIG.get('auto_workspace_base')))
     return jsonify({
         'path': str(target),
         'parent': parent,

@@ -8,11 +8,11 @@ Precedent: distiller_routes / beacon_routes (born-outside-server package + thin
 blueprint wired from server.py). Scope: docs/AUTONOMOUS_STEWARD_SCOPE.md.
 """
 import re
-from pathlib import Path
 from typing import Any, Callable, Optional
 
 from flask import Blueprint, jsonify, request
 
+from mc import locations
 from mc import state
 from mc import steward_role_writes as _role_writes
 from mc.core import _log, now_iso
@@ -249,7 +249,7 @@ def _ensure_steward_workspace(slug: str, name: str) -> Optional[dict]:
     existing = load_project(pid)
     if existing is not None:
         return existing
-    base = Path(state.CONFIG.get('auto_workspace_base') or str(Path.home() / 'MissionControl'))
+    base = locations.projects_folder(state.CONFIG.get('auto_workspace_base'))
     workspace = base / pid
     try:
         workspace.mkdir(parents=True, exist_ok=True)

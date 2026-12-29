@@ -25,6 +25,7 @@ from typing import Any, Callable, Optional
 
 from flask import Blueprint, jsonify, request
 
+from mc import locations
 import mc.agent_runtime as _agent_runtime
 from mc.human_only_gate import human_only
 from mc import allowance_state as _allowance_state
@@ -1597,7 +1598,7 @@ def _usage_reset_cwd() -> Optional[str]:
     can type /limit-reset. Never DATA_DIR (load_projects() treats anything
     there as a project record)."""
     try:
-        d = Path.home() / '.clayrune' / 'usage_reset'
+        d = locations.legacy_clayrune_home() / 'usage_reset'
         d.mkdir(parents=True, exist_ok=True)
         return str(d.resolve())
     except Exception:
