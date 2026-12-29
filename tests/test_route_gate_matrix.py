@@ -120,9 +120,13 @@ LIVE_EXCLUDED = {
 PROBE_OVERRIDES = {
     ('POST', '/api/backup/import'): {'json': {'path': 'probe.crbackup', 'apply': True}},
     ('POST', '/api/browser/clipboard'): {'attributed_agent': True, 'error': 'human_only'},
+    ('POST', '/api/browser/date-picker'): {'attributed_agent': True, 'error': 'human_only'},
     ('POST', '/api/browser/dialog'): {'attributed_agent': True, 'error': 'human_only'},
     ('POST', '/api/browser/file-chooser'): {'attributed_agent': True, 'error': 'human_only'},
+    ('POST', '/api/browser/http-signin'): {'attributed_agent': True, 'error': 'human_only'},
     ('POST', '/api/browser/input'): {'attributed_agent': True, 'error': 'human_only'},
+    ('POST', '/api/browser/print'): {'attributed_agent': True, 'error': 'human_only'},
+    ('POST', '/api/browser/select-menu'): {'attributed_agent': True, 'error': 'human_only'},
     ('POST', '/api/browser/selection'): {'attributed_agent': True, 'error': 'human_only'},
     ('POST', '/api/browser/tab'): {'attributed_agent': True, 'error': 'human_only'},
     # chat_caller_refusal does not refuse a bare no-Origin request on its own.

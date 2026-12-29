@@ -1,4 +1,4 @@
-﻿"""Report a native File System Access picker that Chromium already canceled."""
+"""Report a native File System Access picker that Chromium already canceled."""
 from time import monotonic
 
 from mc.browser_route_access import active_human_tab
