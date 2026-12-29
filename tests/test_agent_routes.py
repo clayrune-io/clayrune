@@ -724,6 +724,31 @@ def test_stream_exact_cursor_no_reset(client):
     assert evs[0].get('type') == 'turn_start'
 
 
+def test_stream_and_status_do_not_wait_for_project_lock(client):
+    from concurrent.futures import ThreadPoolExecutor
+    from mc import state as mc_state
+    from mc.blueprints import agent_routes as ar
+
+    sid = 'sse-while-launching'
+    _seed_stream_session(sid, ['first line'])
+    mc_state.agent_sessions[sid].update(session_id=sid, task='task', started_at='')
+    path = '/api/project/sse-test-proj/agent'
+
+    def stream_line():
+        with client.application.test_client().get(f'{path}/stream?session={sid}', buffered=False) as stream:
+            return _sse_events(stream, 1)[0]['text']
+
+    def status_lines():
+        with client.application.test_client().get(f'{path}/status') as response:
+            return next(row['log_lines'] for row in response.json['sessions'] if row['session_id'] == sid)
+
+    with ThreadPoolExecutor(max_workers=2) as pool, ar.get_manager('sse-test-proj').lock:
+        stream_result = pool.submit(stream_line)
+        status_result = pool.submit(status_lines)
+        assert stream_result.result(timeout=3) == 'first line'
+        assert status_result.result(timeout=3) == ['first line']
+
+
 @pytest.mark.parametrize('reconnect', [False, True], ids=['open-stream', 'reconnect'])
 def test_stream_rebuild_replaces_cursor_with_snapshot(client, reconnect):
     from mc import state as mc_state

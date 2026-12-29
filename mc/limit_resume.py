@@ -42,7 +42,7 @@ _SNAPSHOT_KEYS = (
     'project_generation _delivery_generation _delegation_turn _notify_session _spawned_by '
     '_notify_workflow _turn_owner _agent_cwd _launch_project_path _worktree_isolated '
     '_worktree_path _worktree_branch _worktree_base_branch _resume_id _resume_confirmed '
-    'job_shape hivemind_id hivemind_ws_id hivemind_role log_lines _limit_resume_exhaustion '
+    'job_shape hivemind_id hivemind_ws_id hivemind_role log_lines log_epoch _limit_resume_exhaustion '
     'character_ref assignment_attempt resolved_assignment effort pinned_prompt_path pinned_prompt_sha256 '
     'usage cost_usd num_turns human_joined _user_prohibitions housekeeping _limit_resume_attempt'
 ).split()

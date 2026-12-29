@@ -253,6 +253,23 @@ can drive a project's agent. Listed for completeness.
 | POST | `/api/project/<project_id>/agent/<session_id>/review` | MC-1075 merge review gate: record a review of branch `clayrune/agent/<session_id>`. `{"sha":"<full tip sha>","verdict":"pass"\|"changes_requested","report_path":optional,"reason":optional}`. `reason` goes with `changes_requested` only: `missed part of the ask`, `failure path not handled`, `evidence does not show the claim`, `defect` or `other`. The reviewer is the session the SERVER attributes your request to, never a body field. 403 if you are the branch owner (self-review) or the caller cannot be attributed; 409 (with `tip`) if `sha` is not the branch tip now. Matters only when the project has `merge_requires_review` on: an unreviewed tip is held as `awaiting_review` instead of merged. |
 | GET / PUT | `/api/project/<project_id>/agent/<session_id>/plan` | MC-1174 plan record. If you own a multi-unit plan, PUT `{"units":[{"id":"u1","title":"...","state":"pending"\|"dispatched"\|"done"\|"waiting_ron"\|"dropped","child_session_id":optional}]}` (the whole list replaces the old one) and keep the states current as you work. When your turn ends with a `pending` unit, no `waiting_ron` unit and no child of yours still running, Clayrune sends ONE `[Plan check]` turn into your chat; after two checks that see the plan unchanged it stops and the record reads `stalled: true`. Dispatch the unit, or mark it `done`/`dropped`/`waiting_ron`. Only the session itself may PUT (the server attributes the caller; 403 otherwise); GET is the session itself or the dashboard. Inert for a session that never writes a plan; switch off with config `plan_stall_guard_enabled`. |
 
+**Agent log epochs.** Any path that publishes a replacement session uses the
+same epoch allocator. The process keeps its high-water mark when a session
+leaves the registry. Shim checkpoints and usage-reset snapshots carry their
+previous epoch into restore. Refusals only advance the retraction count.
+
+| Publication | Effect on the log |
+|---|---|
+| Engine switch with or without a live process | Advances for the handoff stub. Non-Claude dispatch advances again when it publishes the seeded new session. Claude advances when it updates the stub in place. A failed switch advances when it restores the old session. |
+| Agent revive and rollback | Mode A and Mode B advance when they publish their transcript rebuild. A failed revive advances if it republishes the displaced session. |
+| Normal dispatch | Non-Claude, Claude Mode A, and Claude Mode B assign an epoch when they publish. Updating a shared Claude session dict advances before exposing the new buffer. |
+| Usage reset and shim adoption | Advance from the saved epoch when publishing the restored waiting log or checkpoint tail. Missing epochs in older records use the current allocator. |
+| Lead check-ins, memory housekeeping, and Hivemind | Advance for a lead session restored after preemption, a published housekeeping session, or a published Hivemind worker. Completing a lead check-in retains the epoch of its already-visible history. |
+
+The stream and status routes capture log positions, timestamps, epoch, and
+retraction count under a separate in-memory lock. The project manager lock,
+serialization, and network writes are outside that read path.
+
 **Delegated inbox delivery (MC-1274).** When a managed parent finishes a turn
 and can accept another, the server asks the delivery worker to pull its oldest
 eligible inbox message into the same session. This applies across providers

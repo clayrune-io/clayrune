@@ -161,6 +161,31 @@ def test_pick_applies_on_the_next_message_under_the_same_chat_id(rig):
     assert kw['project_path'] == rig.project['project_path']
 
 
+def test_open_stream_shows_new_engine_after_nonzero_epoch(rig):
+    epoch = 1_700_000_000
+    rig.chat(log_epoch=epoch)
+    old = state.agent_sessions[SID]
+    old.update(status='running', mode='A')
+    path = f'/api/project/{PROJECT}/agent'
+    with rig.client.get(f'{path}/stream?session={SID}&since=2&log_epoch={epoch}', buffered=False) as stream:
+        def event():
+            return json.loads(next(stream.response).decode().removeprefix('data: '))
+
+        assert event()['type'] == 'turn_start'
+        assert _pick(rig).status_code == 200
+        assert rig.send().status_code == 200
+        reset = event()
+        assert reset['type'] == 'reset'
+        assert reset['log_epoch'] > epoch
+        assert LINE in reset['log_lines']
+        state.agent_sessions[SID]['log_lines'].append('The new engine is answering.')
+        output = event()
+        assert output['text'] == 'The new engine is answering.'
+        assert output['log_epoch'] == reset['log_epoch']
+        status = rig.client.get(f'{path}/status').json['sessions'][0]
+        assert status['log_epoch'] == reset['log_epoch']
+
+
 def test_old_vendor_ids_model_and_effort_do_not_travel(rig):
     rig.chat(pinned_model='claude-opus-5', agent_model='claude-opus-5', requested_effort='max')
     _pick(rig)

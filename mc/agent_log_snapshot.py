@@ -6,11 +6,9 @@ from mc.split_send import LINE_IDS, line_ids
 from mc.state import terminal_sessions
 
 
-def payload(lines: list[str], epoch: float, taken_back: int) -> dict[str, Any]:
+def payload(raw_lines: list[str], timestamps: list[Any], epoch: float, taken_back: int) -> dict[str, Any]:
     # The SSE cursor counts raw lines. Keep their positions even when an
     # expired terminal marker is absent from the visible log.
-    raw_lines = list(lines)
-    timestamps = getattr(lines, 'ts', ())
     visible = []
     visible_ts = []
     positions = []

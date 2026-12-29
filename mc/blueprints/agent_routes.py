@@ -73,6 +73,7 @@ from mc import user_prohibitions as _user_prohibitions
 from mc import project_ledger as _ledger, project_ledger_git as _ledger_git
 from mc import lead_checkin as _lead_checkin
 from mc import agent_log_snapshot as _agent_log_snapshot
+from mc import agent_log_version as _agent_log_version
 from mc import human_only_gate as _human_only_gate  # off-the-record rows: dashboard only
 from mc import stdin_ack_owner as _stdin_ack_owner  # MC-1216: a late-landing write clears its own uncertain flag
 from mc import cli_notice as _cli_notice  # Claude Code's own notices as chat lines
@@ -7102,13 +7103,14 @@ def _read_agent_stream_b(proc, session):
             # is a TimestampedLines (mc/core.py) — slicing it returns another
             # TimestampedLines with `.ts` sliced in lock-step automatically,
             # so no separate ts-trim is needed here (MC-954).
-            if len(session['log_lines']) > 2000:
-                with get_manager(session['project_id']).lock:
-                    lines = session['log_lines']
-                    trimmed = _log_lines_trim.trim(lines, 2000, 1500,
-                                                  label=str(session.get('session_id', ''))[:12])
-                    if trimmed is not lines:
-                        session.update(log_lines=trimmed, log_epoch=_time.time())
+            lines = session['log_lines']
+            length = len(lines)
+            if length > 2000:
+                epoch = session.get('log_epoch', 0)
+                trimmed = _log_lines_trim.trim(lines, 2000, 1500,
+                                              label=str(session.get('session_id', ''))[:12])
+                if trimmed is not lines:
+                    _agent_log_version.replace_trimmed(session, trimmed, original=lines, length=length, epoch=epoch)
     except Exception as e:
         if _session_owned_by(session, my_proc):
             if not session.get('waiting_for_question') and session.get('status') not in ('stopped',):
@@ -8171,7 +8173,7 @@ def _abort_failed_revive(mgr, session_id, session, proc, prior_session, was_list
             session['process_alive'] = False
         if owns_proc and agent_sessions.get(session_id) is session:
             if prior_session is not None:
-                agent_sessions[session_id] = prior_session
+                _agent_log_version.publish(agent_sessions, session_id, prior_session)
             else:
                 agent_sessions.pop(session_id, None)
             if not was_listed:
@@ -8521,10 +8523,6 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
             'status': 'running',
             'task': message if _conversion_roll else entry.get('task', ''),
             'log_lines': TimestampedLines(seed_lines, ts=seed_ts),
-            # Bumped on every in-place rebuild (backlog 7aeb4922) so a client
-            # still holding the pre-revive cursor knows the array underneath
-            # it changed shape, not just grew — see agentLogEpoch in index.html.
-            'log_epoch': _time.time(),
             'started_at': now_iso(),
             'session_id': session_id,
             'project_id': project_id,
@@ -8594,7 +8592,7 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
             _was_listed = session_id in mgr.session_ids
             delivery_attempt.stamp(session)
             session.update(_credits_session.snapshot(entry))
-            agent_sessions[session_id] = session
+            _agent_log_version.publish(agent_sessions, session_id, session)
             mgr.session_ids.add(session_id)
         # Backlog 4668eafc (re-run turn_start): a revive starts a new turn
         # under an existing session_id without passing
@@ -8702,7 +8700,6 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
         'task': message if _conversion_roll else entry.get('task', ''),
         'log_lines': TimestampedLines(seed_lines, ts=seed_ts),
         # See the Mode B revive dict above — same in-place rebuild signal.
-        'log_epoch': _time.time(),
         'started_at': now_iso(),
         'session_id': session_id,
         'project_id': project_id,
@@ -8752,7 +8749,7 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
     with mgr.lock:
         delivery_attempt.stamp(session)
         session.update(_credits_session.snapshot(entry))
-        agent_sessions[session_id] = session
+        _agent_log_version.publish(agent_sessions, session_id, session)
         mgr.session_ids.add(session_id)
     _write_usage_breakdown_turn_start_checkpoint(session)   # see Mode B above
     _turn_clock.copy_reply(_clock_sess, session)   # stamp computed above
@@ -12161,7 +12158,7 @@ def _dispatch_via_runtime(p, task, *, provider_name,
         _allocate_delegation_turn(session)
         pending_written = _log_agent_dispatch_pending(
             session, strict=bool((session.get('_notify_session') or '').strip()), record_usage=False)
-        agent_sessions[session_id] = session
+        _agent_log_version.publish(agent_sessions, session_id, session)
         mgr.session_ids.add(session_id)
 
     if pending_written:
@@ -14276,13 +14273,13 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
                 # content keeps the resumed prefix cache-friendly.
                 '_system_prompt': context or '',
             }
-            if session_dict_override is not None:
-                session_dict_override.update(session)
-                session = session_dict_override
             if session_metadata:
                 session.update(session_metadata)
+            if session_dict_override is not None:
+                _agent_log_version.update_override(session_dict_override, session)
+                session = session_dict_override
             _initial_launch.publish(session)
-            agent_sessions[session_id] = session
+            _agent_log_version.publish(agent_sessions, session_id, session)
             mgr.session_ids.add(session_id)
 
             # A notify_session dispatch already called this before Popen (and
@@ -14402,13 +14399,13 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
                 # content keeps the resumed prefix cache-friendly.
                 '_system_prompt': context or '',
             }
-            if session_dict_override is not None:
-                session_dict_override.update(session)
-                session = session_dict_override
             if session_metadata:
                 session.update(session_metadata)
+            if session_dict_override is not None:
+                _agent_log_version.update_override(session_dict_override, session)
+                session = session_dict_override
             _initial_launch.publish(session)
-            agent_sessions[session_id] = session
+            _agent_log_version.publish(agent_sessions, session_id, session)
             mgr.session_ids.add(session_id)
 
             _initial_launch.settle(session, write_turn_start=not _reserve_initial)
@@ -14776,9 +14773,9 @@ def agent_send(project_id):
                     session = agent_sessions.get(sid)
                     if session is not None:
                         label = state.CONFIG.get('user_name') or 'User'
-                        session['log_lines'][:0] = [
+                        _agent_log_version.prepend(session, [
                             _triggered_turns.user_turn_line(label, text) if role == 'user' else text
-                            for role, text in turns]
+                            for role, text in turns])
                     return jsonify({'ok': True, 'session_id': sid, 'route': 'resume-native'})
                 except _resume_cwd.ResumeCwdMissing as e:
                     return jsonify(_resume_cwd.refusal(
@@ -15217,7 +15214,6 @@ def agent_stream(project_id):
         epoch = session.get('log_epoch', 0) if requested_epoch is None else requested_epoch
         taken_seen = (_model_refusal.taken_back_count(session) if requested_epoch is None
                       else max(0, requested_taken))
-        log_lock = get_manager(project_id).lock
         tick = 0
         idle_sent = False  # track whether we've sent turn_complete for current idle
         last_guardian_state = None
@@ -15237,70 +15233,48 @@ def agent_stream(project_id):
                 is_mode_b = session.get('mode') == 'B'
                 taken_seen = _model_refusal.taken_back_count(session)
             session['_last_sse_poll_time'] = _time.time()
-            with log_lock:
+            with _agent_log_version.lock:
                 lines = _lead_checkin.visible_lines(session)
                 current_epoch = session.get('log_epoch', 0)
                 taken_now = _model_refusal.taken_back_count(session)
-            if current_epoch != epoch:
-                epoch = current_epoch
-                taken_seen = taken_now
-                # Send one complete replacement to version-aware clients so
-                # a concurrent status poll cannot interrupt a partial replay.
-                if requested_epoch is not None:
-                    snapshot = _agent_log_snapshot.payload(lines, epoch, taken_seen)
-                    sent = snapshot['log_cursor']
-                    yield f"data: {json.dumps({'type': 'reset', **snapshot})}\n\n"
-                else:
+                rebuilt = current_epoch != epoch
+                past_end = sent > len(lines)
+                if rebuilt or past_end:
                     sent = 0
-                    yield f"data: {json.dumps({'type': 'reset'})}\n\n"
-            # MC-954: `lines` is a TimestampedLines (mc/core.py) — every
-            # append/extend call site across the codebase already stamped
-            # `.ts` at PRODUCTION time, not observation time. This loop only
-            # reads it; it must never backfill "now" here, or a line produced
-            # by an unattended run with nobody's chat open gets stamped with
-            # whenever a human first connects and reads it (the bug found in
-            # review of d7a2062 — an overnight steward run showed every line
-            # as "Today" at the hour Ron opened the chat). A plain list here
-            # (a session dict built by a path this fix hasn't reached) has no
-            # `.ts` at all — None for every line, per the "no divider rather
-            # than a wrong one" rule, never a fabricated now().
-            ts_list = getattr(lines, 'ts', None) or [None] * len(lines)
-            # Cursor-overshoot guard: `sent` can exceed len(lines) whenever
-            # log_lines was REBUILT shorter under the same session_id —
-            # revive-from-agent-log reseeds from the transcript (40 msgs, no
-            # tool lines) after a restart/purge, and the 2000→1500 cap slams
-            # the array. Without this, `sent < len` never fires again: the
-            # stream serves heartbeats forever while the chat looks frozen
-            # even in focus (a healthy-looking stream disarms every client
-            # recovery path, and the reconcile poll no-ops on the same
-            # comparison). Tell the client to drop its buffer, then replay.
-            if sent > len(lines):
+                if rebuilt:
+                    epoch, taken_seen = current_epoch, taken_now
+                # Copy the batch and its production-time timestamps before
+                # yielding. Serialization and network writes never hold the lock.
+                tail = list.__getitem__(lines, slice(sent, None))
+                timestamps = (getattr(lines, 'ts', None) or [])[sent:sent + len(tail)]
+                _gone = None
+                if taken_now != taken_seen:
+                    if lines is session['log_lines']:
+                        _gone = _model_refusal.taken_back_since(session, taken_seen, taken_now, sent)
+                    taken_seen = taken_now
+            if rebuilt and requested_epoch is not None:
+                snapshot = _agent_log_snapshot.payload(tail, timestamps, epoch, taken_seen)
+                sent = snapshot['log_cursor']
+                yield f"data: {json.dumps({'type': 'reset', **snapshot})}\n\n"
+                continue
+            if rebuilt or past_end:
                 yield f"data: {json.dumps({'type': 'reset'})}\n\n"
-                sent = 0
-            if taken_now != taken_seen:
-                _gone = _model_refusal.taken_back_since(session, taken_seen, taken_now, sent)
-                taken_seen = taken_now
-                if (_gone or requested_epoch is not None) and lines is session['log_lines']:
-                    event = {'type': 'taken_back', 'texts': _gone}
-                    if requested_epoch is not None:
-                        event.update(log_epoch=epoch, log_taken_back=taken_seen)
-                    yield f"data: {json.dumps(event)}\n\n"
-            if sent < len(lines):
-                # Identify every output by its authoritative one-based
-                # position.  /agent/status reconciliation can render a line
-                # before its delayed SSE event arrives; the position lets the
-                # browser discard that late duplicate without text-deduping
-                # legitimate repeated messages.
-                tail = lines[sent:]
-                for line_index, line in enumerate(tail, start=sent + 1):
-                    _ts = ts_list[line_index - 1] if line_index - 1 < len(ts_list) else None
-                    output = {'type': 'output', 'text': line, 'line_index': line_index, 'ts': _ts}
-                    if requested_epoch is not None:
-                        output['log_epoch'] = epoch
-                    if isinstance(line, _split_send.SplitUserTurnLine):
-                        output['split_message_id'] = line.message_id
-                    yield f"data: {json.dumps(output)}\n\n"
-                sent += len(tail)
+            if _gone or (_gone is not None and requested_epoch is not None):
+                event = {'type': 'taken_back', 'texts': _gone}
+                if requested_epoch is not None:
+                    event.update(log_epoch=epoch, log_taken_back=taken_seen)
+                yield f"data: {json.dumps(event)}\n\n"
+            # The one-based position lets the browser dedupe a line already
+            # rendered by a poll without collapsing legitimate repeated text.
+            for i, line in enumerate(tail):
+                _ts = timestamps[i] if i < len(timestamps) else None
+                output = {'type': 'output', 'text': line, 'line_index': sent + i + 1, 'ts': _ts}
+                if requested_epoch is not None:
+                    output['log_epoch'] = epoch
+                if isinstance(line, _split_send.SplitUserTurnLine):
+                    output['split_message_id'] = line.message_id
+                yield f"data: {json.dumps(output)}\n\n"
+            sent += len(tail)
 
             # Send pending AskUserQuestion data. We keep `pending_questions`
             # populated until the user answers (cleared in /agent/followup) so
@@ -17519,11 +17493,12 @@ def agent_status(project_id):
     _children_running = _delegation_running.running_by_parent(
         agent_sessions, {k for k, v in list(agent_sessions.items())
                          if v.get('project_id') == project_id}, load_project)
-    log_lock = get_manager(project_id).lock
     for sid, s in list(agent_sessions.items()):
         if s['project_id'] == project_id:
-            with log_lock:
+            with _agent_log_version.lock:
                 lines = _lead_checkin.visible_lines(s)
+                raw_lines = list(lines)
+                timestamps = (getattr(lines, 'ts', None) or [])[:len(raw_lines)]
                 epoch = s.get('log_epoch', 0)
                 taken_back = _model_refusal.taken_back_count(s)
             sessions.append({
@@ -17538,7 +17513,7 @@ def agent_status(project_id):
                 'provider_session_id': s.get('provider_session_id', ''),
                 'status': s['status'],
                 'task': (s.get(_lead_checkin.TURN) or {}).get('title') or s['task'],
-                **_agent_log_snapshot.payload(lines, epoch, taken_back),
+                **_agent_log_snapshot.payload(raw_lines, timestamps, epoch, taken_back),
                 'started_at': s['started_at'],
                 'plan_file': s.get('plan_file', ''),
                 'plan_files': _session_plan_files(s),

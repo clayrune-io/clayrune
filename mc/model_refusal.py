@@ -23,6 +23,8 @@ import json
 import re
 import time
 
+from mc import agent_log_version
+
 KEY = 'model_fallback'
 _SENT = '_refusal_sent'            # [(message uuid, [visible lines], [raw texts])]
 _SENT_MAX = 200
@@ -118,16 +120,17 @@ def take_back(session, uuids):
     if not hit:
         return 0
     session[_SENT] = [s for s in sent if s[0] not in uuids]
-    lines = session.get('log_lines') or []
-    gone = _positions(lines, [x for s in hit for x in s[1]])
-    retractions = [(i + 1, lines[i]) for i in gone]
-    for i in gone:
-        lines[i] = TAKEN_BACK
+    with agent_log_version.lock:
+        lines = session.get('log_lines') or []
+        gone = _positions(lines, [x for s in hit for x in s[1]])
+        retractions = [(i + 1, lines[i]) for i in gone]
+        for i in gone:
+            lines[i] = TAKEN_BACK
+        if retractions:
+            session.setdefault(_TAKEN, []).extend(retractions)
     buf = session.get('_mc_turn_buf') or []
     for i in _positions(buf, [x for s in hit for x in s[2]]):
         buf[i] = TAKEN_BACK
-    if retractions:
-        session.setdefault(_TAKEN, []).extend(retractions)
     return len(gone)
 
 

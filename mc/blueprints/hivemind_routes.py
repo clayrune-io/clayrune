@@ -61,7 +61,7 @@ import mc.hivemind_run_roles as _hm_run_roles
 import mc.hivemind_worker as _hm_worker
 import mc.hivemind_ws_liveness as _hm_liveness
 import mc.project_sync as _sync
-from mc import engine_selection, obs, state
+from mc import agent_log_version, engine_selection, obs, state
 from mc.atomic_json import write_json_atomic
 from mc.core import _log, now_iso, time_ago, TimestampedLines
 from mc.state import (
@@ -1140,7 +1140,7 @@ def _hm_runtime_dispatch(*, provider_name, project_id, project_path, task,
     with mgr.lock:
         if session_dict.get('trigger_type') == 'hivemind_worker':
             _hm_lineage.record_worker(session_dict, project_generation)
-        agent_sessions[session_id] = session_dict
+        agent_log_version.publish(agent_sessions, session_id, session_dict)
         mgr.session_ids.add(session_id)
 
     try:

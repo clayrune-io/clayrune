@@ -11,6 +11,7 @@ from typing import Any, Iterable, Iterator
 import uuid
 
 from mc import lead_checkin_settings as prefs, lead_conversation, off_record, project_ledger, state
+from mc import agent_log_version
 from mc.core import TimestampedLines, _log
 from mc.lead_checkin_store import Checkins
 from mc.project_ledger_view import current_ledger
@@ -85,7 +86,7 @@ def preempt_for_send(row: dict[str, Any], project_dir: Path) -> dict[str, Any] |
             resumed[NEEDS_FRESH_START] = True
     proc = ar._stop_session(row, sid, announce=False)
     row['proc'] = None  # The previous reader has lost authority to finalize.
-    ar.agent_sessions[sid] = resumed
+    agent_log_version.publish(ar.agent_sessions, sid, resumed)
     if proc is not None and proc.poll() is None:
         ar._kill_agent_proc(proc)
     return resumed
@@ -208,8 +209,9 @@ def complete(row: dict[str, Any], text: str, project_dir: Path, now: datetime) -
     proc = row.get('proc')
     if not turn or (proc is not None and proc.poll() is None):
         return
-    row['log_lines'] = turn['history']
-    row.pop(TURN, None)
+    with agent_log_version.lock:
+        row['log_lines'] = turn['history']
+        row.pop(TURN, None)
     row['_lead_checkin_completed'] = True
     for key in ('waiting_for_question', 'waiting_for_plan_approval', 'pending_questions'):
         row.pop(key, None)
