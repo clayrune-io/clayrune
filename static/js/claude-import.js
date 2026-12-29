@@ -19,7 +19,9 @@ const CI_SKIP_LABEL = {
   clayrune_data: ['Clayrune data folder', 'Clayrune data folders'],
   temp: ['temporary folder', 'temporary folders'],
   claude_working: ['Claude app working folder', 'Claude app working folders'],
+  system_dir: ['Windows system folder', 'Windows system folders'],
   codex_exec: ['folder with only scripted Codex runs', 'folders with only scripted Codex runs'],
+  codex_empty_chat: ['empty Codex chat folder', 'empty Codex chat folders'],
 };
 
 let _ci = _ciFresh();

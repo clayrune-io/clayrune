@@ -13,7 +13,7 @@ from typing import Iterable
 
 MAX_CANDIDATES = 300
 _SKIP_REASONS = ('missing', 'registered', 'worktree', 'install_dir', 'home_or_root', 'no_cwd',
-                 'clayrune_data', 'temp', 'claude_working')
+                 'clayrune_data', 'temp', 'claude_working', 'system_dir')
 
 
 def encode_claude_path(path: str) -> str:
@@ -60,6 +60,8 @@ class FolderFilters:
             claude_app / 'scratch-workspaces': 'claude_working',
             claude_app / 'local-agent-mode-sessions': 'claude_working',
         }
+        if sys.platform == 'win32' and (system_root := os.environ.get('SystemRoot')):
+            excluded[Path(system_root)] = 'system_dir'
         if os.environ.get('CLAYRUNE_HOME'):
             from mc.secrets_store import clayrune_home
             excluded[clayrune_home()] = 'clayrune_data'

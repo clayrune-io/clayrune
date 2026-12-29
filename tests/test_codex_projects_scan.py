@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -79,7 +80,7 @@ def test_filters_codex_folders_by_shared_and_codex_specific_rules(homes, tmp_pat
     assert result['skipped'] == {
         'missing': 1, 'registered': 1, 'worktree': 1, 'install_dir': 1,
         'home_or_root': 2, 'temp': 1, 'codex_exec': 1, 'no_cwd': 1,
-        'clayrune_data': 0, 'claude_working': 0,
+        'clayrune_data': 0, 'claude_working': 0, 'system_dir': 0, 'codex_empty_chat': 0,
     }
     [candidate] = result['candidates']
     assert candidate['path'] == str(folders['keep'])
@@ -115,6 +116,73 @@ def test_missing_codex_home_is_empty(homes):
     result = _scan(homes)
     assert result['candidates'] == [] and result['total'] == 0
     assert not any(result['skipped'].values())
+
+
+def test_only_empty_dated_codex_chat_folders_are_skipped(homes, monkeypatch):
+    codex = homes.home / 'Documents' / 'Codex'
+    dated = codex / '2026-12-29'
+    empty, skeleton = dated / 'empty', dated / 'skeleton'
+    work, unreadable = dated / 'work', dated / 'unreadable'
+    nested_work, repo, unreadable_output = dated / 'nested-work', dated / 'repo', dated / 'unreadable-output'
+    kept = [work, nested_work, repo, unreadable, unreadable_output,
+            codex, codex / 'project', codex / 'notes' / 'draft']
+    for sid, cwd in enumerate([empty, skeleton, *kept]):
+        cwd.mkdir(parents=True, exist_ok=True)
+        _rollout(homes.codex, cwd, sid=f'chat-{sid}', originator='Codex Desktop')
+    _rollout(homes.codex, empty, sid='repeat-empty', originator='Codex Desktop')
+    (skeleton / 'work').mkdir()
+    (skeleton / 'outputs').mkdir()
+    (work / 'work.txt').write_text('project data', encoding='utf-8')
+    (nested_work / 'work').mkdir()
+    (nested_work / 'work' / 'work.txt').write_text('project data', encoding='utf-8')
+    (repo / '.git').mkdir()
+    (repo / '.git' / 'HEAD').write_text('repo data', encoding='utf-8')
+    (unreadable_output / 'outputs').mkdir()
+
+    @contextmanager
+    def scandir(path):
+        path = Path(path)
+        if path in (unreadable, unreadable_output / 'outputs'):
+            raise PermissionError('unreadable chat folder')
+        assert path in (empty, skeleton, skeleton / 'work', skeleton / 'outputs', work,
+                        nested_work, nested_work / 'work', repo, unreadable_output), path
+        with os.scandir(path) as entries:
+            if path == work:
+                def first_file_only():
+                    yield next(entries)
+                    pytest.fail('the scan must stop at the first file')
+
+                yield first_file_only()
+            else:
+                yield entries
+
+    monkeypatch.setattr(codex_projects_scan, 'os', SimpleNamespace(path=os.path, scandir=scandir))
+    result = _scan(homes)
+    assert {row['path'] for row in result['candidates']} == {str(path) for path in kept}
+    assert result['skipped']['codex_empty_chat'] == 2
+
+
+@pytest.mark.parametrize(('platform', 'set_root'), [('win32', True), ('win32', False), ('linux', True)])
+def test_system_root_filter_requires_windows_and_systemroot(homes, monkeypatch, platform, set_root):
+    system = homes.home / 'Windows'
+    child = system / 'system32'
+    keep = homes.home / 'Windows-project'
+    for sid, cwd in enumerate([system, child, keep]):
+        cwd.mkdir(parents=True, exist_ok=True)
+        _transcript(homes.claude, cwd)
+        _rollout(homes.codex, cwd, sid=f'system-{sid}')
+    if set_root:
+        monkeypatch.setenv('SystemRoot', str(system))
+    else:
+        monkeypatch.delenv('SystemRoot', raising=False)
+    monkeypatch.setattr(project_import_scan, 'sys', SimpleNamespace(platform=platform))
+
+    filters = project_import_scan.FolderFilters()
+    for scanner in (claude_projects_scan, codex_projects_scan):
+        result = project_import_scan.scan_result([scanner.scan_history(filters)], [])
+        expected = {str(keep)} if platform == 'win32' and set_root else {str(system), str(child), str(keep)}
+        assert {row['path'] for row in result['candidates']} == expected
+        assert result['skipped']['system_dir'] == 3 - len(expected)
 
 
 @pytest.mark.parametrize('source', ['claude', 'codex'])

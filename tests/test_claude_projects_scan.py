@@ -122,7 +122,7 @@ def test_filters_and_ordering(tree):
     assert r['total'] == 5 and r['truncated'] is False
     assert r['skipped'] == {'missing': 1, 'registered': 1, 'worktree': 1,
                             'install_dir': 1, 'home_or_root': 1, 'no_cwd': 1,
-                            'clayrune_data': 0, 'temp': 0, 'claude_working': 0}
+                            'clayrune_data': 0, 'temp': 0, 'claude_working': 0, 'system_dir': 0}
 
 
 def test_session_count_and_twin_merge(tree):

@@ -193,10 +193,13 @@ Choose **Bring in your existing projects** during setup or from **Create Project
 to find folders you used in Claude Code or Codex. A folder used in both appears
 once with both labels. Clayrune reads the two histories without changing them.
 If one history cannot be read, you can still add folders from the other.
-Import leaves out temporary folders and working folders used by Clayrune or
-the Claude app. It selects up to five of the newest folders with two or more
-sessions. If every folder has one session, it selects up to five of the newest
-folders. You can change any selection before adding.
+Import leaves out Windows system folders, temporary folders, and working folders
+used by Clayrune or the Claude app. Import skips empty dated Codex chat folders.
+Codex's default `work` and `outputs` folders can be present and empty. A chat
+folder stays in the list when it has other contents or cannot be read.
+Import selects up to five of the newest folders with two or more sessions. If
+every folder has one session, it selects up to five of the newest folders.
+You can change any selection before adding.
 Creating or importing a project needs no dashboard passcode. Imported projects
 inherit the default engine. Successful additions leave the list, and failed
 additions remain selected with the server's reason.

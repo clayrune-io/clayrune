@@ -35,10 +35,14 @@ response returns up to 300 folders, newest first, and `total` counts all matches
 and unreadable history entries. Both sources also count `clayrune_data` for
 folders inside Clayrune data, `temp` for the system temporary directory and its
 descendants, and `claude_working` for the Claude app's `scratch-workspaces` and
-`local-agent-mode-sessions` folders and their descendants. Codex reports
-`codex_exec` for folders used only by scripted Codex runs. A missing history
-directory counts as empty. A failed source adds
-its diagnostic under `errors.claude` or `errors.codex` while the other source
+`local-agent-mode-sessions` folders and their descendants. On Windows, both
+count `%SystemRoot%` and its descendants under `system_dir` when that variable
+is set. Codex counts folders used only by scripted Codex runs under `codex_exec`
+and empty folders ending in `Codex/<YYYY-MM-DD>/<slug>` under `codex_empty_chat`.
+The generated `work` and `outputs` directories count as empty when they contain
+no entries. Other entries and unreadable directories keep a chat folder eligible.
+A missing history directory counts as empty. A failed source adds its diagnostic
+under `errors.claude` or `errors.codex` while the other source
 can still return results. If both scans fail, the route returns HTTP 500 with
 `{ok: false, error, errors}`. To add a candidate, the dashboard uses the
 normal project creation endpoint. Imported projects inherit the default engine.

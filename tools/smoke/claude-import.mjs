@@ -65,7 +65,7 @@ const CANDIDATES = NAMES.map((name, i) => ({
 }));
 const SCAN_OK = { ok: true, candidates: CANDIDATES, total: CANDIDATES.length, truncated: false,
   skipped: { missing: 3, registered: 1, worktree: 2, install_dir: 0, home_or_root: 1, no_cwd: 0,
-    clayrune_data: 1, temp: 2, claude_working: 1 } };
+    clayrune_data: 1, temp: 2, claude_working: 1, system_dir: 1, codex_empty_chat: 19 } };
 const EMPTY = { ...SCAN_OK, candidates: [], total: 0, skipped: {} };
 const SINGLE = { ...SCAN_OK, candidates: [CANDIDATES[1]], total: 1 };
 const MANY = { ...SCAN_OK, total: 25, candidates: Array.from({ length: 25 }, (_, i) => ({
@@ -232,7 +232,8 @@ try {
       check(await addLabel(page) === 'Add 5 projects', 'button reads "Add 5 projects"', `button: ${await addLabel(page)}`);
       const skipped = await page.evaluate(() => (document.querySelector('#claude-import-root .ci-skipped') || {}).textContent || '');
       check(['3 folders that no longer exist', '2 Clayrune agent worktrees', '1 Clayrune data folder',
-        '2 temporary folders', '1 Claude app working folder'].every(label => skipped.includes(label)),
+        '2 temporary folders', '1 Claude app working folder', '1 Windows system folder',
+        '19 empty Codex chat folders'].every(label => skipped.includes(label)),
       'names the skipped folders and counts', `skipped line: ${skipped}`);
       await shot(page, `claude-import-wizard-${tag}-${width}.png`);
 

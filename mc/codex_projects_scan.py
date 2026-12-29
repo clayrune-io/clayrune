@@ -1,11 +1,37 @@
 """Discover Codex project folders from the local, read-only rollout history."""
 from __future__ import annotations
 
+import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator
 
 from mc.project_import_scan import FolderFilters, ScanHistory, folder_key
+
+
+def _is_empty_chat_folder(cwd: str) -> bool:
+    """Check the chat folder and its generated work and outputs directories."""
+    folder = Path(os.path.abspath(cwd))
+    date_dir = folder.parent
+    if os.path.normcase(date_dir.parent.name) != os.path.normcase('Codex'):
+        return False
+    if not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', date_dir.name):
+        return False
+    try:
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                # The app pre-creates empty work and outputs directories.
+                # Keep other entries and any content inside those two directories.
+                if entry.name not in ('work', 'outputs') or not entry.is_dir(follow_symlinks=False):
+                    return False
+                with os.scandir(entry.path) as generated:
+                    if next(generated, None) is not None:
+                        return False
+    except OSError:
+        # Keep the folder when its contents cannot be checked.
+        return False
+    return True
 
 
 @dataclass
@@ -43,6 +69,7 @@ def scan_history(filters: FolderFilters, *, codex_home: Path | None = None) -> S
 
     history = ScanHistory()
     history.skipped['codex_exec'] = 0
+    history.skipped['codex_empty_chat'] = 0
     folders: dict[str, _FolderSessions] = {}
     keys: dict[str, str] = {}
     for rollout in _rollouts(codex_home if codex_home is not None else _CODEX_HOME):
@@ -65,6 +92,8 @@ def scan_history(filters: FolderFilters, *, codex_home: Path | None = None) -> S
         reason = filters.skip_reason(folder.cwd, key)
         if reason is None and not folder.interactive:
             reason = 'codex_exec'
+        if reason is None and _is_empty_chat_folder(folder.cwd):
+            reason = 'codex_empty_chat'
         if reason:
             history.skipped[reason] += 1
         else:
