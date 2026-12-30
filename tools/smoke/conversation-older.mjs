@@ -37,6 +37,7 @@ const recent = Array.from({ length: 20 }, (_, i) => row('recent-' + i, 'claude',
 Object.assign(recent[0], { character, mc_session_id: 'main' });
 const older = Array.from({ length: 14 }, (_, i) => row('older-' + i, 'claude', 'Earlier draft ' + (i + 1), 100 - i));
 const codex = Array.from({ length: 5 }, (_, i) => row('codex-' + i, 'codex', 'Codex project chat ' + (i + 1), 80 - i));
+Object.assign(codex[3], { app_title: 'Name from the app', resume_mode: 'live' });
 Object.assign(codex[4], { label: 'ok', first_user: 'ok', last_user: 'ok', turns: 1 });
 const apps = ['claude', 'codex'];
 const next = (activity, id) => [activity, id, 'fixture'];
@@ -162,6 +163,8 @@ try {
     await list.getByText('No more chats.').waitFor();
     assert.equal(await list.locator('.conv-row').count(), 5);
     assert.equal(await chat('recent-0').count(), 0);
+    assert.equal(await chat('codex-3').locator('.conv-label').innerText(), 'Name from the app');
+    assert.equal(await list.locator('.conv-readonly-tag').count(), 0);
 
     const overflows = await list.evaluate(el => {
       const modal = el.closest('.modal-window');

@@ -405,6 +405,9 @@ def test_desktop_project_rows_use_assignment_title_and_recency(client, tmp_path,
         (assigned, 'Recorded & saved'), ('plain', 'typed & saved'), (owned, 'Keep this Clayrune label'),
         ('blank', 'New chat'),
     ]
+    assert [row['app_title'] for row in rows] == ['Recorded & saved', 'typed & saved', '', 'New chat']
+    assert {row['resume_mode'] for row in rows} == {'live'}
+    assert [row['resumable'] for row in rows] == [False, False, True, False]
     assert http.get(f'/api/project/proj1/transcript/{assigned}?provider=codex').status_code == 200
 
     from mc import codex_projects_scan, project_import_scan

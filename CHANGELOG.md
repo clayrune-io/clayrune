@@ -8,6 +8,7 @@
 ## [2026-12-30] - Find older project chats by app (MC-1319)
 
 - Use **Load older chats** at the end of **Chats** to go back one page at a time. Choose **All apps** to narrow the list to Claude, Codex, or another app in the project.
+- Codex app chats show the name they have in the Codex app, and no longer say they are read-only. Open one and send a message to continue it.
 
 ## [2026-12-30] - See Codex app projects in Bring in projects (MC-1319)
 

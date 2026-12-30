@@ -2625,7 +2625,9 @@ window.updateRailRowStatus = updateRailRowStatus;
 // _keep() noise filters (trivial-ack, resume-nudge, agent-label) are tuned
 // against it, and re-pointing those at the opening message would change which
 // conversations are hidden — a much riskier edit than a title.
+// A chat held in the Codex app already has a name there; show that one.
 function _convTitle(c) {
+  if (c && c.app_title) return c.app_title;
   const first = stripSysPreamble((c && c.first_user) || '').trim();
   if (first && !_AGENT_LABEL_RE.test(first)) return first;
   return _bestConvLabel(c);
@@ -3834,16 +3836,18 @@ async function openConversation(projectId, csid, mcSessionId, isLive, exactChat 
           const res = await fetch(API_BASE + `/api/project/${encodeURIComponent(projectId)}/transcript/${encodeURIComponent(csid)}?provider=codex`);
           if (!res.ok) throw new Error('Could not load conversation');
           const data = await res.json();
+          // Same label the server writes when the chat is continued.
+          const userLabel = window._globalConfig?.user_name || 'User';
           agentOutputBuffers[sid] = (data.messages || []).map(m =>
-            m.role === 'user' ? `\n> User: ${m.text || ''}\n` : m.text || '');
+            m.role === 'user' ? `\n> ${userLabel}: ${m.text || ''}\n` : m.text || '');
           agentServerLines[sid] = agentOutputBuffers[sid].length;
           agentStatusCache[sid] = { status: 'completed', projectId,
-            task: nativeRow.first_user || nativeRow.label || '', startedAt: nativeRow.ts || '',
+            task: _convTitle(nativeRow), startedAt: nativeRow.ts || '',
             provider: 'codex', providerSessionId: csid, claudeSessionId: '',
             _nativeHistory: true, _readOnlyRevived: true };
           if (!agentHistory.some(h => h.sessionId === sid)) {
             agentHistory.unshift({ projectId, sessionId: sid, projectName: projectId,
-              task: nativeRow.first_user || nativeRow.label || '', status: 'completed',
+              task: _convTitle(nativeRow), status: 'completed',
               startedAt: nativeRow.ts || '' });
           }
         } catch (e) {

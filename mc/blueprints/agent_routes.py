@@ -18923,6 +18923,8 @@ def _recent_codex_conversation_rows(project_id, p, limit, by_sid=None, *,
             'mc_session_id': mc_session_id,
             'status': status,
             'label': label,
+            # The Codex app's own name for the chat. Empty for Clayrune's chats.
+            'app_title': c.get('desktop_title') or '',
             'first_user': c['first_user'],
             'last_user': c['last_user'],
             'turns': c['turns'],
@@ -18948,23 +18950,14 @@ def _recent_codex_conversation_rows(project_id, p, limit, by_sid=None, *,
             # else. See docs standing position on lifespan-split nesting.
             'spawned_by_session_id': _row_spawned,
             'provider': 'codex',
-            # `_dispatch_via_runtime` threads `resume_id` through to `codex
-            # exec resume <thread_id>` — a REAL resume, live-verified
-            # 2026-09-16. The frontend never needs `provider_session_id`
-            # directly: clicking a row with an `mc_session_id` already routes
-            # through `/session/<mc>/reconstruct` (`reconstruct_dead_session`,
-            # which now resolves this same rollout for its full-turn render)
-            # and a follow-up always POSTs `/agent/send` keyed on that SAME
-            # mc_session_id — the server looks up `provider_session_id` from
-            # its OWN agent-log entry there (`_revive_non_claude_from_agent_
-            # log`), never from the client. So resumable here tracks whether
-            # THIS row has an mc_session_id to hang that lookup off of, not
-            # whether the frontend can compose a resume payload — a rollout
-            # with no matching agent-log entry (`mc_session_id == ''`) has no
-            # session_id for `/agent/send` to find, so it stays honestly
-            # readonly regardless of the rollout itself being resumable.
+            # Every row here is a real `codex exec resume <thread_id>`. With an
+            # mc_session_id, /agent/send finds the thread id in the agent log.
+            # Without one (a chat held in the Codex app), the client sends the
+            # thread id itself and /agent/send checks it belongs to this project
+            # and runs it in its original folder. `resumable` gates the resume
+            # picker, which posts to /agent/dispatch and has neither check.
             'resumable': bool(mc_session_id),
-            'resume_mode': 'live' if mc_session_id else 'readonly',
+            'resume_mode': 'live',
         })
     return rows, covered_mc_sids
 
