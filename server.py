@@ -2250,10 +2250,11 @@ _resolve_project_path_or_400 = _bp_skills._resolve_project_path_or_400
 from mc.blueprints import mcp_routes as _bp_mcp  # noqa: E402
 
 _bp_mcp.wire(load_project_fn=_bp_projects.load_project,
-             save_project_fn=_bp_projects.save_project,
              data_dir=DATA_DIR,
              mcp_server_catalog_fn=_bp_agent._mcp_server_catalog)
 app.register_blueprint(_bp_mcp.bp)
+from mc.blueprints import account_connector_routes as _bp_account_connectors  # noqa: E402
+app.register_blueprint(_bp_account_connectors.bp)
 
 # ── Secrets vault (mc/secrets_store.py) ──
 # Encrypted credential storage so agents can drive real logins / postings
@@ -3593,7 +3594,7 @@ def _claude_followup_hook(handle, message, attachments=None):
     resume_flags = ['-r', claude_sid] if claude_sid else ['--continue']
     cmd = [_resolve_claude(), *resume_flags, '-p', message, *_build_claude_flags(p)]
     try:
-        cmd = _launch_marker.launch_cmd(cmd, existing.get('trigger_type'), pp, session=existing)
+        cmd = _launch_marker.launch_cmd(cmd, existing.get('trigger_type'), pp, session=existing, project=p)
         proc = _run_ledger_chat.starting(handle.mc_session_id, 'claude', lambda: subprocess.Popen(
             cmd,
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -3834,6 +3835,8 @@ def boot(check_port=True):
     _boot_phase('reap prior strays', lambda: process_ledger._reap_prior_instance_strays(
         protected=_agent_shim_adopt.protected_pids()))
     _boot_phase('adopt surviving agents', _agent_shim_adopt.start_all)
+    from mc import claude_account_connectors
+    claude_account_connectors.catalogue()
     # After the reaper (it ends key-billed Codex runs a dead server left) and
     # before the scheduler: book what those runs spent.
     _boot_phase('settle Codex API key runs', _bp_codex_key.start_up)
