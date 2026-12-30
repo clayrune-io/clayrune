@@ -4790,13 +4790,13 @@
     align-self: stretch; max-width: 100%; flex-shrink: 0;
   }
   /* Code blocks inside a bubble — keep monospace, allow horizontal scroll */
-  .agent-output .agent-line .hl-codeblock {
+  :is(.agent-output, .timeline-message-text) .agent-line .hl-codeblock {
     display: block; overflow-x: auto;
   }
   /* A whole fenced block with its Copy button (static/js/code-block.js). The
      button sits outside the part that scrolls sideways; the code keeps clear of it. */
   .code-block { display: block; position: relative; max-width: 100%; }
-  .agent-output .code-block .hl-codeblock {
+  :is(.agent-output, .timeline-message-text) .code-block .hl-codeblock {
     white-space: pre; padding-right: 76px; min-height: 40px; box-sizing: border-box;
     font-family: 'JetBrains Mono', ui-monospace, monospace;
   }
@@ -5183,16 +5183,16 @@
   .agent-question-other-send:disabled { opacity: 0.5; cursor: default; }
 
   /* Rich text formatting for agent output */
-  .agent-output .hl-code {
+  :is(.agent-output, .timeline-message-text) .hl-code {
     background: #1e2233; color: #93c5fd; padding: 1px 5px; border-radius: 3px;
     font-family: 'JetBrains Mono', monospace; font-size: 0.95em;
   }
-  .agent-output .hl-path { color: #60a5fa; }
-  .agent-output .hl-bold { color: #cbd5e1; font-weight: normal; background: #171c2a; padding: 1px 5px; border-radius: 3px; }
-  .agent-output .hl-h { color: #93c5fd; font-size: 1.05em; }
-  .agent-output .hl-bullet { color: var(--accent); font-weight: 600; }
-  .agent-output .hl-num { color: #c4b5fd; }
-  .agent-output .hl-url { color: #60a5fa; text-decoration: underline; text-decoration-style: dotted; }
+  :is(.agent-output, .timeline-message-text) .hl-path { color: #60a5fa; }
+  :is(.agent-output, .timeline-message-text) .hl-bold { color: #cbd5e1; font-weight: normal; background: #171c2a; padding: 1px 5px; border-radius: 3px; }
+  :is(.agent-output, .timeline-message-text) .hl-h { color: #93c5fd; font-size: 1.05em; }
+  :is(.agent-output, .timeline-message-text) .hl-bullet { color: var(--accent); font-weight: 600; }
+  :is(.agent-output, .timeline-message-text) .hl-num { color: #c4b5fd; }
+  :is(.agent-output, .timeline-message-text) .hl-url { color: #60a5fa; text-decoration: underline; text-decoration-style: dotted; }
   /* RTL: code, paths, URLs, file chips, numbering and the image-caption path
      are inherently LTR content (identifiers, punctuation-sensitive) and must
      stay LTR even when the surrounding line is Hebrew/Arabic — otherwise the
@@ -5243,7 +5243,7 @@
     border-radius: 6px; cursor: zoom-in; background: #0d1017;
   }
   .agent-img.agent-img-ok { display: block; }
-  .agent-output .hl-codeblock {
+  :is(.agent-output, .timeline-message-text) .hl-codeblock {
     display: block; background: #0d1017; border: 1px solid var(--border); border-radius: 4px;
     padding: 8px 10px; margin: 4px 0; color: #a5d6ff; overflow-x: auto;
   }
@@ -5419,28 +5419,28 @@
     white-space: pre; cursor: text;
   }
 
-  .agent-output .hl-table {
+  :is(.agent-output, .timeline-message-text) .hl-table {
     display: block; background: #0d1117; border: 1px solid var(--border); border-radius: 4px;
     padding: 2px 0; margin: 4px 0; overflow-x: auto; max-width: 100%;
   }
-  .agent-output .hl-table table {
+  :is(.agent-output, .timeline-message-text) .hl-table table {
     border-collapse: collapse; font-size: inherit; line-height: 1.4;
   }
-  .agent-output .hl-table th {
+  :is(.agent-output, .timeline-message-text) .hl-table th {
     color: #93c5fd; text-align: start;
     padding: 4px 12px; border-bottom: 2px solid var(--border2); white-space: nowrap;
   }
-  .agent-output .hl-table td {
+  :is(.agent-output, .timeline-message-text) .hl-table td {
     color: #c9d1d9; padding: 3px 12px; border-bottom: 1px solid var(--border); white-space: nowrap;
   }
-  .agent-output .hl-table tr:last-child td { border-bottom: none; }
-  .agent-output .hl-table-pre {
+  :is(.agent-output, .timeline-message-text) .hl-table tr:last-child td { border-bottom: none; }
+  :is(.agent-output, .timeline-message-text) .hl-table-pre {
     display: block; background: #0d1117; border: 1px solid var(--border); border-radius: 4px;
     padding: 6px 10px; margin: 4px 0; color: #c9d1d9; overflow-x: auto;
     word-break: normal; white-space: pre; line-height: 1.4; max-width: 100%;
   }
-  .agent-output .hl-table-pre .table-pipe { color: #3b82f6; }
-  .agent-output .hl-table-pre .table-border { color: #475569; }
+  :is(.agent-output, .timeline-message-text) .hl-table-pre .table-pipe { color: #3b82f6; }
+  :is(.agent-output, .timeline-message-text) .hl-table-pre .table-border { color: #475569; }
 
   /* Plan Viewer modal */
   .plan-viewer-content { width: 1000px; height: 85vh; }

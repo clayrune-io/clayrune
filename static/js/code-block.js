@@ -18,17 +18,21 @@ function closeIndex(lines, start, ticks) {
   return -1;
 }
 
-export function splitAgentLines(text) {
-  if (text.trimStart().startsWith('> ')) return [text];   // a prompt is one bubble
+export function splitAgentLines(text, { groupControls = false } = {}) {
+  if (!groupControls && text.trimStart().startsWith('> ')) return [text];   // a prompt is one bubble
   const lines = text.split('\n');
   if (!text.includes('```')) return lines;
   const out = [];
   for (let i = 0; i < lines.length; i++) {
     const open = lines[i].match(OPEN);
     const end = open ? closeIndex(lines, i + 1, open[2].length) : -1;
+    if (groupControls && end < 0 && open && /^mc:(?:question|plan|todo)\b/i.test(open[3])) {
+      out.push(lines.slice(i).join('\n'));
+      break;
+    }
     if (end < 0) { out.push(lines[i]); continue; }
     const block = lines.slice(i, end + 1);
-    if (LINE_BY_LINE.test(open[3])) out.push(...block);
+    if (!groupControls && LINE_BY_LINE.test(open[3])) out.push(...block);
     else out.push(block.join('\n'));
     i = end;
   }

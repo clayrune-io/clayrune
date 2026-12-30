@@ -28,9 +28,15 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from mc import agent_runtime as art  # noqa: E402
+from mc.behavior_tail import _TAIL_COMPACT, _TAIL_TEXT  # noqa: E402
 from mc.midturn_rollover import ROLL_MESSAGE  # noqa: E402
 
 HDR_LEGACY = '=== Prior conversation, started on claude, handed off here ==='
+STALE = ('--- RUNNING CODE IS OLD ---\nThe running server started at 21e31f55 and the checkout '
+         'is now at a172f589: 3 server-side commits not live until a restart. Do not report merged '
+         'server changes as live, and do not verify them against the running server.')
+LEDGER = ('--- NEGATION LEDGER (decisions already made — a slug here means the full ruling '
+          'exists; check it before re-proposing) ---\nx  Change the title — declined 2026-11-06  [title]')
 
 
 def _handoff(body, native_id=None):
@@ -70,6 +76,29 @@ def test_strip_removes_mid_task_rollover_state_and_roll_message():
 def test_strip_leaves_a_plain_message_alone():
     msg = 'ok, another try, what model are you running now?'
     assert art.strip_injected_preamble(msg) == msg
+
+
+@pytest.mark.parametrize('tail', [_TAIL_COMPACT, _TAIL_TEXT])
+@pytest.mark.parametrize('newline', ['\n', '\r\n'])
+def test_strip_peels_exact_stale_ledger_and_reply_shape_blocks(tail, newline):
+    # A user can begin immediately after the last emitted line, and may use a heading.
+    message = '--- RUNNING CODE IS OLD ---\nPlease keep my heading and every following line.\n\nLast paragraph.'
+    raw = f'{STALE}\n\n{LEDGER}\n\n{tail}\n{message}'.replace('\n', newline)
+    assert art.strip_injected_preamble(raw) == message.replace('\n', newline)
+    assert art.strip_injected_preamble(f'Here is a quote:\n\n{raw}') == f'Here is a quote:\n\n{raw}'
+
+
+@pytest.mark.parametrize('notice', [STALE, LEDGER, _TAIL_COMPACT])
+def test_unrecognized_notice_body_keeps_user_heading(notice):
+    message = notice.split('\n', 1)[0] + '\nI wrote this heading.'
+    assert art.strip_injected_preamble(message) == message
+
+
+def test_only_known_clipped_preview_can_drop_a_partial_reply_shape():
+    clipped = f'{STALE}\n\n{_TAIL_TEXT}'[:300]
+    assert art.strip_injected_preamble(clipped).startswith('--- REPLY SHAPE')
+    assert art.strip_injected_preamble(clipped, clipped=True) == ''
+    assert art.strip_injected_preamble(f'{clipped}\nMy text', clipped=True).endswith('\nMy text')
 
 
 LEGACY_WAITING = ('=== Still waiting on 1 dispatched session(s) '
@@ -230,6 +259,23 @@ def test_conversations_lists_a_rolled_chat_once_with_real_labels(client, legacy)
     assert head['first_user'] == 'Few things about the channel list'
     assert head['last_user'] == 'give me the SSH command'
     assert not head['label'].startswith('===')
+
+
+def test_classic_list_strips_stale_and_compact_shape_before_clipping_label(client):
+    test_client, project_path, log = client
+    prompt = f'{STALE}\n\n{_TAIL_COMPACT}\n\nReview the installer changes'
+    _write(project_path, 'notice-label', 1_000_000_000, [
+        ('user', prompt), ('assistant', 'Ready'),
+        ('user', _TAIL_COMPACT + '\n\n[dispatched agent finished] callback text'),
+        ('user', '[build_check.py, started by you] completed successfully.'),
+    ])
+    log.append({'session_id': 'fallback', 'provider': 'gemini', 'task': prompt})
+    log.append({'session_id': 'clipped', 'synthesized': True, 'task': f'{STALE}\n\n{_TAIL_TEXT}'[:300]})
+    conversations = test_client.get('/api/project/proj1/conversations?limit=50').get_json()
+    assert next(r for r in conversations if r['claude_session_id'] == 'notice-label')['label'] == 'Review the installer changes'
+    listed = test_client.get('/api/project/proj1/agent/log?view=list').get_json()
+    assert next(r for r in listed if r['session_id'] == 'fallback')['first_user'] == 'Review the installer changes'
+    assert next(r for r in listed if r['session_id'] == 'clipped')['first_user'] == ''
 
 
 def test_agent_log_marks_the_older_link_and_labels_rows(client):

@@ -17777,8 +17777,9 @@ def get_agent_log(project_id):
         elif entry.get('synthesized'):
             # Transcript gone or unreadable: the stored task is still the raw
             # first turn, so at least strip what MC injected into it.
-            entry['first_user'] = entry['last_user'] = _agent_runtime.strip_injected_preamble(
-                entry.get('task') or '')[:300]
+            raw_task = entry.get('task') or ''
+            entry['first_user'] = entry['last_user'] = _agent_runtime.conversation_label_text(
+                raw_task, clipped=len(raw_task) == 300)[:300]
     # Off-the-record rows go out whole to the human dashboard only. Any other
     # caller (an agent's curl; the mc-project-status skill reads this route)
     # gets their ids and status with no task or reply text: that text would
@@ -18987,8 +18988,9 @@ def _non_claude_conversation_rows(project_id, p, limit, exclude_sids=None, by_si
         if live and live.get('project_id') != project_id:
             live = None
         status = live.get('status', 'unknown') if live else latest.get('status', 'completed')
-        last_user = ' '.join(str(latest.get('summary') or latest.get('task') or '').split())
-        first_user = ' '.join(str(first.get('task') or '').split())
+        label_text = _agent_runtime.conversation_label_text
+        last_user = ' '.join(label_text(str(latest.get('summary') or latest.get('task') or '')).split())
+        first_user = ' '.join(label_text(str(first.get('task') or '')).split())
         ts = latest.get('ts', '')
         try:
             mtime = datetime.fromisoformat(ts.replace('Z', '+00:00')).timestamp()

@@ -629,11 +629,15 @@ the asset cache. No Windows registry change or provider re-login is needed.
   the bottom, and **New since you left** marks messages since your last visit.
   Choose a topic to filter the timeline. Tap the topic label above a message to
   open its original chat and working notes.
+  - Dates separate groups of messages. Replies show formatted text, tables, code,
+    images, file links and diagrams. Use **Answer in chat** to open a question's
+    original chat and select an answer.
   - **Replying in** shows where your message goes. Use **Change** to choose a topic.
     When you start typing, the destination stays fixed as new messages arrive.
-    A failed reply leaves your draft in the box. Older messages whose sender could
-    not be determined are marked **Sender unconfirmed**. Off-the-record and incognito
-    chats are excluded.
+    An accepted reply appears at the bottom as **Sent** or **Waiting for its turn**
+    until it appears in the chat history. A failed reply leaves your draft in the box.
+    Older prompts with uncertain authorship appear on the user side in a muted style.
+    Off-the-record and incognito chats are excluded.
 - **Reopening a project on a phone**: your recent chats can appear immediately
   when you return in the same browser tab. Cached rows become selectable as
   Clayrune refreshes them. Off-the-record chats appear when the fresh list arrives.

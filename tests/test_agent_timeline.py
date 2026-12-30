@@ -2,12 +2,14 @@ import json
 from datetime import datetime, timezone
 
 from flask import Flask, jsonify
+import pytest
 
 from mc import agent_timeline_authorship as authorship
 from mc.agent_timeline import Timeline
 from mc.agent_timeline_transcripts import TranscriptCache
 from mc.blueprints import agent_routes, agent_timeline_routes
 from mc.midturn_rollover import ROLL_MESSAGE
+from mc.behavior_tail import _TAIL_COMPACT
 
 
 def stamp(at):
@@ -106,6 +108,7 @@ def test_projection_membership_history_and_paging(tmp_path, monkeypatch):
     schedule = owner.page(**args, topic_id='schedule')['items']
     assert [(i['who'], i['text']) for i in schedule] == [
         ('human', 'I am here'), ('agent', 'Answer schedule')]
+    assert schedule[0]['timeline_send_at'] == 120
     args['registry'] = {'main': 'forgotten'}
     assert not owner.page(**args, topic_id='main')['items']
 
@@ -126,6 +129,32 @@ def test_uncertain_newline_and_codex_commentary(tmp_path):
     with path.open('ab') as fh:
         fh.write(data[30:] + b'\n')
     assert [t.text for t in cache.read(path, 'codex').visible(False)] == ['Prompt', 'Answer']
+
+
+@pytest.mark.parametrize('notice', [
+    '[build_check.py, started by you] completed successfully.',
+    '[The dashboard operator converted this to a regular chat. '
+    'Treat scheduled instructions below as prior conversation.]',
+    '[dispatched agent finished] callback text',
+])
+def test_notices_hide_only_the_prompt_and_leave_the_final_reply(tmp_path, notice):
+    path = tmp_path / 'fixture.jsonl'
+    write(path, [
+        record('ask', 1, 'user', _TAIL_COMPACT + '\nOpening request'),
+        record('answer', 2, 'assistant', 'Answer to request', 'end_turn'),
+        record('notice', 3, 'user', _TAIL_COMPACT + '\n\n' + notice),
+        record('notice-answer', 4, 'assistant', 'Final reply after the notice', 'end_turn'),
+    ])
+    owner = Timeline()
+    transcript = owner.transcripts.read(path, 'claude')
+    owner.source = lambda *args: transcript
+    result = owner.page(project_path=str(tmp_path), agent='global:elm', live=[], records=[], registry={},
+                        confirmed=set(), sends={}, rows=[dict(session_id='fixture', claude_session_id=native(1),
+                            task=_TAIL_COMPACT + '\nOpening request', character=dict(name='elm', scope='global'))])
+    assert result['topics'][0]['title'] == 'Opening request'
+    assert [(i['who'], i['text']) for i in result['items']] == [
+        ('agent', 'Final reply after the notice'), ('agent', 'Answer to request'), ('human', 'Opening request'),
+    ]
 
 
 def test_http_privacy_and_unknown_target(tmp_path, monkeypatch):
@@ -169,8 +198,11 @@ def test_authorship_records_only_acknowledged_server_attribution(tmp_path, monke
         return jsonify(ok=request.json['message'] != 'Refused', session_id='sample')
 
     client = app.test_client()
-    for message in ['Human reply', 'Agent reply', 'Refused']:
-        client.post('/fixture', json={'message': message, 'who': 'human'}, headers={'Origin': 'http://fixture.test'})
+    human, agent, refused = [client.post('/fixture', json={'message': message, 'who': 'human'},
+                            headers={'Origin': 'http://fixture.test'}).json
+                            for message in ['Human reply', 'Agent reply', 'Refused']]
     recorded = authorship.Authorship(tmp_path / 'projects', 'fixture').snapshot()['sample']
+    assert human['timeline_send_at'] == recorded[authorship.fingerprint('Human reply')][0][1]
+    assert 'timeline_send_at' not in agent and 'timeline_send_at' not in refused
     assert {key: values[0][0] for key, values in recorded.items()} == {
         authorship.fingerprint('Human reply'): 'human', authorship.fingerprint('Agent reply'): 'agent'}

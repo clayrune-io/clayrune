@@ -46,7 +46,7 @@ from mc.delivery_attempt import DeliveryAttempt
 from mc import incognito_registry as _incognito_registry
 from mc import session_row_store as _session_row_store
 from mc import runtime_turn_ownership as _runtime_turn_ownership
-from mc import dispatched_handoff, split_send_note
+from mc import behavior_tail, dispatched_handoff, split_send_note
 from mc import claude_paths as _claude_paths
 from mc import claude_transcript_lookup as _claude_transcript_lookup
 from mc import delegation_pull as _delegation_pull
@@ -489,6 +489,8 @@ _NONUSER_LABEL_RE = re.compile(
     r'|# AGENTS\.md instructions[^\n]*\n\s*<INSTRUCTIONS>)',
     re.IGNORECASE,
 )
+_CALLBACK_NOTICE_RE = re.compile(
+    r'^\[(?:dispatched agent finished|[^\[\]\r\n]+, started by you)\](?:\s|$)', re.IGNORECASE)
 
 # Codex has no `--append-system-prompt` equivalent for `exec` — `dispatch()`
 # and `_compose_respawn_prompt` both fold MC's system prompt (persona, MEMORY,
@@ -516,9 +518,8 @@ _CODEX_DISPATCH_SEP_RE = re.compile(r'\r?\n\r?\n---\r?\n\r?\n')
 # Blocks MC PREPENDS to the user's message, always ahead of it, so they are
 # stripped only when anchored at the start (after the blocks above are gone):
 #  • the per-turn STANDING POSITIONS / RELEVANT MEMORY block
-#    (mc/memory_turn.py `_fit_lines`) and the REPLY SHAPE tail
-#    (mc/behavior_tail.py) — each a `--- X ---` header plus lines, ended by the
-#    blank line MC joins it to the message with;
+#    (mc/memory_turn.py `_fit_lines`) — each a `--- X ---` header plus lines,
+#    ended by the blank line MC joins it to the message with;
 #  • the rollover/handoff block (agent_routes `_build_handoff_context`) — a
 #    replay of the prior transcript's turns, header to footer. Greedy to the
 #    LAST footer: a rolled-over chat's handoff quotes the previous handoff
@@ -545,9 +546,19 @@ HANDOFF_HEADER_RE = re.compile(
     re.MULTILINE)
 HANDOFF_FOOTER = ('=== End of prior conversation. Continue from here, using '
                   'the above as real context. ===')
+_REPLY_SHAPES = (behavior_tail._TAIL_TEXT, behavior_tail._TAIL_COMPACT)
+_REPLY_SHAPE_RE = '|'.join(r'\r?\n'.join(map(re.escape, tail.splitlines())) for tail in _REPLY_SHAPES)
 _LEADING_INJECTED_RE = re.compile(
     r'\A\s*(?:'
-    r'--- (?:STANDING POSITIONS|RELEVANT MEMORY|REPLY SHAPE)\b[^\n]*---[ \t]*(?:\n(?!\s*\n)[^\n]*)*'
+    r'--- (?:STANDING POSITIONS|RELEVANT MEMORY)\b[^\n]*---[ \t]*(?:\n(?!\s*\n)[^\n]*)*'
+    r'|--- RUNNING CODE IS OLD ---\r?\nThe running server started at [^\r\n]*?'
+    r'\. Do not report merged server changes as live, and do not verify them against the running server\.(?=\r?\n|\Z)'
+    r'|--- NEGATION LEDGER \(decisions already made — a slug here means '
+    r'the full ruling exists; check it before re-proposing\) ---'
+    r'(?:\r?\nx  [^\r\n]+ — [^\r\n]+  \[[^\]\r\n]*\](?=\r?\n|\Z))+'
+    r'|(?:' + _REPLY_SHAPE_RE + r')(?=\r?\n|\Z)'
+    r'|\[The dashboard operator converted this to a regular chat\. '
+    r'Treat scheduled instructions below as prior conversation\.\](?=\r?\n|\Z)'
     r'|=== Prior conversation, started on [^\n]*handed off here ===[\s\S]*'
     + re.escape(HANDOFF_FOOTER) +
     r'|\[Now \d{4}-\d{2}-\d{2} \d{2}:\d{2}[^\]\n]*\](?:\nSince your last reply:(?:\n- [^\n]*)*)?'  # mc/turn_clock.py header
@@ -558,7 +569,7 @@ _LEADING_INJECTED_RE = re.compile(
     r')\s*')
 
 
-def strip_injected_preamble(text: str) -> str:
+def strip_injected_preamble(text: str, *, clipped: bool = False) -> str:
     """Remove MC-injected agent-facing content from a user-message string."""
     out = _INJECTED_PREAMBLE_RE.sub('', text or '').strip()
     for _ in range(12):  # each pass peels one leading block; bounded, not a loop risk
@@ -568,7 +579,22 @@ def strip_injected_preamble(text: str) -> str:
         if nxt == out:
             break
         out = _INJECTED_PREAMBLE_RE.sub('', nxt).strip()
+    if clipped and out.startswith('--- REPLY SHAPE ('):
+        # Old backfills capped the raw opening prompt before stripping it.
+        # Only a known prefix with no following text can be discarded here.
+        if any(tail.startswith(out.replace('\r\n', '\n')) for tail in _REPLY_SHAPES):
+            return ''
     return out
+
+
+def is_callback_notice(text: str) -> bool:
+    """A completion notice delivered into the prompt stream."""
+    return bool(_CALLBACK_NOTICE_RE.match(text))
+
+
+def conversation_label_text(text: str, *, clipped: bool = False) -> str:
+    text = strip_injected_preamble(text, clipped=clipped)
+    return '' if is_callback_notice(text) else text
 
 
 def handoff_lineage(raw_first_user: str):
@@ -2820,7 +2846,7 @@ class ClaudeRuntime(AgentRuntime):
                     # that is nothing but an injected/system block — otherwise
                     # the label defaults to e.g. a workflow "<task-notification>"
                     # and the mobile list filters the whole chat out as noise.
-                    clean = strip_injected_preamble(text)
+                    clean = conversation_label_text(text)
                     if not clean or is_nonuser_message(clean):
                         continue
                     if not first_user:
@@ -9506,11 +9532,8 @@ class CodexRuntime(AgentRuntime):
                         # a separate CLI arg, so never needs this) — drop that
                         # prefix too, or the label becomes "Your name is
                         # Vector…" instead of what was actually asked.
-                        clean = strip_injected_preamble(text)
+                        clean = conversation_label_text(_strip_codex_system_prefix(text))
                         if not clean or is_nonuser_message(clean):
-                            continue
-                        clean = _strip_codex_system_prefix(clean)
-                        if not clean:
                             continue
                         turns += 1
                         if not first_user:

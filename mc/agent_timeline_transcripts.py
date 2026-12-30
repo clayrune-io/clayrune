@@ -22,17 +22,18 @@ _SYSTEM = ('<environment_context', '<user_instructions', '<permissions instructi
 _CARRIED_STAMP = re.compile(r'(?m)^- \[(\d\d):(\d\d):(\d\d)Z\] ')
 
 
-def cleaned(text: str, provider: str = 'claude') -> str:
+def cleaned(text: str, provider: str = 'claude', *, clipped: bool = False) -> str:
     if provider == 'codex':
         text = runtime._strip_codex_system_prefix(text)
-    text = runtime.strip_injected_preamble(text)
+    text = runtime.strip_injected_preamble(text, clipped=clipped)
     if runtime.is_nonuser_message(text):
         return ''
     return strip_system_reminders(text).strip()
 
 
 def hidden(text: str) -> bool:
-    return bool(_NOTICE.match(text) or text.startswith(_SYSTEM) or text.lower().startswith(_MACHINE_PREFIXES))
+    return bool(_NOTICE.match(text) or runtime.is_callback_notice(text)
+                or text.startswith(_SYSTEM) or text.lower().startswith(_MACHINE_PREFIXES))
 
 
 def parts(content, kinds: tuple[str, ...]) -> str:

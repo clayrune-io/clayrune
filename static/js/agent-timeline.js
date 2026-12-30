@@ -1,3 +1,6 @@
+import { timelineReplyHTML } from './agent-timeline-reply.js';
+import { dateKeyLocal, formatDateDivider } from './chat-date.js';
+
 const preference = 'mc_conversation_view';
 const visits = new Map();
 const active = new Map();
@@ -35,7 +38,9 @@ export function openTimeline(project, agent, name, openChat) {
   const key = JSON.stringify([project, agent]);
   if (active.get(project) === key) return true;
   closeTimeline(project);
-  const state = visits.get(key) || { key, project, agent, name, target: '', picked: '', draft: '', topics: [], items: [] };
+  const state = visits.get(key) || {
+    key, project, agent, name, target: '', picked: '', draft: '', topics: [], items: [], pending: [],
+  };
   Object.assign(state, {
     threshold: Number(localStorage.getItem(recent + key)) || 0,
     filter: '', items: [], cursor: null, loaded: false, lastSeen: 0, scrollTop: null,
@@ -85,14 +90,50 @@ function topicButton(topic, selected) {
 function messageHTML(item) {
   const date = new Date(item.time * 1000);
   const time = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  return `<article class="timeline-message ${item.who === 'human' ? 'is-human' : item.who === 'unknown' ? 'is-unknown' : ''}">
+  const unknown = item.who === 'unknown';
+  const agent = item.who === 'agent';
+  return `<article class="timeline-message${agent ? '' : ' is-human'}${unknown ? ' is-unknown' : ''}"
+    ${unknown ? 'title="Sender unconfirmed"' : ''}>
     <div class="timeline-message-meta">
       <button type="button" data-open="${esc(item.topic_id)}">${esc(item.topic_title)}</button>
       <time datetime="${date.toISOString()}">${esc(time)}</time>
-      ${item.who === 'unknown' ? '<span>Sender unconfirmed</span>' : ''}
+      ${item.delivery ? `<span class="timeline-delivery">${esc(item.delivery)}</span>` : ''}
     </div>
-    <div class="timeline-message-text">${esc(item.text)}</div>
+    <div class="timeline-message-text${agent ? ' is-rich' : ''}">${agent
+      ? timelineReplyHTML(item.text, item.topic_id) : esc(item.text)}</div>
   </article>`;
+}
+
+function messagesHTML(items, threshold) {
+  const now = new Date();
+  let lastDay;
+  let markUnread = threshold > 0;
+  return items.map(item => {
+    const date = new Date(item.time * 1000);
+    const day = dateKeyLocal(date);
+    let html = '';
+    if (day !== lastDay) {
+      html += `<div class="timeline-day">${formatDateDivider(date, now)}</div>`;
+      lastDay = day;
+    }
+    if (markUnread && !item.delivery && item.time > threshold) {
+      html += '<div class="timeline-unread">New since you left</div>';
+      markUnread = false;
+    }
+    return html + messageHTML(item);
+  }).join('');
+}
+
+function reconcileSends(state) {
+  const used = new Set();
+  state.pending = state.pending.filter(send => {
+    const item = state.items.find(candidate => candidate.who !== 'agent' && !used.has(itemKey(candidate))
+      && (candidate.session === send.session || candidate.topic_id === send.topic_id)
+      && (send.timeline_send_at != null ? candidate.timeline_send_at === send.timeline_send_at
+        : candidate.timeline_send_at == null && candidate.time >= send.time && candidate.text === send.text));
+    if (item) used.add(itemKey(item));
+    return !item;
+  });
 }
 
 class AgentTimeline extends HTMLElement {
@@ -100,6 +141,7 @@ class AgentTimeline extends HTMLElement {
     const state = visits.get(this.dataset.key);
     if (!state) return;
     this.state = state;
+    this.chips = this.options = this.messageMarkup = null;
     this.innerHTML = `<header class="timeline-header">
         <button type="button" data-back aria-label="Back to chats">‹</button>
         <div><strong>${esc(state.name || 'Agent')}</strong><div data-waiting></div></div>
@@ -176,11 +218,7 @@ class AgentTimeline extends HTMLElement {
       closeTimeline(state.project);
       refresh(state.project);
     } else if (btn.hasAttribute('data-filter') && state.filter !== btn.dataset.filter) {
-      state.filter = btn.dataset.filter;
-      state.items = [];
-      state.loaded = false;
-      state.cursor = null;
-      this.abort?.abort();
+      this.setFilter(btn.dataset.filter);
       this.paint(true);
       void this.load();
     } else if (btn.hasAttribute('data-older')) {
@@ -198,6 +236,11 @@ class AgentTimeline extends HTMLElement {
       refresh(state.project);
     }
   };
+
+  setFilter(filter) {
+    Object.assign(this.state, { filter, items: [], loaded: false, cursor: null });
+    this.abort?.abort();
+  }
 
   async load(older = false) {
     if (this.abort && !this.abort.signal.aborted) return;
@@ -223,9 +266,11 @@ class AgentTimeline extends HTMLElement {
       s.items = updated;
       s.topics = data.topics;
       s.loaded = true;
+      const pendingCount = s.pending.length;
+      reconcileSends(s);
       if (!s.draft && !s.sending) s.target = s.picked || choice(s);
       if (!s.filter) s.lastSeen = s.items.at(-1)?.time || s.lastSeen;
-      if (first || changed || older) this.paint(first, older);
+      if (first || changed || older || s.pending.length !== pendingCount) this.paint(first, older);
       if (!s.sendError) this.error('');
     } catch (error) {
       if (!abort.signal.aborted && this.isConnected) this.error(error.message);
@@ -251,11 +296,21 @@ class AgentTimeline extends HTMLElement {
       nav.scrollLeft = scrollLeft;
       this.chips = chips;
     }
-    const marker = s.threshold ? s.items.findIndex(item => item.time > s.threshold) : -1;
-    this.messages.innerHTML = (s.cursor ? '<button type="button" class="timeline-older" data-older>Load older messages</button>' : '')
-      + (s.items.length ? s.items.map((item, index) => (index === marker
-        ? '<div class="timeline-unread">New since you left</div>' : '') + messageHTML(item)).join('')
+    const items = [...s.items];
+    for (const pending of s.pending) {
+      const topic = s.topics.find(t => t.id === pending.topic_id || t.session === pending.session);
+      if (topic && (!s.filter || topic.id === s.filter)) {
+        items.push({ ...pending, topic_id: topic.id, topic_title: topic.title });
+      }
+    }
+    const html = (s.cursor ? '<button type="button" class="timeline-older" data-older>Load older messages</button>' : '')
+      + (items.length ? messagesHTML(items, s.threshold)
         : `<p class="timeline-empty">${s.loaded ? 'No messages in this timeline.' : 'Loading conversation…'}</p>`);
+    if (this.messageMarkup !== html) {
+      this.messages.innerHTML = html;
+      this.messageMarkup = html;
+      if (this.messages.querySelector('.mermaid-block')) window._renderAllMermaidPlaceholders?.(this.messages);
+    }
     if (older) scroller.scrollTop = previousTop + scroller.scrollHeight - previousHeight;
     else if (first || atBottom) scroller.scrollTop = scroller.scrollHeight;
     this.paintComposer();
@@ -292,6 +347,7 @@ class AgentTimeline extends HTMLElement {
       Object.assign(body, { provider: topic.provider, provider_session_id: topic.native_id });
     }
     s.sending = true;
+    const sentAt = Date.now() / 1000;
     s.sendError = '';
     this.error('');
     this.paintComposer();
@@ -303,6 +359,13 @@ class AgentTimeline extends HTMLElement {
       if (!res.ok || data.delivered === false || (!data.ok && !data.queued)) {
         throw new Error(data.error || 'This conversation could not accept the reply.');
       }
+      s.pending.push({
+        session: data.session_id || topic.session, topic_id: topic.id, topic_title: topic.title,
+        text: body.message.replace(/\r\n/g, '\n'), time: sentAt, who: 'human',
+        timeline_send_at: data.timeline_send_at,
+        delivery: data.queued || data.route === 'queue' ? 'Waiting for its turn' : 'Sent',
+      });
+      reconcileSends(s);
       s.draft = '';
     } catch (error) {
       s.sendError = error.message;
@@ -311,8 +374,12 @@ class AgentTimeline extends HTMLElement {
       const mounted = [...document.querySelectorAll('mc-agent-timeline')].find(el => el.state === s);
       if (mounted) {
         mounted.input.value = s.draft;
-        mounted.paintComposer();
-        if (!s.sendError) void mounted.load();
+        if (s.sendError) mounted.paintComposer();
+        else {
+          if (s.filter && s.filter !== topic.id) mounted.setFilter('');
+          mounted.paint(true);
+          void mounted.load();
+        }
       }
     }
   }

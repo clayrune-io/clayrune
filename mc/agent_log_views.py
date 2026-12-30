@@ -5,7 +5,7 @@ from typing import Any
 
 from flask import Response, jsonify, request
 
-from mc.agent_runtime import strip_injected_preamble
+from mc.agent_runtime import conversation_label_text
 from mc.core import time_ago
 
 
@@ -53,12 +53,12 @@ def list_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         # projection. Strip injected blocks before clipping a fallback label.
         for key in ('first_user', 'last_user'):
             if key in row:
-                label = (row[key] or '')[:_PREVIEW_CHARS]
+                label = conversation_label_text(row[key])[:_PREVIEW_CHARS]
                 # The rail falls back to the task when a label is absent.
                 if not label or label != item.get('task'):
                     item[key] = label
         if 'first_user' not in row and task:
-            label = strip_injected_preamble(task)
+            label = conversation_label_text(task, clipped=bool(row.get('synthesized')) and len(task) == 300)
             if label != task:
                 item['first_user'] = label[:_PREVIEW_CHARS]
                 if 'last_user' not in row:

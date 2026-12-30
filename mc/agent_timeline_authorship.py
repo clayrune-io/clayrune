@@ -73,6 +73,9 @@ def track_accepted(field: str):
                     trigger, _ = caller_attribution.resolve_send(request, routes.agent_sessions, routes.tracked_processes)
                     human = bool(request.headers.get('Origin')) and trigger == 'manual'
                     Authorship(Path(routes.DATA_DIR), project_id).record(sid, message, 'human' if human else 'agent', start)
+                    if human and field == 'message':
+                        body['timeline_send_at'] = start
+                        result.set_data(result.json_module.dumps(body))
             except (OSError, sqlite3.Error) as exc:
                 _log(f'[agent timeline] could not record send authorship: {exc}')
             return result

@@ -73,7 +73,10 @@ def inventory(rows, live, records, registry, confirmed, sends, agent):
                                            latest.get('source') or '')
         if person['key'] != agent:
             continue
-        task = cleaned(str(entries[0].get('task') or ''), latest.get('provider') or 'claude')
+        opening = entries[0]
+        raw_task = str(opening.get('task') or '')
+        task = cleaned(raw_task, latest.get('provider') or 'claude',
+                       clipped=bool(opening.get('synthesized')) and len(raw_task) == 300)
         record = moves.get(sid) or {}
         parent = record.get('parent') or (latest.get('dispatched_by_session_id') or latest.get('_spawned_by')
                                          if latest.get('source') == split_send.SOURCE else '')
@@ -85,8 +88,8 @@ def inventory(rows, live, records, registry, confirmed, sends, agent):
         joined = bool(names.intersection(confirmed)) or any(
             who == 'human' for group in authored.values() for who, _ in group)
         topics[sid] = dict(rows=entries, person=person, task=task, parent=parent, record=record, authored=authored,
-                           automatic=not _manual(entries[0], task) and not parent,
-                           member=joined or _manual(entries[0], task), live=sid in live_ids)
+                           automatic=not _manual(opening, task) and not parent,
+                           member=joined or _manual(opening, task), live=sid in live_ids)
     # A moved child opens with the human's waiting message even when the
     # automatic parent qualified for neither the timeline nor the roster.
     for value in topics.values():
@@ -95,7 +98,7 @@ def inventory(rows, live, records, registry, confirmed, sends, agent):
     return {sid: value for sid, value in topics.items() if value['member']}
 
 
-def _prompt_author(turn: Turn, authored, used: set[tuple[str, int]], seed: bool) -> str:
+def _prompt_author(turn: Turn, authored, used: set[tuple[str, int]], seed: bool) -> tuple[str, float | None]:
     digest = fingerprint(turn.text)
     candidates = [(abs(turn.time - at), index, who) for index, (who, at) in enumerate(authored.get(digest, ()))
                   if (digest, index) not in used and -2 <= turn.time - at <= 86400]
@@ -103,8 +106,8 @@ def _prompt_author(turn: Turn, authored, used: set[tuple[str, int]], seed: bool)
         distance, index, who = min(candidates)
         if sum(d == distance for d, _, _ in candidates) == 1:
             used.add((digest, index))
-            return who
-    return 'human' if seed else 'unknown'
+            return who, authored[digest][index][1]
+    return ('human' if seed else 'unknown'), None
 
 
 def project_topic(sid, topic, read_source):
@@ -154,19 +157,22 @@ def project_topic(sid, topic, read_source):
     first_prompt = True
     for turn in turns:
         who = turn.role
+        sent_at = None
         if who == 'prompt':
             seed = first_prompt and not topic['automatic']
             automatic_seed = first_prompt and topic['automatic'] and turn.text == topic['task']
             first_prompt = False
             if automatic_seed:
                 continue
-            who = _prompt_author(turn, topic['authored'], used, seed)
+            who, sent_at = _prompt_author(turn, topic['authored'], used, seed)
             if who == 'agent':
                 continue
             if who == 'human' and not first_user:
                 first_user = turn.text
         display.append(dict(id=turn.key, session=sid, topic_id=sid, who=who, time=turn.time,
                             text=turn.text, needs_reply=False))
+        if sent_at is not None:
+            display[-1]['timeline_send_at'] = sent_at
     label = ' '.join((title or first_user or (topic['task'] if not topic['automatic'] else '')).split())
     label = label[:60].rstrip() + ('…' if len(label) > 60 else '') if label else 'Conversation'
     for item in display:

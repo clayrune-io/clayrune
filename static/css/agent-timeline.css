@@ -121,6 +121,7 @@ mc-agent-timeline button {
 .timeline-message.is-human .timeline-message-meta { justify-content: flex-end; }
 
 .timeline-message-meta button,
+.timeline-question button,
 .timeline-target button,
 .timeline-older {
   border: 0;
@@ -146,6 +147,16 @@ mc-agent-timeline button {
   border-radius: 15px 15px 4px 15px;
 }
 
+.timeline-message.is-unknown .timeline-message-text { background: var(--surface2); }
+
+.timeline-message-text.is-rich { white-space: normal; }
+.timeline-message-text .agent-line { white-space: pre-wrap; }
+.timeline-message-text .agent-line:empty { min-height: .6em; }
+.timeline-question p { margin: 0; font-weight: 600; }
+.timeline-question ul { margin: 4px 0; padding-inline-start: 1.3em; }
+.timeline-question button { text-decoration: underline; }
+
+.timeline-day,
 .timeline-unread {
   display: flex;
   align-items: center;
@@ -153,6 +164,8 @@ mc-agent-timeline button {
   color: var(--text-dim);
   font-size: 12px;
 }
+
+.timeline-day { justify-content: center; font-weight: 600; }
 
 .timeline-unread::before, .timeline-unread::after {
   content: "";

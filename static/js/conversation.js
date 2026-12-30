@@ -8,6 +8,7 @@ import { hideSkillAnnouncement } from './skill-announcement.js';
 import { deferChatRefresh } from './chat-selection.js';
 import { agentTimeAttrs, agentTimeTagsHTML, stampAgentNarration } from './agent-time-tag.js';
 import { splitAgentLines } from './code-block.js';
+import { dateKeyLocal as _dateKeyLocal, formatDateDivider as _formatDateDivider } from './chat-date.js';
 import { browserChatControlHTML } from './browser-chat-marker.js';
 import { mountSplitSend, rememberSplitId, splitDisplayLine, splitLineIds, trimSplitLines } from './split-send.js';
 import './send-timeout.js';
@@ -4790,21 +4791,6 @@ function _attendOncePollStart(projectId) {
 // while the container it described doesn't is the exact bug class in
 // discovery_askuserquestion_dom_dedup.md. Purely a display artifact: never
 // written into agentOutputBuffers, never sent to the agent.
-const _DIVIDER_WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const _DIVIDER_MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-function _dateKeyLocal(d) {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-function _formatDateDivider(d) {
-  const now = new Date();
-  const key = _dateKeyLocal(d);
-  if (key === _dateKeyLocal(now)) return 'Today';
-  const yest = new Date(now);
-  yest.setDate(yest.getDate() - 1);
-  if (key === _dateKeyLocal(yest)) return 'Yesterday';
-  const base = `${_DIVIDER_WEEKDAY[d.getDay()]}, ${_DIVIDER_MONTH[d.getMonth()]} ${d.getDate()}`;
-  return d.getFullYear() === now.getFullYear() ? base : `${base}, ${d.getFullYear()}`;
-}
 // `dateHint`: omitted/undefined = "this line is happening now" (live stream,
 // Date.now()); an ISO string/Date = a known historical anchor (e.g. session
 // startedAt for the first replayed line); `false` = "no date known for this

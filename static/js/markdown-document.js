@@ -1,5 +1,5 @@
 // Shared read-only document renderer for plan files and chat file links.
-function renderMarkdownDocument(raw) {
+export function renderMarkdownDocument(raw, renderControl) {
   let bodyHTML = '';
   let tableLines = [];
   function flushTable() {
@@ -11,8 +11,12 @@ function renderMarkdownDocument(raw) {
     }
     tableLines = [];
   }
-  for (const line of raw.split('\n')) {
-    if (isTableLine(line)) {
+  for (const line of Array.isArray(raw) ? raw : raw.split('\n')) {
+    const control = renderControl?.(line);
+    if (control != null) {
+      flushTable();
+      bodyHTML += control;
+    } else if (isTableLine(line)) {
       tableLines.push(line);
     } else if (tableLines.length > 0 && line.trim() === '') {
       tableLines.push(line);
