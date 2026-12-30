@@ -28,7 +28,7 @@ from mc.core import _log
 
 MINIMUM_VERSION = (0, 180, 0)
 _PROTOCOL_VERSION = 2
-_VERSION = re.compile(r'codex-cli (\d+)\.(\d+)\.(\d+)(?:[-+][\w.+-]+)?')
+_VERSION = re.compile(r'codex-cli (\d+)\.(\d+)\.(\d+)(?:-([\w.-]+))?(?:\+[\w.-]+)?')
 _DISABLED_FEATURES = ('hooks', 'plugins', 'apps', 'memories', 'daemon_auto_start')
 APP_SERVER_ARGS = (
     'app-server', '--listen', 'stdio://', '--strict-config',
@@ -97,7 +97,11 @@ class Target:
 
 def compatible_version(version: str) -> bool:
     match = _VERSION.fullmatch(version)
-    return bool(match and tuple(map(int, match.groups())) >= MINIMUM_VERSION)
+    if match is None:
+        return False
+    major, minor, patch, prerelease = match.groups()
+    number = (int(major), int(minor), int(patch))
+    return number > MINIMUM_VERSION or (number == MINIMUM_VERSION and prerelease is None)
 
 
 def native_binary(binary: Path) -> Path:

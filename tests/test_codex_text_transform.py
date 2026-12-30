@@ -38,14 +38,16 @@ def _exchange(tmp_path, sent, *, version='0.180.0', isolated=True, extra=(), eff
     async def exchange():
         reader = asyncio.StreamReader()
         thread = {'id': 'thread', 'ephemeral': True, 'path': None, 'environments': []}
+        started = {'thread': thread, 'model': target.model, 'modelProvider': 'openai', 'approvalPolicy': 'never'}
+        if isolated is not None:
+            started['isolatedDynamicTools'] = isolated
         features = {'data': [{'name': name, 'enabled': name == 'hooks' and hooks_enabled}
                              for name in transform._DISABLED_FEATURES]}
         messages = [
             {'id': 1, 'result': {'userAgent': f'clayrune-text-transform/{version} (Windows)'}},
             {'id': 2, 'result': {'layers': [{'name': {'type': 'user'}, 'config': user_config or {}}]}},
             {'id': 3, 'result': features},
-            {'id': 4, 'result': {'thread': thread, 'isolatedDynamicTools': isolated,
-                                 'model': target.model, 'modelProvider': 'openai', 'approvalPolicy': 'never'}},
+            {'id': 4, 'result': started},
             {'id': 5, 'result': features},
             {'id': 6, 'result': {'turn': {'id': 'turn'}}},
             _notification('thread/settings/updated', threadSettings={
@@ -110,10 +112,11 @@ def test_codex_exchange_rejects_wrong_effort(tmp_path):
         _exchange(tmp_path, [], effort='medium')
 
 
-def test_codex_refuses_older_cli_before_check_and_direct_oneshot(monkeypatch):
+@pytest.mark.parametrize('version', ['codex-cli 0.179.9', 'codex-cli 0.180.0-rc.1'])
+def test_codex_refuses_older_cli_before_check_and_direct_oneshot(monkeypatch, version):
     runtime = ar.CodexRuntime()
     monkeypatch.setitem(ar._RUNTIMES, 'codex', runtime)
-    monkeypatch.setattr(runtime, '_installed_cli_version', lambda: 'codex-cli 0.179.9')
+    monkeypatch.setattr(runtime, '_installed_cli_version', lambda: version)
     monkeypatch.setattr(runtime, '_transform_subscription_selected', lambda: True)
     monkeypatch.setattr(runtime, 'resolve_binary', lambda: TARGET.binary)
     monkeypatch.setattr(self_check, 'check', lambda *args, **kwargs: pytest.fail('qualification launched'))
