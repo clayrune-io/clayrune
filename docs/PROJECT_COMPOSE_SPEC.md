@@ -86,8 +86,9 @@ redacted excerpts.
 Run `python tools/project-compose-accuracy.py` for the local baseline. The
 script uses the Codex app's explicit local-project assignments and its current
 thread folders where they match a declared local-project root. It keeps both
-records out of the grouping input and splits the labeled chats by entire
-project. `--engines claude`, `--engines codex` or `--engines both` opts into
+records out of the grouping input, runs each pass over the full inventory,
+and splits the labeled chats by entire project for scoring. `--engines
+claude`, `--engines codex` or `--engines both` opts into
 the corresponding transforms. A refused transform has no model score.
 Use `--journal` with a private file to retain the error examples alongside
 the aggregate counts. A fresh standalone process with a passphrase-protected

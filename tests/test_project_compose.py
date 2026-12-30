@@ -11,7 +11,7 @@ import pytest
 from mc import agent_runtime, project_import_scan, secrets_store
 from mc.codex_app_projects import AppProject, AppProjects, read_app_projects
 from mc.project_compose_cache import open_cache
-from mc.project_compose_cards import ChatCard, ScanCancelled
+from mc.project_compose_cards import ChatCard, ScanCancelled, read_card
 from mc.project_compose_grouping import Folders, group_by_facts
 from mc.project_compose_inventory import Chat, Inventory, inventory
 from mc.project_compose_model import refine
@@ -65,6 +65,7 @@ def test_inventory_includes_archived_and_shared_folders_and_counts_exclusions(tm
     helper = '20000000-0000-0000-0000-000000000000'
     absent = '30000000-0000-0000-0000-000000000000'
     archived_only = '40000000-0000-0000-0000-000000000000'
+    headless = '50000000-0000-0000-0000-000000000000'
     for cid, topic in [('orchard', 'Prune the orchard'), ('bread', 'Sourdough hydration'), ('train', 'City train tracks')]:
         _claude(claude, home, cid, topic)
     _claude(claude, new_folder, 'telescope', 'Align the observatory telescope')
@@ -75,6 +76,7 @@ def test_inventory_includes_archived_and_shared_folders_and_counts_exclusions(tm
     _codex(active, helper, home, 'Review helper', {'subagent': 'review'})
     _codex(archived, absent, home / 'missing-site', 'Track the bird feeders')
     _codex(archived, archived_only, home, 'Install a rain gauge')
+    _codex(active, headless, home, 'A human request entered through the headless CLI', 'exec')
     with closing(sqlite3.connect(codex / 'state_5.sqlite')) as db:
         db.execute('CREATE TABLE threads (id TEXT, cwd TEXT, title TEXT)')
         db.execute('INSERT INTO threads VALUES (?, ?, ?)', (moved, str(new_folder), 'Observatory'))
@@ -86,11 +88,11 @@ def test_inventory_includes_archived_and_shared_folders_and_counts_exclusions(tm
         again = inventory(claude_root=claude, codex_root=codex / 'sessions', cache=cache)
         _codex(archived, absent, home / 'missing-site', 'Track the bird feeders again')
         changed = inventory(claude_root=claude, codex_root=codex / 'sessions', cache=cache)
-    assert first.total == 10 and len(first.chats) == 7 and first.duplicates == 1
+    assert first.total == 11 and len(first.chats) == 8 and first.duplicates == 1
     assert first.excluded == {'incognito': 1, 'worktree': 1, 'helper': 1}
-    assert first.files_read == 8 and again.files_read == 0 and again.cache_hits == 8
+    assert first.files_read == 9 and again.files_read == 0 and again.cache_hits == 9
     assert changed.files_read == 1
-    assert progress[-1].phase == 'read' and progress[-1].completed == progress[-1].total == 8
+    assert progress[-1].phase == 'read' and progress[-1].completed == progress[-1].total == 9
     assert first.chats['claude:telescope'].card.paths == ('src/calibration.py',)
     assert first.chats[f'codex:{moved}'].card.first == ('Align the observatory telescope',)
     apps = AppProjects([AppProject('Observatory', str(new_folder), 0, 'obs')], assignments={moved: 'obs'})
@@ -99,7 +101,9 @@ def test_inventory_includes_archived_and_shared_folders_and_counts_exclusions(tm
     blind = group_by_facts(first, apps, blind=True, folders=folders)
     assert live.groups[0].chats == ('claude:telescope', f'codex:{moved}')
     assert all(len(group.chats) == 1 for group in blind.groups)
-    assert set(blind.not_sorted) == {'claude:orchard', 'claude:bread', 'claude:train', f'codex:{archived_only}'}
+    assert set(blind.not_sorted) == {
+        'claude:orchard', 'claude:bread', 'claude:train', f'codex:{archived_only}', f'codex:{headless}'
+    }
 
 
 def test_inventory_fail_closed_and_cancellation(tmp_path, monkeypatch):
@@ -111,6 +115,23 @@ def test_inventory_fail_closed_and_cancellation(tmp_path, monkeypatch):
     assert result.files_read == 0
     with pytest.raises(ScanCancelled):
         inventory(**args, cancelled=lambda: True)
+
+
+def test_codex_card_samples_actual_message_even_with_large_image_and_app_context(tmp_path):
+    path = tmp_path / 'rollout.jsonl'
+    _write(path, [
+        {'type': 'session_meta', 'payload': {'source': 'vscode', 'cwd': str(tmp_path)}},
+        {'type': 'response_item', 'payload': {'type': 'message', 'role': 'user', 'content': [
+            {'type': 'input_text', 'text': '<external_codex_apps_open_page>{"page_id":"app"}</external_codex_apps_open_page>'},
+        ]}},
+        {'type': 'response_item', 'payload': {'type': 'message', 'role': 'user', 'content': [
+            {'type': 'input_image', 'image_url': 'data:image/png;base64,' + 'a' * (2 * 1024**2)},
+            {'type': 'input_text', 'text': '</image> Align the antenna with the mount.'},
+        ]}},
+    ])
+    card = read_card(path, 'codex', lambda: False)
+    assert card.first == ('Align the antenna with the mount.',)
+    assert card.title == 'Align the antenna with the mount.'
 
 
 def _chat(cid: str, folder: Path, text: str, path: str = '', remote: str = '') -> Chat:
@@ -248,7 +269,8 @@ def test_app_assignments_read_only_and_old_json_compatibility(tmp_path):
                        'thread-project-assignments': {'chat': {'projectKind': 'local', 'projectId': 'p'},
                                                       'other': {'projectKind': 'account', 'projectId': 'x'}}})
     path.write_text(data, encoding='utf-8')
-    apps = read_app_projects(tmp_path)
+    assert read_app_projects(tmp_path).assignments == {}
+    apps = read_app_projects(tmp_path, include_assignments=True)
     assert [project.project_id for project in apps.local] == ['p'] and apps.assignments == {'chat': 'p'}
     assert path.read_text(encoding='utf-8') == data
 

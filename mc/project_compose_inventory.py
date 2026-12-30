@@ -175,6 +175,8 @@ def inventory(*, claude_root: Path | None = None, codex_root: Path | None = None
                     raise ScanCancelled
                 try:
                     stamp = _signature(source.path)
+                    if source.engine == 'codex':
+                        stamp += '\ncodex-card-v3'
                 except OSError as exc:
                     record(source, ChatCard(), f'unreadable:{type(exc).__name__}')
                     continue

@@ -6,6 +6,7 @@ import re
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
+from tempfile import gettempdir
 from typing import Callable
 
 from mc import agent_runtime
@@ -19,6 +20,11 @@ _EXCERPT = 320
 _FILE_TOOLS = {'read', 'write', 'edit', 'multiedit', 'notebookedit', 'glob', 'grep', 'apply_patch'}
 _PATCH_FILE = re.compile(r'^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$', re.M)
 _CONTEXT = re.compile(r'\A\s*<(?:environment_context|user_instructions|permissions instructions|system-reminder)\b')
+_CODEX_CONTEXT = re.compile(r'<(external_codex_apps_[a-z0-9_]+|environment_context)(?:\s[^>]*)?>'
+                            r'[\s\S]*?(?:</\1\s*>|\Z)', re.I)
+_IMAGE_TAG = re.compile(r'</?image\b[^>]*>', re.I)
+_CODEX_OUTPUT = re.compile(r'"payload"\s*:\s*\{\s*"type"\s*:\s*"(?:function_call_output|custom_tool_call_output|reasoning)"')
+_CODEX_ROLE = re.compile(r'"role"\s*:\s*"user"')
 _CONTINUATION = ('This session is being continued', 'Caveat: The messages below',
                  '=== Prior conversation', '# AGENTS.md instructions')
 
@@ -53,8 +59,10 @@ def _text(content: object) -> str:
                      and part.get('type') in ('text', 'input_text'))
 
 
-def _typed(content: object) -> str:
+def _typed(content: object, *, codex: bool = False) -> str:
     text = strip_system_reminders(_text(content)).strip()
+    if codex:
+        text = _IMAGE_TAG.sub('', _CODEX_CONTEXT.sub('', text)).strip()
     if '## My request for Codex:' in text:
         text = text.split('## My request for Codex:', 1)[1].strip()
     text = agent_runtime.strip_injected_preamble(text)
@@ -65,8 +73,11 @@ def _typed(content: object) -> str:
 
 def _codex_helper(meta: dict) -> bool:
     source = meta.get('source')
-    return isinstance(source, dict) or meta.get('originator') == 'codex_exec' or (
-        not meta.get('originator') and source == 'exec')
+    cwd = Path(_string(meta.get('cwd')))
+    transform = Path(gettempdir()) / 'clayrune-transform-isolation' / 'codex-cwd'
+    # Clayrune also implements ordinary, human-initiated chats with codex exec.
+    # A headless launcher alone is not evidence that the chat was a helper.
+    return isinstance(source, dict) or cwd == transform
 
 
 @dataclass
@@ -92,13 +103,13 @@ class _Read:
             self.started = path
         self.last_folder = path
 
-    def message(self, timestamp: object, content: object = None) -> None:
+    def message(self, timestamp: object, content: object = None, *, codex: bool = False) -> None:
         self.message_count += 1
         stamp = _string(timestamp)
         if stamp:
             self.first_date = min(self.first_date, stamp) if self.first_date else stamp
             self.last_date = max(self.last_date, stamp)
-        if text := _typed(content):
+        if text := _typed(content, codex=codex):
             if len(self.first) < _SAMPLE:
                 self.first.append(text)
             else:
@@ -162,7 +173,7 @@ class _Read:
         elif kind == 'response_item':
             item, role = payload.get('type'), payload.get('role')
             if item == 'message' and role in ('user', 'assistant'):
-                self.message(obj.get('timestamp'), payload.get('content') if role == 'user' else None)
+                self.message(obj.get('timestamp'), payload.get('content') if role == 'user' else None, codex=True)
             elif item in ('function_call', 'custom_tool_call'):
                 self.tool(payload.get('name'), payload.get('arguments') or payload.get('input'))
 
@@ -190,10 +201,14 @@ def read_card(path: Path, engine: str, cancelled: Callable[[], bool]) -> ChatCar
                     return ChatCard(excluded='helper')
                 if not any(kind in line for kind in ('"user"', '"assistant"', '"custom-title"', '"ai-title"')):
                     continue
-            if engine == 'codex' and not any(kind in line[:180] for kind in (
-                    '"session_meta"', '"response_item"', '"turn_context"')):
-                continue
-            if len(line) > _MESSAGE_BYTES and number:
+            if engine == 'codex':
+                header = line[:240]
+                if (_CODEX_OUTPUT.search(header) or not any(kind in header for kind in (
+                        '"session_meta"', '"response_item"', '"turn_context"'))):
+                    continue
+                if len(line) > _MESSAGE_BYTES and number and not _CODEX_ROLE.search(header):
+                    continue
+            elif len(line) > _MESSAGE_BYTES and number:
                 continue
             try:
                 obj = json.loads(line)

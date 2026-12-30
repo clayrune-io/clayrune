@@ -153,6 +153,11 @@ def refine(inventory: Inventory, result: Composition, *, provider: str, model: s
     if not agent_runtime.get_runtime(provider).tool_free_transform_enforced:
         result.fallback = 'transform_refused: provider has no certified tool-free transform'
         return result
+    # A standalone process with a locked vault cannot rule out a match with
+    # a dispensed value that was pasted without a label.
+    if secrets_store.is_locked():
+        result.fallback = 'vault_locked'
+        return result
     model = model or _DEFAULT_MODELS[provider]
     folders = folders or Folders()
     units = units_for(inventory, result)
@@ -185,11 +190,6 @@ def refine(inventory: Inventory, result: Composition, *, provider: str, model: s
             if result.model_calls >= max_calls:
                 result.fallback = 'model_call_budget_reached'
                 break
-            # A standalone process with a locked vault cannot rule out a match
-            # with a previously dispensed value that was pasted without a label.
-            if secrets_store.is_locked():
-                result.fallback = 'vault_locked'
-                return result
             for row in rows:
                 samples = row['samples']
                 if not isinstance(samples, list):
@@ -200,6 +200,9 @@ def refine(inventory: Inventory, result: Composition, *, provider: str, model: s
                         previously_sent[cid] = cache.get(namespace + ':sent', cid, _digest(wire))
                     if label := previously_sent.get(cid):
                         samples[index] = {'chat_id': cid, 'previous_project_summary': excerpt(label, 180)}
+            if secrets_store.is_locked():
+                result.fallback = 'vault_locked'
+                return result
             try:
                 result.model_attempts += 1
                 raw = agent_runtime.run_text_transform(

@@ -141,15 +141,13 @@ def main() -> None:
         with open_cache(args.cache) as cache:
             history = inventory(cache=cache, cancelled=cancelled, progress=progress)
             scan_seconds = time.monotonic() - start
-            apps = read_app_projects(agent_runtime._CODEX_HOME.parent)
+            apps = read_app_projects(agent_runtime._CODEX_HOME.parent, include_assignments=True)
             labels = truth(history, apps)
             calibration, holdout = split(labels)
             sources, targets = case_ids(history, labels, apps, args.case_from, args.case_project)
             full = group_by_facts(history, apps)
             full_seconds = time.monotonic() - start
             blind = group_by_facts(history, blind=True)
-            input_ids = holdout.keys() | sources | targets
-            evaluation = Inventory(chats={cid: history.chats[cid] for cid in input_ids})
             summary = {
                 'inventory': dict(discovered=history.total, eligible=len(history.chats), grouped=full.grouped,
                                   groups=len(full.groups), not_sorted=len(full.not_sorted), excluded=dict(history.excluded),
@@ -166,7 +164,7 @@ def main() -> None:
                     continue
                 begin = time.monotonic()
                 composition = blind if provider == 'none' else refine(
-                    evaluation, group_by_facts(evaluation, blind=True), provider=provider,
+                    history, group_by_facts(history, blind=True), provider=provider,
                     max_calls=args.claude_calls if provider == 'claude' else args.codex_calls,
                     blind=True, cache=cache, cancelled=cancelled, progress=progress)
                 stats, errors = score(holdout, composition)
