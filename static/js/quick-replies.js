@@ -1,6 +1,6 @@
 // ── Quick-reply chips above the chat composers (backlog bd2c43d4) ───────────
 //
-// One thin row above every chat composer (new chat, open chat, split pane).
+// One thin row above every chat composer (new chat, open chat, split pane, timeline).
 // Tap sends the chip's text; long-press or right-click puts it in the box.
 //
 // WIRING NOTE: refreshModal() rebuilds the composers wholesale, so nothing is
@@ -140,6 +140,8 @@ async function _qrSend(textarea, text) {
   const key = `${textarea.id}\u0000${text}`;
   if (_qrLastSend.key === key && Date.now() - _qrLastSend.at < _qrREPEAT_MS) return;
   _qrLastSend = { key, at: Date.now() };
+  const timeline = textarea.closest('mc-agent-timeline');
+  if (timeline) return timeline.send(text);
   const pid = textarea.dataset.project;
   if (textarea.id.startsWith('agent-followup-')) {
     const sid = textarea.id.slice('agent-followup-'.length);
@@ -295,8 +297,8 @@ window.addEventListener('resize', _qrCloseMenu);
 // ── Keep the rows on screen ────────────────────────────────────────────────
 
 function _qrSync() {
-  for (const textarea of document.querySelectorAll('textarea.agent-task-input[id^="agent-followup-"], textarea.agent-task-input[id^="agent-task-"]')) {
-    const composer = textarea.closest('.agent-chat-input-row, .agent-input-row');
+  for (const textarea of document.querySelectorAll('textarea.agent-task-input[id^="agent-followup-"], textarea.agent-task-input[id^="agent-task-"], mc-agent-timeline textarea')) {
+    const composer = textarea.closest('.agent-chat-input-row, .agent-input-row, .timeline-input');
     if (composer) _qrPaintRow(composer, textarea);
   }
   _qrDecorateBubbles();

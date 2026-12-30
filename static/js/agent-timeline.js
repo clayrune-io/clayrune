@@ -6,6 +6,7 @@ const visits = new Map();
 const active = new Map();
 const openers = new Map();
 const recent = 'mc_timeline_seen:';
+const growsWithText = CSS.supports('field-sizing', 'content');
 
 export const timelineEnabled = () => localStorage.getItem(preference) === 'timeline';
 
@@ -48,6 +49,7 @@ export function openTimeline(project, agent, name, openChat) {
   visits.set(key, state);
   active.set(project, key);
   openers.set(key, openChat);
+  window.mcPushConvHistory?.();   // the phone's Back returns to the chat list
   refresh(project);
   return true;
 }
@@ -60,6 +62,8 @@ export function closeTimeline(project) {
   active.delete(project);
   openers.delete(key);
 }
+
+window.isTimelineOpen = project => active.has(project);
 
 export function timelinePanelHTML(project) {
   const key = timelineEnabled() && active.get(project);
@@ -104,6 +108,13 @@ function messageHTML(item) {
   </article>`;
 }
 
+function workingHTML(state) {
+  return state.topics.filter(t => t.working && !t.waiting && (!state.filter || t.id === state.filter))
+    .map(t => `<div class="timeline-working" role="status" aria-label="${esc(state.name || 'Agent')} is working in ${esc(t.title)}">
+      <div class="typing-indicator" aria-hidden="true">${'<span class="act-dot"></span>'.repeat(3)}</div>
+      <button type="button" data-open="${esc(t.id)}">${esc(t.title)}</button></div>`).join('');
+}
+
 function messagesHTML(items, threshold) {
   const now = new Date();
   let lastDay;
@@ -141,7 +152,7 @@ class AgentTimeline extends HTMLElement {
     const state = visits.get(this.dataset.key);
     if (!state) return;
     this.state = state;
-    this.chips = this.options = this.messageMarkup = null;
+    this.chips = this.options = this.messageMarkup = this.workingMarkup = null;
     this.innerHTML = `<header class="timeline-header">
         <button type="button" data-back aria-label="Back to chats">‹</button>
         <div><strong>${esc(state.name || 'Agent')}</strong><div data-waiting></div></div>
@@ -149,6 +160,7 @@ class AgentTimeline extends HTMLElement {
       <nav class="timeline-topics" aria-label="Topics" data-topics></nav>
       <section class="timeline-scroll" aria-label="Conversation timeline" tabindex="0">
         <div class="timeline-messages" data-messages></div>
+        <div data-working></div>
       </section>
       <form class="timeline-composer">
         <div class="timeline-target"><span>Replying in <strong data-target></strong></span>
@@ -156,7 +168,7 @@ class AgentTimeline extends HTMLElement {
         </div>
         <select data-pick aria-label="Reply topic" hidden></select>
         <div class="timeline-input">
-          <textarea rows="2" aria-label="Message" placeholder="Message ${esc(state.name || 'agent')}"></textarea>
+          <textarea rows="1" aria-label="Message" placeholder="Message ${esc(state.name || 'agent')}"></textarea>
           <button type="submit" aria-label="Send message">↑</button>
         </div>
         <p data-error role="status" hidden></p>
@@ -166,7 +178,9 @@ class AgentTimeline extends HTMLElement {
     this.input = this.querySelector('textarea');
     this.picker = this.querySelector('[data-pick]');
     this.change = this.querySelector('[data-change]');
-    this.input.id = `timeline-draft-${state.project}`;
+    // One id per agent: the page keeps unsent words by box id across a refresh.
+    this.input.id = `timeline-draft-${state.project}-${state.agent}`;
+    this.input.dataset.project = state.project;
     this.input.value = state.draft;
     this.input.addEventListener('input', () => {
       state.draft = this.input.value;
@@ -248,8 +262,11 @@ class AgentTimeline extends HTMLElement {
     if (!btn || !this.contains(btn)) return;
     const state = this.state;
     if (btn.hasAttribute('data-back')) {
-      closeTimeline(state.project);
-      refresh(state.project);
+      if (window.innerWidth <= 960) window.mcBackFromConv(state.project);
+      else {
+        closeTimeline(state.project);
+        refresh(state.project);
+      }
     } else if (btn.hasAttribute('data-filter') && state.filter !== btn.dataset.filter) {
       this.setFilter(btn.dataset.filter);
       this.paint(true);
@@ -340,6 +357,10 @@ class AgentTimeline extends HTMLElement {
       this.messageMarkup = html;
       if (this.messages.querySelector('.mermaid-block')) window._renderAllMermaidPlaceholders?.(this.messages);
     }
+    const working = workingHTML(s);
+    if (this.workingMarkup !== working) {
+      this.querySelector('[data-working]').innerHTML = this.workingMarkup = working;
+    }
     if (first) s.reading = null;
     this.place();
     this.paintComposer();
@@ -358,6 +379,10 @@ class AgentTimeline extends HTMLElement {
     this.picker.value = target?.id || '';
     this.querySelector('[type="submit"]').disabled = !target || !s.draft.trim() || !!s.sending;
     this.input.readOnly = !!s.sending;
+    if (!growsWithText) {
+      this.input.style.height = 'auto';
+      this.input.style.height = `${this.input.scrollHeight + 2}px`;
+    }
     if (s.sendError) this.error(s.sendError);
   }
 
@@ -367,11 +392,13 @@ class AgentTimeline extends HTMLElement {
     el.hidden = !message;
   }
 
-  async send() {
+  // A quick reply passes its own text and leaves the typed draft alone.
+  async send(quickReply = '') {
     const s = this.state;
     const topic = s.topics.find(t => t.id === s.target);
-    if (!topic || !s.draft.trim() || s.sending) return;
-    const body = { message: s.draft.trim(), session_id: topic.session, require_existing: true, send_mode: 'queue' };
+    const message = (quickReply || s.draft).trim();
+    if (!topic || !message || s.sending) return;
+    const body = { message, session_id: topic.session, require_existing: true, send_mode: 'queue' };
     if (topic.provider === 'codex' && topic.native_id && topic.session === topic.native_id) {
       Object.assign(body, { provider: topic.provider, provider_session_id: topic.native_id });
     }
@@ -395,7 +422,11 @@ class AgentTimeline extends HTMLElement {
         delivery: data.queued || data.route === 'queue' ? 'Waiting for its turn' : 'Sent',
       });
       reconcileSends(s);
-      s.draft = '';
+      if (!quickReply) {
+        s.draft = '';
+        // Or the next page refresh puts the sent words back in the box.
+        delete textareaValues[`timeline-draft-${s.project}-${s.agent}`];
+      }
       s.reading = null;
     } catch (error) {
       s.sendError = error.message;

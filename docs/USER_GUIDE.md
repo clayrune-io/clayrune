@@ -632,6 +632,9 @@ the asset cache. No Windows registry change or provider re-login is needed.
   - Dates separate groups of messages. Replies show formatted text, tables, code,
     images, file links and diagrams. Use **Answer in chat** to open a question's
     original chat and select an answer.
+  - Three moving dots below the newest message mean the agent is working, with the
+    topic beside them. Your quick replies sit above the message box and go to the
+    topic shown in **Replying in**.
   - **Replying in** shows where your message goes. Use **Change** to choose a topic.
     When you start typing, the destination stays fixed as new messages arrive.
     An accepted reply appears at the bottom as **Sent** or **Waiting for its turn**

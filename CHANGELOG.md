@@ -5,6 +5,9 @@
 - **Settings → Appearance → Interface → Conversation view** offers **One timeline**. Open an agent to see recent messages across their chats, filter by topic, or tap a topic label to open its working notes. Classic remains the default for each browser.
 - **Replying in** shows which topic gets the message. Incoming replies leave a draft's destination in place. If the destination can't take the reply, the composer keeps the draft.
 - The timeline groups messages by day and renders formatted replies, images, files, diagrams and questions. Accepted replies appear immediately as **Sent** or **Waiting for its turn**. Classic chat labels and the timeline strip injected prompt notices.
+- On a phone, Back returns from the timeline to the chat list.
+- Three moving dots below the newest message show that the agent is working, with the topic beside them.
+- The message box starts at one row and grows with the text. Your quick replies appear above it and go to the topic shown in **Replying in**. Sent text no longer comes back into the box.
 
 ## [2026-12-29] - Local qualification for isolated Codex text calls (MC-1326)
 

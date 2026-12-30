@@ -50,6 +50,7 @@ try {
     const requests = [];
     let accepted = false;
     let newer = false;
+    let working = false;
     let arrived = 0;
     let acceptedCount = 0;
     let timelineGets = 0;
@@ -68,6 +69,7 @@ try {
       const json = (value, status = 200) => route.fulfill({ json: value, status });
       if (path === '/api/serve-image') return route.fulfill({ contentType: 'image/png', body: image });
       if (path === '/api/projects') return json([project]);
+      if (path.endsWith('/quick-replies')) return json({ global: ['Continue', 'Commit and push'], project: [], hidden: [] });
       if (path === '/api/config') return json({ walkthrough_done: true, setup_completed: true });
       if (path.endsWith('/conversations')) return json(chats);
       if (path.endsWith('/agent/status')) return json({ sessions: [] });
@@ -77,7 +79,7 @@ try {
       if (path.endsWith('/agent-timeline')) {
         timelineGets++;
         const first = topic('first', 'Release review', 60, true);
-        const second = topic('second', 'Build notes', newer ? 120 : 30, newer);
+        const second = { ...topic('second', 'Build notes', newer ? 120 : 30, newer && !working), working };
         const topics = newer ? [second, first] : [first, second];
         const all = [
           item(first, 'a', 60, 'agent', richReply),
@@ -135,7 +137,7 @@ try {
     await panel.getByText('Tomorrow', { exact: true }).waitFor();
     await panel.getByText('Question details unavailable.').waitFor();
     assert.doesNotMatch(await panel.innerText(), /mc:question|private-fixture-key|"questions"/);
-    assert.match(await panel.locator('[data-target]').innerText(), /Release review/);
+    assert.match(await panel.locator('strong[data-target]').innerText(), /Release review/);
     const place = () => panel.locator('.timeline-scroll').evaluate(el => ({
       top: el.scrollTop, room: el.scrollHeight - el.clientHeight, left: el.scrollHeight - el.clientHeight - el.scrollTop }));
     const settle = () => page.waitForTimeout(300);
@@ -152,10 +154,19 @@ try {
     assert.ok(Math.abs((await place()).top - 60) < 3, 'a modal refresh keeps the reading position');
     assert.equal(await panel.evaluate(el => el.scrollWidth - el.clientWidth), 0, 'nothing is wider than the view');
     const draft = panel.getByRole('textbox', { name: 'Message' });
+    const boxHeight = () => draft.evaluate(el => el.offsetHeight);
+    const oneRow = await boxHeight();
+    assert.ok(oneRow >= 40 && oneRow <= 46, `the empty box is one row: ${oneRow}px`);
+    await draft.fill('one\ntwo\nthree');
+    const threeRows = await boxHeight();
+    assert.ok(threeRows > oneRow + 30, `the box grows with the text: ${threeRows}px`);
+    await page.evaluate(pid => window.refreshModalById(pid), project.id);
+    assert.equal(await draft.inputValue(), 'one\ntwo\nthree', 'a modal refresh keeps the draft');
     await draft.fill(sentText);
+    assert.equal(await boxHeight(), oneRow, 'a modal refresh does not freeze the box height');
     newer = true;
     await panel.getByText('The Windows installer passed its startup check.').waitFor({ timeout: 8_000 });
-    assert.equal(await panel.locator('[data-target]').innerText(), 'Release review');
+    assert.equal(await panel.locator('strong[data-target]').innerText(), 'Release review');
     await panel.getByRole('button', { name: 'Send message' }).click();
     await panel.getByText('The topic is unavailable.').waitFor();
     assert.equal(await draft.inputValue(), sentText);
@@ -168,6 +179,7 @@ try {
     assert.equal(await draft.inputValue(), '');
     await page.evaluate(pid => window.refreshModalById(pid), project.id);
     await panel.getByText('Waiting for its turn', { exact: true }).waitFor();
+    assert.equal(await draft.inputValue(), '', 'a modal refresh does not bring sent words back');
     await draft.fill(sentText);
     await panel.getByRole('button', { name: 'Send message' }).click();
     await panel.getByText('Sent', { exact: true }).waitFor();
@@ -179,6 +191,37 @@ try {
     arrived = 2;
     await panel.getByText('Sent', { exact: true }).waitFor({ state: 'detached' });
     assert.equal(await panel.getByText(sentText, { exact: true }).count(), 2);
+    await panel.getByRole('button', { name: 'Back to chats' }).click();
+    await panel.waitFor({ state: 'detached' });
+    if (phone) await page.locator('.conv-row').first().waitFor();
+    await page.evaluate(({ pid, phone }) => {
+      if (phone) window.openConversation(pid, 'native-first', 'first', false);
+      else window.openChannelPerson(pid, 'global:elm');
+    }, { pid: project.id, phone });
+    await panel.locator('article').first().waitFor();
+    await page.evaluate(pid => window.refreshModalById(pid), project.id);
+    assert.equal(await draft.inputValue(), '', 'leaving and coming back does not bring sent words back');
+    assert.equal(await panel.locator('strong[data-target]').innerText(), 'Build notes');
+    await draft.fill('Half a thought');
+    const sends = requests.length;
+    await panel.getByRole('button', { name: 'Continue', exact: true }).click();
+    await panel.locator('.timeline-message-text').getByText('Continue', { exact: true }).waitFor();
+    assert.equal(requests.length, sends + 1);
+    assert.deepEqual([requests.at(-1).message, requests.at(-1).session_id], ['Continue', 'second'], 'a quick reply goes to the topic shown');
+    assert.equal(await draft.inputValue(), 'Half a thought', 'a quick reply leaves the draft alone');
+    await page.evaluate(pid => window.refreshModalById(pid), project.id);
+    assert.equal(await draft.inputValue(), 'Half a thought');
+    await panel.getByRole('button', { name: 'Continue', exact: true }).waitFor();
+    assert.equal(await panel.locator('.timeline-working').count(), 0);
+    working = true;
+    const dots = panel.locator('.timeline-working');
+    await dots.waitFor({ timeout: 8_000 });
+    assert.equal(await dots.getAttribute('aria-label'), 'Elm is working in Build notes');
+    assert.equal(await dots.locator('.act-dot').count(), 3);
+    const inset = await panel.evaluate(el => el.querySelector('.timeline-working .typing-indicator').getBoundingClientRect().left
+      - el.querySelector('.timeline-scroll').getBoundingClientRect().left);
+    assert.ok(inset >= 8, `the working dots are not cut off: ${inset}px`);
+    assert.ok((await place()).left < 48, 'the working dots are in view at the newest message');
     const bounds = await panel.locator('.timeline-topics').boundingBox();
     const scroll = await panel.locator('.timeline-scroll').boundingBox();
     assert.ok(bounds && scroll && scroll.height > 100);
@@ -188,12 +231,25 @@ try {
     await panel.getByText('The Windows installer passed its startup check.').waitFor();
     assert.equal(await panel.getByText('The release checklist is ready for approval.').count(), 0);
     await panel.getByRole('button', { name: 'All', exact: true }).click();
+    if (phone) {
+      const chatRow = page.locator('.conv-row').first();
+      await page.evaluate(() => history.back());
+      await panel.waitFor({ state: 'detached' });
+      await chatRow.waitFor();
+      assert.equal(await page.evaluate(pid => openModals.has(pid), project.id), true, 'Back from the timeline shows the chat list');
+      await page.evaluate(() => history.back());
+      await page.waitForFunction(pid => !openModals.has(pid), project.id);
+      await page.evaluate(pid => window.openProjectModal(pid), project.id);
+      await chatRow.waitFor();
+      await chatRow.click();
+      await panel.locator('article').first().waitFor();
+    }
     await panel.locator('.timeline-question').filter({ hasText: 'When should the release go out?' })
       .getByRole('button', { name: 'Answer in chat' }).click();
     await page.getByText('Classic fixture working notes').first().waitFor();
     assert.equal(await panel.count(), 0);
     assert.deepEqual(errors, []);
-    console.log(`PASS ${width}px: Classic opt-in, rich replies, questions, dates, muted prompts, topic routing, draft retention, queued and sent echoes, modal refresh, no duplicate`);
+    console.log(`PASS ${width}px: Classic opt-in, rich replies, questions, dates, muted prompts, topic routing, draft retention, queued and sent echoes, modal refresh, no duplicate, one-row box, cleared after send, quick replies, working dots, phone Back`);
     await page.close();
   }
 } finally {
