@@ -1938,7 +1938,6 @@ function agentPanelHTML(p) {
         ${_pcaps.supports_plan_mode ? `<span id="plan-file-btn-${esc(activeSessionId)}">${planFileBtn}</span>` : ''}
         <button class="btn-popout btn-chat-search" onclick="openChatSearch('${window.jsAttr(p.id)}','${esc(activeSessionId)}')" title="Find in this conversation (Ctrl/Cmd+F)">&#128269; Find</button>
         <button class="btn-popout btn-popout-window" onclick="popOutChat('${window.jsAttr(p.id)}','${esc(activeSessionId)}')" title="Open this conversation in its own window">Pop Out &#8599;</button>
-        <button class="btn-popout btn-browser" onclick="browserButtonClick('${window.jsAttr(p.id)}')" title="Open a live browser pane">&#127760; Browser<span id="bp-badge" style="display:none;margin-left:5px;background:#4caf50;color:#000;font-size:10px;font-weight:700;border-radius:8px;padding:0 5px;line-height:15px;vertical-align:middle"></span></button>
         ${orchHmId ? `<button class="btn-hm-dash" onclick="openHivemindDashboard('${esc(orchHmId)}')">Dashboard &#8599;</button>` : ''}
       </div>
       <div class="agent-chat">

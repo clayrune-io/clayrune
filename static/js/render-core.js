@@ -5,6 +5,7 @@
 // because three copies of this drift — the chat header once showed a generic
 // mask while the Floor showed the persona's own face, for exactly that reason.
 import { backlogItemDetails } from './backlog-data.js';
+import { projectBrowserButtonHTML } from './project-browser-button.js';
 import { COLOR_PRESETS, projectIconHTML, projectIdentityAttrs } from './project-chat-identity.js';
 
 const AVATAR_FIG_PREFIX = 'fig:';
@@ -692,6 +693,7 @@ function modalContentHTML(p) {
         <span class="mdb-arrow" aria-hidden="true">&#8592;</span> Dashboard
       </button>
       <div class="modal-window-controls">
+        ${projectBrowserButtonHTML(p.id)}
         <button class="modal-menu-btn" onclick="toggleModalMenu(event,'${window.jsAttr(p.id)}')" title="Menu">&#x22EE;</button>
         <button class="modal-minimize" onclick="minimizeModal('${window.jsAttr(p.id)}')" title="Minimize">&#x2015;</button>
         ${(() => {
