@@ -55,7 +55,8 @@ async function pickAttachment(page, pane, name) {
 
 const browser = await chromium.launch();
 try {
-  for (const width of [412, 1280]) {
+  // TIMELINE_WIDTH runs one size, so both can run side by side.
+  for (const width of process.env.TIMELINE_WIDTH ? [Number(process.env.TIMELINE_WIDTH)] : [412, 1280]) {
     const phone = width === 412;
     const page = await browser.newPage({ ...(phone ? devices['Pixel 7'] : {}), viewport: { width, height: 915 } });
     await page.addInitScript(() => {
@@ -184,13 +185,27 @@ try {
       localStorage.setItem('mc_timeline_seen:' + JSON.stringify([pid, 'global:elm']), String(at));
       window.setConversationView('timeline');
       if (phone) window.openConversation(pid, 'native-main', 'main', false);
-      else window.openChannelPerson(pid, 'global:elm');
+      // A wide window opens the project's lead by itself.
     }, { pid: project.id, at: now - 5, phone });
     const panel = page.locator('mc-agent-timeline');
     const main = panel.getByRole('region', { name: 'Main chat', includeHidden: true });
     const thread = panel.getByRole('region', { name: 'Thread', exact: true });
     await main.getByText('The Mac download still opens.').waitFor();
     await main.getByText('New since you left').waitFor();
+    const rail = page.locator('.agent-3pane .agent-rail');
+    assert.equal(await rail.count(), phone ? 0 : 1, 'a wide window keeps its chat list');
+    if (!phone) {
+      assert.equal(await main.locator('.timeline-header strong').first().textContent(), 'Elm');
+      assert.equal(await main.getByRole('button', { name: 'Back to chats' }).isVisible(), false);
+      // A default-size window has room for one pane beside the list.
+      await main.getByRole('button', { name: /Windows startup/ }).click();
+      await thread.getByRole('textbox', { name: 'Reply in this thread' }).waitFor();
+      assert.equal(await main.isVisible(), false, 'a narrow pane shows the thread alone');
+      await thread.getByRole('button', { name: 'Back to Main' }).click();
+      await main.getByText('The Mac download still opens.').waitFor();
+      await page.evaluate(pid => window.toggleModalMaximize(pid), project.id);
+      await page.waitForFunction(() => document.querySelector('mc-agent-timeline')?.clientWidth >= 720);
+    }
     assert.equal(await panel.locator('.timeline-topics, .timeline-chip').count(), 0);
     assert.equal(await main.getByText('1 new', { exact: true }).count(), 0);
     assert.equal(await panel.evaluate(el => el.scrollWidth - el.clientWidth), 0);
@@ -379,9 +394,19 @@ try {
       task: '[Screenshot: /smoke/uploads/main.png]', character: 'global:elm',
       source: 'ui', conversation: 'main', main_id: 'main',
     });
-    await main.getByRole('button', { name: 'Back to chats' }).click();
-    await panel.waitFor({ state: 'detached' });
-    if (phone) await page.locator('.conv-row').first().waitFor();
+    if (phone) {
+      await main.getByRole('button', { name: 'Back to chats' }).click();
+      await panel.waitFor({ state: 'detached' });
+      await page.locator('.conv-row').first().waitFor();
+    } else {
+      await page.evaluate(pid => window.setRailMode(pid, 'channel'), project.id);
+      await rail.getByRole('button', { name: /New conversation/ }).click();
+      await panel.waitFor({ state: 'detached' });
+      await page.evaluate(pid => window.refreshModalById(pid), project.id);
+      assert.equal(await panel.count(), 0, 'a refresh leaves the blank composer open');
+      await rail.locator('.channel-row').first().click();
+      await mainBox.waitFor();
+    }
     assert.deepEqual(errors, []);
     console.log(`PASS ${width}px: Main and thread emoji, attach, mic, failed upload and retry. Classic, cards, Back, draft isolation, typed provenance, quick reply, Split Send, directory and new thread also passed.`);
     await page.close();

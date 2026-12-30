@@ -29,6 +29,7 @@ function _railList(pid) {
 // first: it is what decides whose list the chat appears under. A session too new
 // to have a row falls back to its live status entry. '' = not known (yet).
 function _openChatPerson(pid, sid) {
+  if (sid.startsWith('timeline:')) return { row: true, key: sid.slice(9) };
   const s = agentStatusCache[sid] || {};
   const csid = s.claudeSessionId || (s._nativeHistory ? s.providerSessionId : '') || '';
   const rows = window._userInitiatedConvos(pid, true);

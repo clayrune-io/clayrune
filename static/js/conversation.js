@@ -21,7 +21,8 @@ import { chatListSnapshot } from './project-chat-cache.js';
 import { pinNewestLeadChat, railCharacterFromRef } from './rail-project-lead.js';
 import { voiceChatHTML } from './voice-chat.js';
 import { projectChatCueHTML, projectIdentityAttrs } from './project-chat-identity.js';
-import { closeTimeline, openTimeline, timelineEnabled, timelinePanelHTML } from './agent-timeline.js';
+import { closeTimeline, openDefaultTimeline, openTimeline, renameTimeline, resetTimeline, showPlainChat, timelineAgent, timelineEnabled,
+  timelinePanelHTML } from './agent-timeline.js';
 
 // Tag agent-bound POST bodies with client="mobile" when the viewport is
 // phone-sized. The backend then decides — based on mobile_brief_replies_enabled
@@ -956,9 +957,74 @@ function _agentSurfacesHTML(p) {
   </div>`;
 }
 
+// The desktop conversation view: the rail beside `mainInner` (a chat, a split
+// pair, the composer or an agent's timeline).
+function _desktopPanelHTML(p, activeSessionId, mainClass, mainInner) {
+  const _mode = railMode(p.id);
+  if (_mode === 'topics' && !_topicsData[p.id]) _loadTopics(p.id);
+  window.railFollow?.sync(p.id, _railOpenId(p.id, activeSessionId), _mode, _channelExpanded);
+  // Rail = ALL the project's user conversations (durable, transcript-derived,
+  // + agent-log entries for old chats aged out of /conversations) — same source
+  // as the mobile Layer-2 list, not just the open tabs.
+  if (!conversationsCache[p.id] || !window._railSourceStatus?.(p.id, 'conv')) loadConversations(p.id);
+  if (!agentLogCache[p.id] || !window._railSourceStatus?.(p.id, 'log')) loadAgentLog(p.id);
+  const _railConvos = (_mode === 'chats' && typeof _userInitiatedConvos === 'function')
+    ? _userInitiatedConvos(p.id) : [];
+  const railRows = _mode === 'topics'
+    ? _railTopicsHTML(p)
+    : _mode === 'channel'
+    ? _railChannelHTML(p)
+    : (_railConvos.length
+        ? mobileUserConversationsHTML(p, _railConvos)
+        : railEmptyStateHTML(p.id, '<div class="agent-rail-empty">No conversations yet.</div>'));
+  const _railW = parseInt(localStorage.getItem('mc_rail_w') || '', 10);
+  const _railStyle = (_railW >= 200 && _railW <= 560) ? ` style="width:${_railW}px"` : '';
+  try { _ensureThreadsCss(); } catch (e) {}  // never let a board bug break the panel render
+  return `<div class="agent-panel agent-3pane">
+    <div class="agent-rail"${_railStyle}>
+      <button class="conv-newbtn agent-rail-new" onclick="newAgentTab('${window.jsAttr(p.id)}')">&#43; New conversation</button>
+      ${activeSessionId ? `<button class="agent-rail-crossproj-btn" onclick="toggleCrossProjectPicker('${window.jsAttr(p.id)}')" title="Open a conversation from another project beside this one">&#8646; View another project's chat beside this&hellip;</button>` : ''}
+      ${_crossProjectPickerOpen[p.id] ? `<div class="agent-rail-crossproj-panel">${_crossProjectPickerHTML(p)}</div>` : ''}
+      <div class="rail-mode" role="tablist">
+        <button class="rail-mode-btn${_mode === 'chats' ? ' on' : ''}" role="tab"
+          onclick="setRailMode('${window.jsAttr(p.id)}','chats')">Chats</button>
+        <button class="rail-mode-btn${_mode === 'topics' ? ' on' : ''}" role="tab"
+          onclick="setRailMode('${window.jsAttr(p.id)}','topics')"
+          title="Subjects across this project's chats, deduplicated">Topics</button>
+        <button class="rail-mode-btn${_mode === 'channel' ? ' on' : ''}" role="tab"
+          onclick="setRailMode('${window.jsAttr(p.id)}','channel')"
+          title="Everyone who's worked in this project">Channel</button>
+        ${_mode === 'topics' ? `<button class="rail-mode-board" title="Open the full topic board"
+          onclick="openThreadsBoard('${window.jsAttr(p.id)}')">&#9638;</button>` : ''}
+      </div>
+      <div class="agent-rail-search-wrap">
+        <svg class="agent-rail-search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2"/><line x1="16.5" y1="16.5" x2="21" y2="21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <input type="text" class="agent-rail-search" id="rail-search-${esc(p.id)}" placeholder="${_mode === 'topics' ? 'Search topics&hellip;' : _mode === 'channel' ? 'Search people&hellip;' : 'Search conversations&hellip;'}"
+          spellcheck="false" value="${esc(_railQuery[p.id] || '')}" oninput="railSearch('${window.jsAttr(p.id)}', this.value)">
+      </div>
+      <div class="agent-rail-list">${railRows}</div>
+    </div>
+    <div class="agent-rail-resizer" onmousedown="startRailResize(event)" title="Drag to resize"></div>
+    <div class="agent-main ${mainClass}">
+      ${mainInner}
+    </div>
+    ${_agentSurfacesHTML(p)}
+  </div>`;
+}
+
 function agentPanelHTML(p) {
+  const wide = !isMobileChatList();
+  if (wide) {
+    if (agentConvNew[p.id] === true) showPlainChat(p.id);
+    else if (p.project_path) openDefaultTimeline(p.id, () => _defaultTimelinePerson(p));
+    const agent = timelineAgent(p.id);
+    if (agent) renameTimeline(p.id, _rosterPerson(p, agent)?.char?.agent_name);
+  }
   const timeline = timelinePanelHTML(p.id);
-  if (timeline) return timeline;
+  if (timeline) {
+    return wide ? _desktopPanelHTML(p, '', 'agent-timeline-panel', timeline)
+      : `<div class="agent-panel agent-timeline-panel">${timeline}</div>`;
+  }
   const workBack = window.timelineWorkOpen?.(p.id)
     ? `<button type="button" class="timeline-work-back" onclick="backFromTimelineWork('${window.jsAttr(p.id)}')">‹ Back to conversation</button>` : '';
   const pp = p.project_path || '';
@@ -1020,7 +1086,7 @@ function agentPanelHTML(p) {
   const _mode = (typeof railMode === 'function') ? railMode(p.id) : 'chats';
   if (_mode === 'topics' && !_topicsData[p.id]) _loadTopics(p.id);
   // Before either list renders: the rail follows whichever chat is open.
-  window.railFollow?.sync(p.id, activeSessionId, _mode, _channelExpanded);
+  if (mobileMode) window.railFollow?.sync(p.id, activeSessionId, _mode, _channelExpanded);
   const snapshot = mobileMode && _mode === 'chats'
     ? chatListSnapshot(p.id, conversationsCache[p.id], agentLogCache[p.id]) : null;
   const _mobileUserConvos = mobileMode ? _userInitiatedConvos(p.id, false, snapshot) : [];
@@ -1889,24 +1955,6 @@ function agentPanelHTML(p) {
   // on the left + the thread/compose on the right. Mobile keeps its Layer-2
   // drill-down (tabBar / convList above). Redesign step 7.
   if (!mobileMode) {
-    // Rail = ALL the project's user conversations (durable, transcript-derived,
-    // + agent-log entries for old chats aged out of /conversations) — same source
-    // as the mobile Layer-2 list, not just the open tabs.
-    if (!conversationsCache[p.id] || !window._railSourceStatus?.(p.id, 'conv')) loadConversations(p.id);
-    if (!agentLogCache[p.id] || !window._railSourceStatus?.(p.id, 'log')) loadAgentLog(p.id);
-    // _mode is computed once at the top of this function — the mobile Layer-2
-    // list needs it too, and two declarations would drift.
-    const _railConvos = (_mode === 'chats' && typeof _userInitiatedConvos === 'function')
-      ? _userInitiatedConvos(p.id) : [];
-    const railRows = _mode === 'topics'
-      ? _railTopicsHTML(p)
-      : _mode === 'channel'
-      ? _railChannelHTML(p)
-      : (_railConvos.length
-          ? mobileUserConversationsHTML(p, _railConvos)
-          : railEmptyStateHTML(p.id, '<div class="agent-rail-empty">No conversations yet.</div>'));
-    const _railW = parseInt(localStorage.getItem('mc_rail_w') || '', 10);
-    const _railStyle = (_railW >= 200 && _railW <= 560) ? ` style="width:${_railW}px"` : '';
     // Split-view: two conversation panes side by side. Active only when a 2nd
     // session is pinned AND it's a real, distinct, known session (guards against
     // a stale split id after a conversation is closed/detached). The 2nd pane
@@ -1923,38 +1971,8 @@ function agentPanelHTML(p) {
     const _mainInner = _splitActive
       ? `${splitPaneHTML(p, activeSessionId, true)}<div class="agent-split-divider"></div>${splitPaneHTML(_splitProject, _splitSid, false, p.id)}`
       : `${tabContent}${dispatchRow}`;
-    try { _ensureThreadsCss(); } catch (e) {}  // never let a board bug break the panel render
-    return `<div class="agent-panel agent-3pane">
-      <div class="agent-rail"${_railStyle}>
-        <button class="conv-newbtn agent-rail-new" onclick="newAgentTab('${window.jsAttr(p.id)}')">&#43; New conversation</button>
-        ${activeSessionId ? `<button class="agent-rail-crossproj-btn" onclick="toggleCrossProjectPicker('${window.jsAttr(p.id)}')" title="Open a conversation from another project beside this one">&#8646; View another project's chat beside this&hellip;</button>` : ''}
-        ${_crossProjectPickerOpen[p.id] ? `<div class="agent-rail-crossproj-panel">${_crossProjectPickerHTML(p)}</div>` : ''}
-        <div class="rail-mode" role="tablist">
-          <button class="rail-mode-btn${_mode === 'chats' ? ' on' : ''}" role="tab"
-            onclick="setRailMode('${window.jsAttr(p.id)}','chats')">Chats</button>
-          <button class="rail-mode-btn${_mode === 'topics' ? ' on' : ''}" role="tab"
-            onclick="setRailMode('${window.jsAttr(p.id)}','topics')"
-            title="Subjects across this project's chats, deduplicated">Topics</button>
-          <button class="rail-mode-btn${_mode === 'channel' ? ' on' : ''}" role="tab"
-            onclick="setRailMode('${window.jsAttr(p.id)}','channel')"
-            title="Everyone who's worked in this project">Channel</button>
-          ${_mode === 'topics' ? `<button class="rail-mode-board" title="Open the full topic board"
-            onclick="openThreadsBoard('${window.jsAttr(p.id)}')">&#9638;</button>` : ''}
-        </div>
-        <div class="agent-rail-search-wrap">
-          <svg class="agent-rail-search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2"/><line x1="16.5" y1="16.5" x2="21" y2="21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-          <input type="text" class="agent-rail-search" id="rail-search-${esc(p.id)}" placeholder="${_mode === 'topics' ? 'Search topics&hellip;' : _mode === 'channel' ? 'Search people&hellip;' : 'Search conversations&hellip;'}"
-            spellcheck="false" value="${esc(_railQuery[p.id] || '')}" oninput="railSearch('${window.jsAttr(p.id)}', this.value)">
-        </div>
-        <div class="agent-rail-list">${railRows}</div>
-      </div>
-      <div class="agent-rail-resizer" onmousedown="startRailResize(event)" title="Drag to resize"></div>
-      <div class="agent-main${_splitActive ? ' split' : ''}">
-        ${workBack}
-        ${_mainInner}
-      </div>
-      ${_agentSurfacesHTML(p)}
-    </div>`;
+    return _desktopPanelHTML(p, activeSessionId, _splitActive ? 'split' : '', `${workBack}
+        ${_mainInner}`);
   }
 
   return `<div class="agent-panel">
@@ -2635,7 +2653,7 @@ function mobileUserConversationsHTML(p, convos, opts) {
   // every other row stays transparent (shares the rail background). Match on
   // BOTH the mc session id and the (more stable across transcript/log sources)
   // claude session id, so the highlight sticks even after a session completes.
-  const activeSid = activeAgentTab[p.id] || null;
+  const activeSid = timelineAgent(p.id) ? null : activeAgentTab[p.id] || null;   // the timeline marks its own row
   const _activeS = (activeSid && agentStatusCache[activeSid]) || {};
   const activeCsid = _activeS.claudeSessionId || (_activeS._nativeHistory && _activeS.providerSessionId) || null;
   // Bubble chats that need attention (waiting) then working ones to the top so
@@ -2764,7 +2782,7 @@ function mobileUserConversationsHTML(p, convos, opts) {
     // finished) that isn't the one already open — openInSplit resolves idle/
     // finished sessions via the same reconstruct routes openConversation uses.
     // Hidden on mobile (single-pane drill-down there).
-    const _canSplit = !mobileMode && (mcsid || csid) && !isActive && activeAgentTab[p.id];
+    const _canSplit = !mobileMode && (mcsid || csid) && !isActive && activeSid;
     const splitBtn = _canSplit
       ? `<button class="conv-split" onclick="event.stopPropagation();openInSplit('${window.jsAttr(p.id)}','${esc(csid)}','${esc(mcsid)}',${c.live ? 'true' : 'false'})" title="Open beside the current chat (split view)" aria-label="Open in split view">&#9707;</button>`
       : '';
@@ -3104,6 +3122,8 @@ function _railChannelHTML(p) {
 // directly once a hire lands, so a freshly hired character opens straight
 // into their (empty) expanded view.
 function openChannelPerson(projectId, key) {
+  const wide = !isMobileChatList();
+  if (wide) _channelExpanded[projectId] = key;
   if (timelineEnabled() && openPersonTimeline(projectId, key)) return;
   _channelExpanded[projectId] = key;
   window.railFollow?.hold(projectId, activeAgentTab[projectId]);
@@ -3120,14 +3140,40 @@ function openChannelPerson(projectId, key) {
 }
 window.openChannelPerson = openChannelPerson;
 
-function openPersonTimeline(projectId, key, row) {
-  if (projectId === '_incognito') return false;
+// What the rail follows: a timeline is one agent, not one session.
+const _railOpenId = (projectId, sid = activeAgentTab[projectId]) =>
+  timelineAgent(projectId) ? `timeline:${timelineAgent(projectId)}` : sid;
+
+const _timelineOpener = projectId => topic =>
+  openConversation(projectId, topic.native_id, topic.session === topic.native_id ? '' : topic.session, topic.live, true);
+
+// Who a wide window opens with: the project's lead, else whoever spoke last.
+function _defaultTimelinePerson(p) {
+  if (!p.default_character && !conversationsCache[p.id]) return null;
+  const { lead, inRoom, bench } = _channelRoster(p);
+  const person = lead || [...inRoom, ...bench].filter(row => row.key !== 'unnamed:')
+    .sort((a, b) => (b.mtime || 0) - (a.mtime || 0))[0];
+  return person && { agent: person.key, name: person.char?.agent_name || person.char?.display_name,
+    openChat: _timelineOpener(p.id) };
+}
+
+// A notification or link names one chat. False sends the caller to that chat's own view.
+window.openSessionTimeline = (projectId, sid) => {
+  const s = agentStatusCache[sid];
+  return !!s && timelineEnabled() && !isMobileChatList() && openPersonTimeline(projectId, _convCharKey(s), s,
+    { session: sid, native_id: s.claudeSessionId || '', live: s.status === 'running' || s.status === 'idle' });
+};
+
+function _rosterPerson(p, key) {
+  const { lead, inRoom, bench } = _channelRoster(p);
+  return [lead, ...inRoom, ...bench].find(item => item?.key === key);
+}
+
+function openPersonTimeline(projectId, key, row, focus) {
   const project = allProjects.find(item => item.id === projectId);
-  const roster = !row && project ? _channelRoster(project) : null;
-  const person = roster && [roster.lead, ...roster.inRoom, ...roster.bench].find(item => item?.key === key);
-  const character = row ? _convCharFor(row) : person?.char;
-  return openTimeline(projectId, key, character?.agent_name || character?.display_name, topic =>
-    openConversation(projectId, topic.native_id, topic.session === topic.native_id ? '' : topic.session, topic.live, true));
+  const character = row ? _convCharFor(row) : project && _rosterPerson(project, key)?.char;
+  if (timelineEnabled()) delete agentConvNew[projectId];   // picking someone leaves the blank composer
+  return openTimeline(projectId, key, character?.agent_name || character?.display_name, _timelineOpener(projectId), focus);
 }
 
 // Clicking the SAME row again collapses it (Ron, mobile, 2026-09-10: "only
@@ -3138,9 +3184,10 @@ function openPersonTimeline(projectId, key, row) {
 // path only. Collapsing opens nothing: it is a pure view change, so it must
 // not yank the reader into some conversation on the way out.
 function toggleChannelPerson(projectId, key) {
-  if (_channelExpanded[projectId] === key) {
+  const elsewhere = timelineEnabled() && !isMobileChatList() && timelineAgent(projectId) !== key;
+  if (_channelExpanded[projectId] === key && !elsewhere) {
     delete _channelExpanded[projectId];
-    window.railFollow?.hold(projectId, activeAgentTab[projectId]);
+    window.railFollow?.hold(projectId, _railOpenId(projectId));
     if (typeof refreshModalById === 'function') refreshModalById(projectId);
     else refreshModal();
     return;
@@ -3155,7 +3202,7 @@ window.toggleChannelPerson = toggleChannelPerson;
 // state, not DOM, which is why an expanded row survives the 5s poll re-render:
 // only these explicit calls clear it, never a render.
 function collapseChannelRows(projectId) {
-  closeTimeline(projectId);
+  resetTimeline(projectId);
   delete _channelExpanded[projectId];
   window.railFollow?.forget(projectId);
 }
@@ -3280,7 +3327,7 @@ function _railTopicsHTML(p) {
   // The conversation the user is actually in — matched on the claude session id
   // (stable across the mc-session churn a resume causes), same basis the chat
   // rail uses to pick its active row.
-  const activeSid = activeAgentTab[pid] || null;
+  const activeSid = timelineAgent(pid) ? null : activeAgentTab[pid] || null;
   const activeCsid = (activeSid && agentStatusCache[activeSid]
                       && agentStatusCache[activeSid].claudeSessionId) || null;
 
@@ -3725,9 +3772,13 @@ async function openConversation(projectId, csid, mcSessionId, isLive, exactChat 
       (csid && (c.claude_session_id === csid || c.provider_session_id === csid)) ||
       (mcSessionId && c.mc_session_id === mcSessionId));
     if (row && !row.off_record && !row.incognito && !_isNoiseConvoRow(row)
-        && openPersonTimeline(projectId, _convCharKey(row), row)) return;
+        && openPersonTimeline(projectId, _convCharKey(row), row, isMobileChatList() ? null
+          : { session: mcSessionId || csid, native_id: csid, live: isLive })) return;
   }
-  if (!exactChat || !window.timelineWorkOpen?.(projectId)) closeTimeline(projectId);
+  if (!exactChat || !window.timelineWorkOpen?.(projectId)) {
+    closeTimeline(projectId);
+    showPlainChat(projectId);
+  }
   // Latest call per project wins: every switch that follows an await below
   // checks this, so a slow reply cannot pull the pane back from a chat the
   // user opened after it.
@@ -4047,6 +4098,7 @@ window.clearTimelineWorkView = projectId => {
 };
 
 function switchAgentTab(projectId, sessionId, keepComposer = false) {
+  if (!window.timelineWorkOpen?.(projectId)) showPlainChat(projectId);
   // Drilling into a conversation exits "New" mode.
   delete agentConvNew[projectId];
   window.railFollow?.forget(projectId);

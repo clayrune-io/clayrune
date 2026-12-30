@@ -9,7 +9,7 @@ const end = source.indexOf('window.openChannelPerson = openChannelPerson;', star
 assert.ok(start >= 0 && end > start);
 const events = [];
 const context = vm.createContext({
-  timelineEnabled: () => false, closeTimeline: () => {},   // Classic view
+  timelineEnabled: () => false, closeTimeline: () => {}, showPlainChat: () => {}, isMobileChatList: () => false,   // Classic view
   window: {},   // openChannelPerson tells window.railFollow, absent here
   _channelExpanded: {}, conversationsCache: {},
   _convCharKey: row => row.key, _isNoiseConvoRow: row => !!row.noise,
@@ -50,7 +50,7 @@ const openStart = source.indexOf('async function openConversation(');
 const openEnd = source.indexOf('window.openConversation = openConversation;', openStart);
 const viewed = [];
 const viewerContext = vm.createContext({
-  timelineEnabled: () => false, closeTimeline: () => {},   // Classic view
+  timelineEnabled: () => false, closeTimeline: () => {}, showPlainChat: () => {}, isMobileChatList: () => false,   // Classic view
   conversationsCache: { p: [{ provider: 'codex', provider_session_id: 'native', label: 'External chat' }] },
   agentStatusCache: {}, agentOutputBuffers: {}, agentServerLines: {}, agentHistory: [], API_BASE: '', _openConvSeq: {},
   fetch: async () => ({ok: true, json: async () => ({messages: [
@@ -74,7 +74,7 @@ const mergeStart = source.indexOf('function _userInitiatedConvos(');
 const mergeEnd = source.indexOf('window._userInitiatedConvos = _userInitiatedConvos;', mergeStart);
 const delayed = [];
 const historyContext = vm.createContext({
-  timelineEnabled: () => false, closeTimeline: () => {},   // Classic view
+  timelineEnabled: () => false, closeTimeline: () => {}, showPlainChat: () => {}, isMobileChatList: () => false,   // Classic view
   window: {}, _channelExpanded: {}, _showHiddenConvos: {}, conversationsCache: {p: []}, agentLogCache: {p: []},
   _hiddenConvSet: () => new Set(), _isStewardConvo: () => false,
   _convHideKey: c => c.claude_session_id, _isNoiseConvoRow: () => false,

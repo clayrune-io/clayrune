@@ -626,6 +626,11 @@ the asset cache. No Windows registry change or provider re-login is needed.
 - Turn on **Main chat and threads** in **Settings → Appearance → Interface →
   Conversation view**. The choice is saved in this browser. **Classic** is the default.
   Open an agent from **Channel** or one of their chats from **Chats**.
+  - On a wide screen the chat list stays on the left and the project opens on its
+    lead's Main chat. Select another agent to switch, or one of their chats to open
+    its thread. Automatic runs open in their own chat. If the project window is too
+    narrow for Main and a thread together, it shows one at a time; maximize it to
+    see both.
   - Main is the agent's ongoing chat. Its messages share the feed with one card per
     other thread. Thread cards move to the bottom when they get a new message.
     **New since you left** marks new activity in Main. Cards show the latest speaker

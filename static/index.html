@@ -3485,6 +3485,7 @@ function _jumpToLiveRun(projectId, sessionId) {
   openProjectModal(projectId);
   setTimeout(() => {
     if (sessionId && typeof activeAgentTab !== 'undefined') {
+      window.showPlainChat?.(projectId);
       activeAgentTab[projectId] = sessionId;  // deep-link: watch this specific run
       delete agentConvNew[projectId];
       // Drilled straight into a conversation: if a list level exists (>1

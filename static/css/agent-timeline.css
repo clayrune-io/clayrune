@@ -1,6 +1,10 @@
-.agent-panel.agent-timeline-panel {
+.agent-panel.agent-timeline-panel, .agent-3pane .agent-main.agent-timeline-panel {
   padding: 0 !important;
+  container: timeline / inline-size;
 }
+
+/* The chat list is already on screen beside a wide timeline. */
+.agent-3pane .timeline-main .timeline-back { display: none; }
 
 mc-agent-timeline {
   display: grid;
@@ -295,6 +299,18 @@ mc-agent-timeline button {
 mc-agent-timeline button:disabled { opacity: .55; cursor: default; }
 .timeline-composer p { color: var(--red); margin: 0; font-size: 13px; }
 .timeline-load-error { padding: 6px 12px; margin: 0; color: var(--red); font-size: 13px; }
+
+/* A maximized window covers the dashboard launcher, which sat on the Send button. */
+body.mc-modal-maximized:has(mc-agent-timeline) #claydo-fab { z-index: 200; }
+
+/* Too narrow for Main and a thread together (a default-size window with its list). */
+@container timeline (max-width: 719px) {
+  mc-agent-timeline.has-detail { grid-template-columns: minmax(0, 1fr); }
+  mc-agent-timeline.has-detail > .timeline-main { display: none; }
+  .timeline-side { border-inline-start: 0; }
+  .timeline-side .timeline-back span:first-child { display: inline; }
+  .timeline-side .timeline-back span:nth-child(2) { display: none; }
+}
 
 @media (max-width: 960px) {
   mc-agent-timeline.has-detail { grid-template-columns: minmax(0, 1fr); }

@@ -188,6 +188,7 @@ async function openProjectAtSession(pid, sid) {
     } catch (_) {}
   }
   const targetSid = agentStatusCache[sid] ? sid : (activeAgentTab[pid] || sid);
+  if (window.openSessionTimeline?.(pid, targetSid)) return;
   try { switchAgentTab(pid, targetSid); } catch (e) { console.warn('switchAgentTab', e); }
   try { refreshModalById(pid); } catch (_) {}
 }

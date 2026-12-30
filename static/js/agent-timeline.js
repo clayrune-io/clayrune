@@ -8,7 +8,12 @@ const visits = new Map();
 const active = new Map();
 const mobile = () => window.innerWidth <= 960;
 
-export const timelineEnabled = () => localStorage.getItem(preference) === 'timeline';
+// Projects where the user opened something the timeline does not show (a new
+// chat, an exact run). A wide window keeps that instead of the default agent.
+const plain = new Set();
+
+export const timelineEnabled = () => localStorage.getItem(preference) === 'timeline'
+  && !document.documentElement.classList.contains('mc-popout');
 
 export function timelineSettingHTML() {
   return `<div class="settings-row">
@@ -27,6 +32,7 @@ function refresh(project) {
 
 window.setConversationView = value => {
   localStorage.setItem(preference, value === 'timeline' ? 'timeline' : 'classic');
+  plain.clear();
   if (!timelineEnabled()) for (const project of active.keys()) closeTimeline(project);
   window.refreshModal?.();
 };
@@ -44,24 +50,80 @@ function navHistory(state, method, depth) {
   history[method]({ ...history.state, hybrid: { key: state.key, detail: state.detail, work: state.work, depth } }, '');
 }
 
-export function openTimeline(project, agent, name, openChat) {
-  if (!timelineEnabled() || !agent || agent === 'unnamed:') return false;
+const allowed = (project, agent) => timelineEnabled() && agent && agent !== 'unnamed:'
+  && project !== '_incognito' && project !== 'learn_practice';
+
+function mount(project, agent, name, openChat, focus) {
   const key = JSON.stringify([project, agent]);
-  if (active.get(project) === key) return true;
   closeTimeline(project);
+  plain.delete(project);
   const state = visits.get(key) || {
     key, project, agent, main: newFeed(), threads: new Map(), topics: [], cards: [], mainId: '',
   };
   Object.assign(state, {
-    name: name || 'Agent', openChat, detail: '', work: false,
+    name: name || 'Agent', openChat, detail: '', work: false, focus,
     threshold: Number(localStorage.getItem(recent + key)) || 0,
   });
   state.main.reading = null;
   visits.set(key, state);
   active.set(project, key);
-  window.mcPushConvHistory?.();
-  if (history.state?.mc === 'conv') navHistory(state, 'replaceState', 0);
+  return state;
+}
+
+// `focus` ({ session, native_id, live }) is the chat behind a clicked list row.
+export function openTimeline(project, agent, name, openChat, focus = null) {
+  if (!allowed(project, agent)) return false;
+  if (active.get(project) === JSON.stringify([project, agent])) {
+    if (mobile()) return true;
+    const state = current(project);
+    if (state.work) window.clearTimelineWorkView?.(project);
+    Object.assign(state, { work: false, detail: '', focus });
+    focusChat(state, false);
+  } else {
+    const state = mount(project, agent, name, openChat, focus);
+    window.mcPushConvHistory?.();
+    if (history.state?.mc === 'conv') navHistory(state, 'replaceState', 0);
+    focusChat(state, false);
+  }
   refresh(project);
+  return true;
+}
+
+// Called while the panel renders on a wide window, so it must not refresh.
+export function openDefaultTimeline(project, pick) {
+  if (active.has(project) || plain.has(project) || !allowed(project, 'default')) return;
+  const person = pick();
+  if (person && allowed(project, person.agent)) mount(project, person.agent, person.name, person.openChat, null);
+}
+
+// The first render can come before the agent's chosen name has loaded.
+export function renameTimeline(project, name) {
+  const state = current(project);
+  if (state && name) state.name = name;
+}
+
+export function showPlainChat(project) {
+  if (mobile() || !timelineEnabled()) return;
+  closeTimeline(project);
+  plain.add(project);
+}
+window.showPlainChat = showPlainChat;
+
+// Show the clicked chat: its thread, Main itself, or the exact chat when the
+// timeline leaves it out (automatic runs). Topics kept from an earlier visit can
+// miss a new chat, so only a fresh feed may decide that it is not there.
+function focusChat(state, fresh) {
+  const { focus } = state;
+  if (!focus) return false;
+  const topic = state.topics.find(topic => (focus.session && topic.session === focus.session)
+    || (focus.native_id && topic.native_id === focus.native_id));
+  if (!topic && !fresh) return false;
+  state.focus = null;
+  state.detail = topic && topic.id !== state.mainId ? topic.id : '';
+  if (!topic) {
+    state.work = true;
+    state.openChat(focus);
+  }
   return true;
 }
 
@@ -72,7 +134,17 @@ export function closeTimeline(project) {
   active.delete(project);
 }
 
+export function resetTimeline(project) {
+  closeTimeline(project);
+  plain.delete(project);
+}
+
 window.isTimelineOpen = project => active.has(project);
+// The agent whose timeline is on screen; '' while an exact chat is.
+export const timelineAgent = project => {
+  const state = timelineEnabled() && current(project);
+  return state && !state.work ? state.agent : '';
+};
 window.timelineWorkOpen = project => !!current(project)?.work;
 
 window.restoreTimelineHistory = () => {
@@ -101,9 +173,8 @@ window.backFromTimelineWork = project => {
 };
 
 export function timelinePanelHTML(project) {
-  const state = timelineEnabled() && current(project);
-  return state && !state.work
-    ? `<div class="agent-panel agent-timeline-panel"><mc-agent-timeline data-key="${esc(state.key)}"></mc-agent-timeline></div>` : '';
+  return timelineAgent(project)
+    ? `<mc-agent-timeline data-key="${esc(active.get(project))}"></mc-agent-timeline>` : '';
 }
 
 class AgentTimeline extends HTMLElement {
@@ -132,14 +203,31 @@ class AgentTimeline extends HTMLElement {
   }
 
   options(main) {
-    return { main, open: sid => this.navigate(sid), changed: () => this.paint(),
+    return { main, open: sid => this.navigate(sid), changed: () => this.loaded(main),
       sent: result => this.sent(main, result) };
+  }
+
+  loaded(main) {
+    if (!main || !focusChat(this.state, true)) this.paint();
+    else if (this.state.work) refresh(this.state.project);
+    else this.showDetail();
   }
 
   paint() {
     this.main.paint();
     this.thread?.paint();
     if (this.directory) listThreads(this.directory, this.state);
+    this.markRow();
+  }
+
+  // The list beside a wide timeline highlights the chat being read.
+  markRow() {
+    const { state } = this;
+    const rows = [...this.closest('.agent-3pane')?.querySelectorAll('.agent-rail-list .conv-row:not(.channel-row)') || []];
+    const topic = state.topics.find(topic => topic.id === (state.threads.get(state.detail)?.sid || state.mainId));
+    const shown = topic && (rows.find(row => row.dataset.csid && row.dataset.csid === topic.native_id)
+      || rows.find(row => row.dataset.mcsid && row.dataset.mcsid === topic.session));
+    for (const row of rows) row.classList.toggle('active', row === shown);
   }
 
   showDetail() {

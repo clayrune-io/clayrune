@@ -699,6 +699,7 @@ async function dispatchContinue(projectId, entryId, resumeSessionId, provider) {
     agentOutputBuffers[sessionId] = [`> [continuing conversation] ${task}`];
     agentStatusCache[sessionId] = { status: 'running', task, projectId, startedAt: new Date().toISOString() };
     agentHistory.unshift({ projectId, sessionId, projectName: pName, task, status: 'running', startedAt: new Date().toISOString() });
+    window.showPlainChat?.(projectId);
     activeAgentTab[projectId] = sessionId;
     delete agentConvNew[projectId];  // continued → drill into this conversation
 
