@@ -1,0 +1,18 @@
+.media-import {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-bottom: 12px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.media-import-skipped { font-size: 12px; }
+.media-import-skipped summary { cursor: pointer; }
+.media-import-skipped ul { margin: 4px 0; padding-inline-start: 20px; }
+.media-file-tile { padding: 10px; min-width: 0; cursor: default; }
+.media-file-tile .media-name { display: block; max-width: 100%; }
+.media-file-tile .media-when { font-size: 12px; white-space: normal; }
+.media-file-actions { display: flex; flex-wrap: wrap; gap: 6px 12px; padding-top: 8px; font-size: 12px; }
+.media-file-actions a { color: var(--accent); }

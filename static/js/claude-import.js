@@ -10,6 +10,7 @@
 // and what is missing from the list is in project-import-explain.js.
 import { freshFilter, isFiltering, isShown, searchBox, sourceFilter } from './project-import-search.js';
 import { explainMatches, explainPanel } from './project-import-explain.js';
+import { mediaImportResult, mediaImportSkipped, startMediaImport } from './media-import.js';
 
 const CI_DEFAULT_TICKED = 5;   // "nothing pre-ticked beyond the 5 most recent"
 const CI_SOURCE_LABEL = { claude: 'Claude Code', codex: 'Codex' };
@@ -87,6 +88,10 @@ function _ciResultsHTML() {
   const ok = _ci.results.filter(r => r.ok), bad = _ci.results.filter(r => !r.ok);
   let h = `<div class="ci-results" role="status">`;
   if (ok.length) h += `<div class="ci-result-ok">&#x2713; Added ${ok.length} project${ok.length === 1 ? '' : 's'}: ${_ciEsc(ok.map(r => r.name).join(', '))}.</div>`;
+  for (const result of ok) {
+    const message = mediaImportResult(result.media);
+    if (message) h += `<div><strong>${_ciEsc(result.name)}</strong> ${_ciEsc(message)}${mediaImportSkipped(result.media)}</div>`;
+  }
   bad.forEach(r => { h += `<div class="ci-result-bad">&#x2717; ${_ciEsc(r.name)} not added: ${_ciEsc(r.error)}</div>`; });
   return h + `</div>`;
 }
@@ -250,7 +255,16 @@ async function claudeImportAdd() {
         body: JSON.stringify({ name: c.name, domain: 'general', status: 'active', project_path: c.path }),
       });
       const data = await res.json();
-      if (res.ok && data.ok) { used.add(id); added.add(c.path); results.push({ ok: true, name: c.name, id }); }
+      if (res.ok && data.ok) {
+        used.add(id);
+        added.add(c.path);
+        const result = { ok: true, name: c.name, id, media: { state: 'running' } };
+        results.push(result);
+        startMediaImport(id).then(state => {
+          result.media = state;
+          if (_ci === scan && scan.phase === 'ready') _ciRender();
+        });
+      }
       else results.push({ ok: false, name: c.name, error: data.error || `HTTP ${res.status}` });
     } catch (e) {
       results.push({ ok: false, name: c.name, error: String((e && e.message) || e) });

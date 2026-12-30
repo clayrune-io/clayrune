@@ -22,6 +22,9 @@ When asking a human to unlock the vault, include `http://<dashboard-host>:<port>
 | POST | `/api/project/<project_id>/generate_summary` | Re-generate the project's one-line summary from recent activity. |
 | GET | `/api/project/<project_id>/scribe-stats` | Memory-Scribe telemetry: extracted/checkpoint/skipped counters. |
 | POST | `/api/project/<project_id>/import` | Import legacy session/data into a project. |
+| GET | `/api/project/<project_id>/media` | List up to 500 indexed media items, newest first. |
+| POST | `/api/project/<project_id>/media/import` | Start importing media from earlier chats. Returns HTTP 202 with the existing job if one is running. |
+| GET | `/api/project/<project_id>/media/import` | Read the current media import state and counts. |
 
 `GET /api/claude-import/scan` reads `~/.claude/projects` and Codex rollouts
 (`.jsonl` and `.jsonl.zst`) under `~/.codex/sessions`. It returns
@@ -56,6 +59,21 @@ other projects as `{name, path, reason}`: `reason` is `registered` (with
 which have no local folder. `claude_app` is true when the Claude desktop app has been
 used on this computer. Its Projects page is kept in the Claude account, so no names
 are available. The Codex app database is copied to a temporary folder before it is read.
+
+Media import needs no request body. Both methods return a `state` of `running`,
+`done`, or `failed` with a `job_id`. GET returns `{"state":"idle"}` before the
+first job. Job state is kept in memory. A completed job returns `added`, `files`,
+`diagrams`, `existing`, `by_kind`, `chats` by engine, and `skipped` by reason.
+A failed job returns `error`. A missing project returns HTTP 404. A project
+without a local folder cannot start an import.
+
+The job reads visible agent replies from Claude Code and Codex plus each Codex
+chat's generated images. A file must resolve under an eligible working folder
+used by the chat or that chat's generated image folder. Files in the project
+folder are indexed in place. Other eligible files are copied into
+`data/media/imported/<project_id>/`. Each job allows 256 MB per file and 1 GB
+across files. Repeating an import reuses existing copies and gallery entries.
+Project deletion cancels the active job and leaves those copies on disk.
 
 ## Project memory (MEMORY.md + archive)
 

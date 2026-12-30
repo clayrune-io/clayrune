@@ -13,15 +13,11 @@ bp = Blueprint('media', __name__)
 
 @bp.route('/api/project/<project_id>/media')
 def list_media_route(project_id):
-    """Diagrams + images this project's agents produced, newest first."""
+    """Media this project's agents produced, newest first."""
     items = _media.list_media(project_id)
     return jsonify({
         'items': items,
         'count': len(items),
-        # The gallery is forward-only by design (no backfill of the 155MB of
-        # existing transcripts) — the UI says so when the list is empty, so it
-        # doesn't read as "broken".
-        'forward_only': True,
     })
 
 

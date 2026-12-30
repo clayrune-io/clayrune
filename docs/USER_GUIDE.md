@@ -220,6 +220,24 @@ Creating or importing a project needs no dashboard passcode. Imported projects
 inherit the default engine. Successful additions leave the list, and failed
 additions remain selected with the server's reason.
 
+After you add a project, Clayrune looks for files and diagrams the agent shared
+in earlier Claude Code and Codex chats, including images those Codex chats
+generated. The result appears under the added project. For a project already
+on the dashboard, open **Media**, select the project, and choose **Bring in media
+from earlier chats**. Opening Media by itself only loads the gallery.
+
+Use **Files** to see the name, type, and date of videos, audio, 3D models, PDFs,
+web pages, archives, and firmware. **Open** previews files the browser can show.
+**Download** saves a copy. Entries keep the date of the chat reply. Generated
+images without a reply link use the image's file date.
+
+Files in the project folder stay where they are. Eligible files from a chat's
+earlier working folder are copied into Clayrune's media storage. The gallery
+shows up to 500 entries, newest first. An import can process up to 256 MB per
+file and 1 GB total. **Skipped** shows why an item could not be brought in.
+Importing again does not add duplicate entries. Project deletion leaves copies
+in Clayrune's media storage.
+
 Change a workspace folder in the project profile by typing the path or using
 **Browse**, then confirm with your **Dashboard passcode**. If none is set, the
 prompt offers to set one first on the host. Cancel a typed change to restore the
