@@ -23,6 +23,7 @@ When asking a human to unlock the vault, include `http://<dashboard-host>:<port>
 | GET | `/api/project/<project_id>/scribe-stats` | Memory-Scribe telemetry: extracted/checkpoint/skipped counters. |
 | POST | `/api/project/<project_id>/import` | Import legacy session/data into a project. |
 | GET | `/api/project/<project_id>/media` | List up to 500 indexed media items, newest first. |
+| GET | `/api/project/<project_id>/conversation-pages` | Load older chats or find the apps with chat history. |
 | POST | `/api/project/<project_id>/media/import` | Start importing media from earlier chats. Returns HTTP 202 with the existing job if one is running. |
 | GET | `/api/project/<project_id>/media/import` | Read the current media import state and counts. |
 
@@ -74,6 +75,20 @@ folder are indexed in place. Other eligible files are copied into
 `data/media/imported/<project_id>/`. Each job copies up to 256 MB per file and
 1 GB in total; files indexed in place have no limit. Repeating an import reuses existing copies and gallery entries.
 Project deletion cancels the active job and leaves those copies on disk.
+
+### Older chats
+
+`GET /api/project/<project_id>/conversation-pages` returns `{rows,
+next_cursor}`. Row fields match `/conversations`. Pass `provider=codex`
+(or another app ID) to narrow the list. `limit` defaults to 20 and is
+capped at 50. Pass `apps=1` to get an `apps` array without returning rows.
+
+To continue, pass `cursor` as the URL-encoded JSON value of `next_cursor`,
+with the same project and provider. The cursor contains last activity, a chat
+ID, and a snapshot ID. The walk keeps its original order when a chat's activity
+changes. A null cursor means the end. HTTP 410 means the walk expired and a
+request without a cursor starts a new one. Older pages omit forgotten and
+off-the-record chats. Recent reads still use `/conversations`.
 
 ## Project memory (MEMORY.md + archive)
 

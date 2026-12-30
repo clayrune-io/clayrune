@@ -1,0 +1,60 @@
+.chat-app-filter {
+  position: relative;
+  align-self: flex-end;
+  flex: none;
+  margin: 2px 12px 6px;
+  max-width: calc(100% - 24px);
+}
+
+.chat-app-filter button,
+.chat-older-footer button {
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.chat-app-filter > button::after {
+  content: ' ▾';
+}
+
+.chat-app-choices {
+  position: absolute;
+  z-index: 3;
+  top: calc(100% + 4px);
+  right: 0;
+  display: grid;
+  gap: 4px;
+  width: max-content;
+  max-width: min(180px, 70vw);
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 3px 12px #0002;
+}
+
+.chat-app-choices button {
+  text-align: start;
+}
+
+.chat-app-choices [aria-pressed="true"] {
+  border-color: var(--accent);
+}
+
+.chat-older-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 8px;
+  color: var(--text-faint);
+}
+
+.chat-older-footer [role="status"]:empty {
+  display: none;
+}
