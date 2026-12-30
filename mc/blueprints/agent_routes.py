@@ -18801,7 +18801,8 @@ def _row_spawned_by(log_entry, live, by_sid=None):
     return (live.get('spawned_by') or live.get('_spawned_by') or '').strip()
 
 
-def _recent_codex_conversation_rows(project_id, p, limit, by_sid=None, *, agent_log=None):
+def _recent_codex_conversation_rows(project_id, p, limit, by_sid=None, *,
+                                    agent_log=None, strict=False):
     """Codex conversations backed by real rollout transcripts.
 
     Was routed through `_non_claude_conversation_rows` on the (wrong)
@@ -18848,6 +18849,8 @@ def _recent_codex_conversation_rows(project_id, p, limit, by_sid=None, *, agent_
             p.get('project_path', ''), limit=limit, owned=log_by_psid.keys() | live_by_psid.keys())
     except Exception as e:
         _log(f"[conversations] codex list_sessions failed: {e}")
+        if strict:
+            raise
         return [], set()
 
     from datetime import datetime, timezone
@@ -19198,8 +19201,19 @@ def get_project_conversations(project_id):
     p = load_project(project_id)
     if not p:
         return jsonify([])
+    out, full_log = _collect_conversation_rows(project_id, p, limit, include_csids)
+    # Off-the-record chats are reopenable by a person only.
+    _off_record.annotate(out, full_log)
+    if not _human_only_gate.is_human_reader():
+        out = _off_record.agent_listing(out, full_log)
+    return jsonify(out)
+
+
+def _collect_conversation_rows(project_id, p, limit, include_csids, *,
+                               claude_page=None, only_claude=False, agent_log=None):
+    paging = claude_page is not None
     canonical_rows = None
-    if _conversation_cutover is not None:
+    if _conversation_cutover is not None and not only_claude:
         canonical_rows = _conversation_cutover.conversation_rows(
             project_id, limit=limit)
     project_path = p.get('project_path', '')
@@ -19237,12 +19251,13 @@ def get_project_conversations(project_id):
     # 20 rows this returned for drop_shipping_company were those, so the chat
     # a "Load earlier" button needs fell off the page. The sidebar already
     # hid them client-side (_isNoiseConvoRow), which could not give back the slots.
-    convos = _recent_claude_transcripts(project_path, limit=limit,
-                                         must_include_csids=set(live_by_csid) | include_csids,
-                                         exclude_transforms=True,
-                                         include_off_record=True)
+    convos = claude_page[0] if paging else _recent_claude_transcripts(
+        project_path, limit=limit, must_include_csids=set(live_by_csid) | include_csids,
+        exclude_transforms=True, include_off_record=True)
 
-    _full_log = _load_agent_log(project_id)
+    _full_log = agent_log
+    if _full_log is None:
+        _full_log = _load_agent_log(project_id, strict=True) if paging else _load_agent_log(project_id)
     log_by_csid = {}
     for e in _full_log:
         csid = e.get('claude_session_id', '')
@@ -19267,13 +19282,17 @@ def get_project_conversations(project_id):
     # the transcript backfill). A real chat MC dispatched always has one of
     # those, so this can never hide the user's own conversation.
     convos = [c for c in convos
-              if not (_is_auth_probe_transcript(c)
+              if not (paging and c.get('transform'))
+              and not (_is_auth_probe_transcript(c)
                       and c['session_id'] not in live_by_csid
                       and (log_by_csid.get(c['session_id']) or {}).get('synthesized', True))]
 
     # A rollover continues ONE conversation in a new transcript: list the head
     # (newest link) once, carrying the chain, and drop the older links.
-    lin_by_csid, lin_heads = _conversation_lineage(project_path, include_off_record=True)
+    if paging:
+        _, lin_by_csid, lin_heads = claude_page
+    else:
+        lin_by_csid, lin_heads = _conversation_lineage(project_path, include_off_record=True)
     # Only fold a link into a head this response actually lists — otherwise
     # the chat would vanish instead of collapsing.
     _listed = {c['session_id'] for c in convos}
@@ -19284,7 +19303,7 @@ def get_project_conversations(project_id):
     for c in convos:
         sid = c['session_id']
         live = live_by_csid.get(sid)
-        if sid in lin_heads and not live:
+        if sid in lin_heads and (paging or not live):
             continue
         chain = _chain_members(lin_heads, sid, lin_by_csid) if lin_heads else []
         log_entry = log_by_csid.get(sid, {})
@@ -19393,13 +19412,16 @@ def get_project_conversations(project_id):
             'rolled_from': chain,
         })
 
+    if only_claude:
+        return out, _full_log
+
     # UNION: Codex conversations backed by real rollout transcripts, THEN
     # agent-log rows for whatever's left (providers with no transcript store
     # at all, plus any Codex chat _recent_codex_conversation_rows couldn't
     # match to a rollout). codex_covered_sids keeps the two from double-listing
     # the same conversation.
     codex_rows, codex_covered_sids = _recent_codex_conversation_rows(
-        project_id, p, limit, by_sid=by_sid, agent_log=_full_log)
+        project_id, p, limit, by_sid=by_sid, agent_log=_full_log, strict=paging)
     out.extend(codex_rows)
     out.extend(_non_claude_conversation_rows(
         project_id, p, limit, exclude_sids=codex_covered_sids, by_sid=by_sid,
@@ -19427,13 +19449,7 @@ def get_project_conversations(project_id):
         keep = max(0, limit - len(live_rows))
         out = live_rows + non_live[:keep]
         out.sort(key=lambda r: r['mtime'], reverse=True)
-    # Badge only: off-the-record chats are listed here and nowhere memory reads.
-    _off_record.annotate(out, _full_log)
-    # ... and listed for a person only: these rows carry the chat's first and
-    # last messages, so an agent caller gets the list without them.
-    if not _human_only_gate.is_human_reader():
-        out = _off_record.agent_listing(out, _full_log)
-    return jsonify(out)
+    return out, _full_log
 
 
 # ── PLAN tab load cache ───────────────────────────────────────────────────────

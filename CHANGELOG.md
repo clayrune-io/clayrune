@@ -5,6 +5,10 @@
 - Learn uses the conversation view you selected in Appearance. In **Main chat and threads**, start Main, make a separate thread, and use **Show work** for question cards and background jobs. Practice still runs entirely in the tab.
 - Completed practice chats no longer show Stop.
 
+## [2026-12-30] - Find older project chats by app (MC-1319)
+
+- Use **Load older chats** at the end of **Chats** to go back one page at a time. Choose **All apps** to narrow the list to Claude, Codex, or another app in the project.
+
 ## [2026-12-30] - See Codex app projects in Bring in projects (MC-1319)
 
 - Bring in projects shows which Codex app projects are already in Clayrune, which folders cannot be added, and which projects are kept in your ChatGPT account. Open an existing Clayrune project from its row, or use search and the source filter to find an app project.

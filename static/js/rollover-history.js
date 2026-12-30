@@ -1,4 +1,5 @@
 import { splitLineIds, withSplitIds } from './split-send.js';
+import { findOlderConversation } from './conversation-older.js';
 
 // rolled_from describes lineage. Only the current buffer can show whether a
 // transcript is still available after an engine change, rebuild or trim.
@@ -27,12 +28,14 @@ function chainFor(projectId, sessionId) {
   const nativeId = status.claudeSessionId || status.providerSessionId;
   if (!projectId) return [];
   const rows = conversationsCache[projectId];
-  const find = () => (conversationsCache[projectId] || []).find(row => {
+  const matches = row => {
     if (status.claudeSessionId) return row.claude_session_id === nativeId;
     if (nativeId) return row.provider_session_id === nativeId && row.provider === status.provider;
     // A reconstructed engine handoff can only have the Clayrune chat ID.
     return row.mc_session_id === sessionId;
-  });
+  };
+  const find = () => (conversationsCache[projectId] || []).find(matches)
+    || findOlderConversation(projectId, matches);
   const row = find();
   // Claude's include parameter can recover an open chat outside the first page.
   if (!row && rows && status.claudeSessionId && activeAgentTab[projectId] === sessionId) {

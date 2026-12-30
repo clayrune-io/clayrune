@@ -19,6 +19,7 @@ import { engineSendOverride, showLimitOffer } from './engine-offer-card.js';
 import { chatEngineFields, chatModelControl, noteEngineSwitch } from './chat-engine-menu.js';
 import { noteLeadChatOpened } from './lead-checkin-settings.js';
 import { chatListSnapshot } from './project-chat-cache.js';
+import { createOlderChats, findOlderConversation, removeOlderConversation } from './conversation-older.js';
 import { pinNewestLeadChat, railCharacterFromRef } from './rail-project-lead.js';
 import { automaticRun, onePerSession, railRunsHTML, railSlim, railThreads, railTime, railTitle } from './rail-threads.js';
 import { voiceChatHTML } from './voice-chat.js';
@@ -959,6 +960,20 @@ function _agentSurfacesHTML(p) {
   </div>`;
 }
 
+const olderChats = createOlderChats({
+  recentRows: projectId => _userInitiatedConvos(projectId),
+  // Native Codex rows already passed the desktop catalog's helper rules. A
+  // titled chat can have a short opener like "ok" that Claude's heuristic hides.
+  visible: (projectId, row) => ((row.provider === 'codex' && row.provider_session_id
+      && !row.mc_session_id) || !_isNoiseConvoRow(row))
+    && (_showHiddenConvos[projectId] || !_hiddenConvSet(projectId).has(_convHideKey(row))),
+  refresh: projectId => refreshModalById(projectId),
+  appName: provider => {
+    const label = _providerDisplayName(provider);
+    return label === provider ? label.charAt(0).toUpperCase() + label.slice(1) : label;
+  },
+});
+
 // The desktop conversation view: the rail beside `mainInner` (a chat, a split
 // pair, the composer or an agent's timeline).
 function _desktopPanelHTML(p, activeSessionId, mainClass, mainInner) {
@@ -971,15 +986,15 @@ function _desktopPanelHTML(p, activeSessionId, mainClass, mainInner) {
   if (!conversationsCache[p.id] || !window._railSourceStatus?.(p.id, 'conv')) loadConversations(p.id);
   if (!agentLogCache[p.id] || !window._railSourceStatus?.(p.id, 'log')) loadAgentLog(p.id);
   const _railConvos = (_mode === 'chats' && typeof _userInitiatedConvos === 'function')
-    ? onePerSession(_userInitiatedConvos(p.id)) : [];
-  const _railRuns = _mode === 'chats' ? _scheduledRuns(p.id) : [];
+    ? onePerSession(olderChats.rows(p.id, _userInitiatedConvos(p.id))) : [];
+  const _railRuns = _mode === 'chats' && !olderChats.provider(p.id) ? _scheduledRuns(p.id) : [];
   const railRows = _mode === 'topics'
     ? _railTopicsHTML(p)
     : _mode === 'channel'
     ? _railChannelHTML(p)
     : (_railConvos.length || _railRuns.length
         ? mobileUserConversationsHTML(p, _railConvos, { runs: _railRuns })
-        : railEmptyStateHTML(p.id, '<div class="agent-rail-empty">No conversations yet.</div>'));
+        : railEmptyStateHTML(p.id, olderChats.provider(p.id) ? '' : '<div class="agent-rail-empty">No conversations yet.</div>'));
   const _railW = parseInt(localStorage.getItem('mc_rail_w') || '', 10);
   const _railStyle = (_railW >= 200 && _railW <= 560) ? ` style="width:${_railW}px"` : '';
   try { _ensureThreadsCss(); } catch (e) {}  // never let a board bug break the panel render
@@ -1005,7 +1020,8 @@ function _desktopPanelHTML(p, activeSessionId, mainClass, mainInner) {
         <input type="text" class="agent-rail-search" id="rail-search-${esc(p.id)}" placeholder="${_mode === 'topics' ? 'Search topics&hellip;' : _mode === 'channel' ? 'Search people&hellip;' : 'Search conversations&hellip;'}"
           spellcheck="false" value="${esc(_railQuery[p.id] || '')}" oninput="railSearch('${window.jsAttr(p.id)}', this.value)">
       </div>
-      <div class="agent-rail-list">${railRows}</div>
+      ${_mode === 'chats' ? olderChats.filter(p.id) : ''}
+      <div class="agent-rail-list">${railRows}${_mode === 'chats' ? olderChats.footer(p.id) : ''}</div>
     </div>
     <div class="agent-rail-resizer" onmousedown="startRailResize(event)" title="Drag to resize"></div>
     <div class="agent-main ${mainClass}">
@@ -1092,8 +1108,9 @@ function agentPanelHTML(p) {
   if (mobileMode) window.railFollow?.sync(p.id, activeSessionId, _mode, _channelExpanded);
   const snapshot = mobileMode && _mode === 'chats'
     ? chatListSnapshot(p.id, conversationsCache[p.id], agentLogCache[p.id]) : null;
-  const _mobileUserConvos = mobileMode ? _userInitiatedConvos(p.id, false, snapshot) : [];
-  const _mobileRuns = mobileMode && _mode === 'chats' ? _scheduledRuns(p.id) : [];
+  const _mobileUserConvos = mobileMode && _mode === 'chats'
+    ? olderChats.rows(p.id, _userInitiatedConvos(p.id, false, snapshot)) : [];
+  const _mobileRuns = mobileMode && _mode === 'chats' && !olderChats.provider(p.id) ? _scheduledRuns(p.id) : [];
   // In topics mode the list stands on the digest, so an empty conversation list
   // must not collapse the view — otherwise switching to Topics on a project
   // with no user chats drops you into the composer with no way back to the list.
@@ -1102,7 +1119,7 @@ function agentPanelHTML(p) {
   // empty state), not fall through to the composer.
   const _mobileListMode = mobileMode && !activeSession && !wantNew && !_resumeArmed
     && (_mobileUserConvos.length > 0 || _mobileRuns.length > 0 || _mode !== 'chats' || snapshot?.loading
-        || !window._railSourcesLoaded?.(p.id));
+        || olderChats.provider(p.id) || conversationsCache[p.id]?.length || !window._railSourcesLoaded?.(p.id));
 
   // View chrome: mobile = drill-down list + back bar; desktop = tab strip.
   let convListHTML = '', convBackBar = '', tabBar = '';
@@ -1126,11 +1143,13 @@ function agentPanelHTML(p) {
           <input type="text" class="mconv-search" id="mconv-search-${esc(p.id)}" placeholder="${_mode === 'topics' ? 'Search topics&hellip;' : _mode === 'channel' ? 'Search people&hellip;' : 'Search conversations&hellip;'}"
             spellcheck="false" value="${esc(_railQuery[p.id] || '')}" oninput="railSearch('${window.jsAttr(p.id)}', this.value)">
         </div>
+        ${_mode === 'chats' ? olderChats.filter(p.id) : ''}
         <div class="conv-list-scroll${_mode === 'topics' ? ' mconv-topics' : ''}${_mode === 'channel' ? ' mconv-channel' : ''}">${
           _mode === 'topics' ? _railTopicsHTML(p)
           : _mode === 'channel' ? _railChannelHTML(p)
           : _mobileUserConvos.length || _mobileRuns.length ? mobileUserConversationsHTML(p, _mobileUserConvos, { runs: _mobileRuns })
-          : railEmptyStateHTML(p.id, '<div class="agent-rail-empty">No conversations yet.</div>', snapshot?.loading)}</div>
+          : railEmptyStateHTML(p.id, olderChats.provider(p.id) ? '' : '<div class="agent-rail-empty">No conversations yet.</div>', snapshot?.loading)
+        }${_mode === 'chats' ? olderChats.footer(p.id) : ''}</div>
         <div class="conv-newbtn-bar">
           <button class="conv-newbtn" onclick="newAgentTab('${window.jsAttr(p.id)}')">&#43; New conversation</button>
         </div>
@@ -2218,6 +2237,7 @@ function promptDeleteConversation(projectId, csid, label) {
       if (conversationsCache[projectId]) {
         conversationsCache[projectId] = conversationsCache[projectId].filter(c => (c.claude_session_id || '') !== csid);
       }
+      removeOlderConversation(projectId, csid);
       try { refreshModalById(projectId); } catch (_) {}
     })
     .catch(() => { try { showToast('Delete failed — network error', 4000); } catch (_) {} });
@@ -3784,12 +3804,13 @@ window.closeThreadsBoard = closeThreadsBoard;
 // Deliberately does NOT reuse openProjectAtSession — its `activeAgentTab || sid`
 // fallback dumped every tap back onto the currently-open chat.
 async function openConversation(projectId, csid, mcSessionId, isLive, exactChat = false) {
+  const matches = c => (csid && (c.claude_session_id === csid || c.provider_session_id === csid))
+    || (mcSessionId && c.mc_session_id === mcSessionId);
   if (timelineEnabled() && !exactChat && projectId !== '_incognito') {
-    const row = _userInitiatedConvos(projectId, true).find(c =>
-      (csid && (c.claude_session_id === csid || c.provider_session_id === csid)) ||
-      (mcSessionId && c.mc_session_id === mcSessionId));
+    const recent = _userInitiatedConvos(projectId, true).find(matches);
+    const row = recent || findOlderConversation(projectId, matches);
     if (row && !row.off_record && !row.incognito && !_isNoiseConvoRow(row, { channel: true })
-        && openPersonTimeline(projectId, _convCharKey(row), row, isMobileChatList() && !automaticRun(projectId, row) ? null
+        && openPersonTimeline(projectId, _convCharKey(row), row, recent && isMobileChatList() && !automaticRun(projectId, row) ? null
           : { session: mcSessionId || csid, native_id: csid, live: isLive })) return;
   }
   if (!exactChat || !window.timelineWorkOpen?.(projectId)) {
@@ -3803,8 +3824,9 @@ async function openConversation(projectId, csid, mcSessionId, isLive, exactChat 
   // Native-only Codex history belongs in the normal conversation pane. Its
   // synthetic tab key is UI-only; sends carry the actual provider identity.
   if (!mcSessionId && csid) {
-    const nativeRow = (conversationsCache[projectId] || []).find(c =>
-      c.provider === 'codex' && !c.mc_session_id && c.provider_session_id === csid);
+    const matchesCodex = c => c.provider === 'codex' && !c.mc_session_id && c.provider_session_id === csid;
+    const nativeRow = (conversationsCache[projectId] || []).find(matchesCodex)
+      || findOlderConversation(projectId, matchesCodex);
     if (nativeRow) {
       const sid = `codex:${projectId}:${csid}`;
       if (!agentStatusCache[sid]) {

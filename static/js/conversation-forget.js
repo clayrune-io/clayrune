@@ -8,6 +8,8 @@
 // app's GETs arrive without the headers the server tells a person by. All three actions are
 // reversible, so the ceremony is one confirm step and no passcode.
 
+import { removeOlderConversation, restoreOlderConversations } from './conversation-older.js';
+
 const _api = () => (window.API_BASE || '');
 const _esc = s => String(s == null ? '' : s).replace(/[&<>"']/g,
   ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -210,6 +212,7 @@ async function convMemoryForget() {
   _shell('<p class="convmem-note">Forgetting&hellip;</p>');
   try {
     const res = await _call(_base(projectId, id) + '/forget', 'POST', { confirm: true });
+    removeOlderConversation(projectId, id);
     _shell(_resultHTML(res));
     _refresh(projectId);
   } catch (e) { _shell(_errorHTML(e)); }
@@ -222,6 +225,7 @@ async function convMemoryUndo(forgetId) {
   try {
     const res = await _call(`/api/project/${encodeURIComponent(projectId)}/conversations/forgotten/${
       encodeURIComponent(forgetId)}/undo`, 'POST', {});
+    if (!res.still_off_record) restoreOlderConversations(projectId, res.ids_unmarked);
     const conflicts = res.note_conflicts || [];
     const lead = res.still_off_record
       ? 'Restored. This conversation is still off the record, as it was before the forget.'

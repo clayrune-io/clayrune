@@ -1993,6 +1993,8 @@ _bp_agent.wire(
 app.register_blueprint(_bp_agent.bp)
 from mc.blueprints import agent_timeline_routes as _bp_agent_timeline  # noqa: E402
 app.register_blueprint(_bp_agent_timeline.bp)
+from mc.blueprints import conversation_pages_routes as _bp_conversation_pages  # noqa: E402
+app.register_blueprint(_bp_conversation_pages.bp)
 from mc.blueprints import split_send_routes as _bp_split_send  # noqa: E402
 app.register_blueprint(_bp_split_send.bp)
 from mc.blueprints import regular_chat_routes as _bp_regular_chat  # noqa: E402

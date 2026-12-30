@@ -209,6 +209,12 @@ the imported history. Chats you started in Clayrune keep their project and title
 For a home folder, a temporary folder or a drive root added to a Codex project,
 Clayrune counts the chats that Codex explicitly assigns to that project.
 
+In a project's **Chats** list, choose **Load older chats** at the bottom to go
+back another page. **No more chats** marks the end. If a page fails to load,
+choose **Retry**. The chats you already loaded stay in the list. Choose **All
+apps**, then an app such as **Codex** or **Claude**, to browse that app's chats.
+Choose **All apps** again to return to the combined list.
+
 **Other projects from the Codex app** shows projects already in Clayrune, folders
 Clayrune cannot add, and ChatGPT account projects without a folder on this computer.
 Search this section by project name, Clayrune name, or folder. The **Codex** filter
