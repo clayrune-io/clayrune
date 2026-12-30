@@ -153,6 +153,11 @@ ALLOWLIST: tuple[AllowlistedException, ...] = (
     AllowlistedException("mc/api_credits_plan.py", "_read_auth_status",
                          "concrete-adapter-import", 1, "API-credits owner",
                          "read the plan label through Runtime.auth_status"),
+    # Finds the claude binary to list the connectors in the user's Claude account
+    # (no inference). No other provider has them.
+    AllowlistedException("mc/claude_account_connectors.py", "_refresh",
+                         "concrete-adapter-import", 1, "account-connectors owner",
+                         "list account connectors through the provider runtime"),
 )
 
 
