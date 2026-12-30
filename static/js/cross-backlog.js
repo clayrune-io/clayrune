@@ -31,6 +31,7 @@ async function _hydrateAllBacklogs() {
 }
 
 async function openAllBacklog() {
+  window.GroupedSideMenu?.detachSubmenuScreen('__all_backlog');
   const modalId = '__all_backlog';
   if (openModals.has(modalId)) {
     const entry = openModals.get(modalId);

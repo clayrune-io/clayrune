@@ -269,6 +269,7 @@ async function importFromProject(projectId) {
 // ── Shared Rules Editor (Header-level) ──────────────────────────────────────
 
 async function openSharedRulesEditor() {
+  window.GroupedSideMenu?.detachSubmenuScreen('__shared_rules');
   const modalId = '__shared_rules';
   if (openModals.has(modalId)) {
     const entry = openModals.get(modalId);
@@ -332,6 +333,7 @@ async function saveSharedRulesGlobal() {
     for (const k of Object.keys(rulesLoaded)) {
       rulesLoaded[k].shared_rules = text;
     }
+    window.GroupedSideMenu?.submenuTextSaved(el, text);
     flashSaved('shared-rules-global-saved');
   } catch(e) { alert('Failed to save shared rules'); }
 }

@@ -1862,7 +1862,7 @@ function renderSidebarProjects() {
   const tag = grouped ? 'button' : 'div';
   const dot = tag === 'button' ? 'span' : 'div';
   container.innerHTML = projects.map(p =>
-    `<${tag} class="sidebar-project" onclick="openProjectModal('${window.jsAttr(p.id)}')">
+    `<${tag} class="sidebar-project"${grouped ? ` title="${esc(p.name || p.id)}" aria-label="${esc(p.name || p.id)}"` : ''} onclick="openProjectModal('${window.jsAttr(p.id)}')">
       <${dot} class="sp-dot" style="background:${statusColors[p.status] || 'var(--text-faint)'}"></${dot}>
       <span class="sp-name">${esc(p.name || p.id)}</span>
     </${tag}>`
@@ -2618,9 +2618,10 @@ document.addEventListener('keydown', (e) => {
     closeMobileDrawer();
     return;
   }
-  if (e.key === 'Escape' && focusedModalId && !window.__mcPopout && !document.querySelector('.mermaid-viewer-overlay')
+  if (e.key === 'Escape' && !window.__mcPopout && !document.querySelector('.mermaid-viewer-overlay')
       && !document.body.classList.contains('pd-drag-active')) {
-    closeModalById(focusedModalId);
+    if (window.GroupedSideMenu?.submenuEscape()) return;
+    if (focusedModalId) closeModalById(focusedModalId);
   }
 });
 
