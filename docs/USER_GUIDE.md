@@ -254,12 +254,13 @@ the toolbar.
 
 Open **Settings → Appearance → Interface → Side menu** and choose **Classic** or **Grouped**. Classic is the default. The choice applies immediately and is saved in this browser.
 
-**Grouped** shows **Home**, **Inbox** with an unread count, and **Agents**. Under **Workspace**, open **Work**, **The Desk**, or **Tools**. Recent projects are below Workspace. **Learn** and **Settings** are pinned at the bottom. On desktop, use the button by the Clayrune logo to collapse the rail. Hover or move focus into the collapsed rail to see its labels.
+**Grouped** shows **Home**, **Inbox** with an unread count, and **Agents**. Under **Workspace**, open **Work**, **The Desk**, or **Tools**. Recent projects are below Workspace. **Learn** and **Settings** are pinned at the bottom. On desktop, the button by the Clayrune logo switches between the full menu and the icon rail. Hover over a rail entry to see its name. Your browser remembers the rail setting.
 
 - **Work** contains Tasks, Schedules, Run calendar, Run history, Processes, and Usage report.
 - **Tools** contains Skills, Connected tools (MCP servers), Personas, Shared rules, Passwords & keys (Vault), and Media.
 - **Agents → Agent teams** opens Hivemind. **Home → Incognito chat** starts a scratch chat. **Settings → Backup & restore** opens Backup, Restore, and Import project. **Settings → System → Server** has Power. **Settings → Help** has Send feedback.
-- The command palette still recognizes names such as **Backlog**, **Automation**, **Hivemind**, and **Vault**. Work and Tools follow the desktop Windows or Pages preference.
+- On desktop, **Work** and **Tools** open a single column beside the menu. Use the up and down arrow keys to move through its items. An item opens its screen next to that column. Press **Esc** to close the screen, then **Esc** again to close the column and return focus to its button. In **Windows** mode you can drag or resize the screen to detach it. In **Pages** mode the screen fills the space to the right of the column.
+- The command palette still recognizes names such as **Backlog**, **Automation**, **Hivemind**, and **Vault**. It opens their screens directly.
 
 **Classic** uses an always-visible left rail (52 px collapsed, hover to expand). Its navigation includes:
 

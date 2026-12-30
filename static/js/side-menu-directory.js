@@ -12,6 +12,16 @@ export function destinationRow(entry, action) {
   </button>`;
 }
 
+export function destinationGroups(id, renderRow) {
+  const sections = new Map();
+  for (const child of destinations.filter(item => item.parent === id)) {
+    if (!sections.has(child.section)) sections.set(child.section, []);
+    sections.get(child.section).push(child);
+  }
+  return [...sections].map(([label, children]) => `<section class="side-directory-section">
+    <h3>${esc(label)}</h3><div class="settings-group">${children.map(renderRow).join('')}</div></section>`);
+}
+
 export function openSideMenuDirectory(id) {
   const entry = destinations.find(item => item.id === id && item.opener === 'openSideMenuDirectory');
   if (!entry) return;
@@ -23,14 +33,7 @@ export function openSideMenuDirectory(id) {
     return;
   }
 
-  const sections = new Map();
-  for (const child of destinations.filter(item => item.parent === id)) {
-    if (!sections.has(child.section)) sections.set(child.section, []);
-    sections.get(child.section).push(child);
-  }
-  const groups = [...sections].map(([label, children]) => `<section class="side-directory-section">
-    <h3>${esc(label)}</h3><div class="settings-group">${children.map(child => destinationRow(child,
-      `GroupedSideMenu.open('${child.id}', this)`)).join('')}</div></section>`);
+  const groups = destinationGroups(id, child => destinationRow(child, `GroupedSideMenu.open('${child.id}', this)`));
   const middle = Math.ceil(groups.length / 2);
 
   const win = document.createElement('div');

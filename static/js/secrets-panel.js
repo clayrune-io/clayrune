@@ -27,6 +27,7 @@ function _secTimeAgo(iso) {
 }
 
 async function openSecretsVault() {
+  window.GroupedSideMenu?.detachSubmenuScreen('__secrets');
   const modalId = '__secrets';
   if (openModals.has(modalId)) {
     const entry = openModals.get(modalId);

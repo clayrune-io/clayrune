@@ -30,7 +30,10 @@ const notice = { id: 'orchard-notice', project_id: 'orchard', project_name: 'Orc
   session_id: 'harvest-chat', title: 'Harvest plan is ready', ts: 1798549200, kind: 'turn_complete' };
 const responses = new Map([
   ['/api/config', config], ['/api/projects', [...projects, { ...projects[0], id: '_incognito', name: 'Incognito', _is_incognito_project: true }]],
-  ['/api/domains', []], ['/api/schedules', []], ['/api/processes', []], ['/api/history', []],
+  ['/api/domains', []], ['/api/schedules', [{ id: 'orchard-reminder', project_id: 'orchard',
+    task: 'Check the volunteer roster', schedule_type: 'daily', time: '09:00', enabled: true }]],
+  ['/api/processes', []], ['/api/history', []],
+  ['/api/skills', [{ name: 'harvest-checklist', description: 'Review volunteer roles and equipment.' }]],
   ['/api/notifications', { unread: 3, items: [notice] }], ['/api/floor', { rooms: [], quiet: [], bench: [] }],
   ['/api/project/orchard/session/harvest-chat/reconstruct', { task: 'Check the harvest plan', log_lines: [] }],
   ['/api/project/orchard/backlog', [task]],
@@ -81,8 +84,11 @@ async function exercise(width) {
   page.setDefaultTimeout(7000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.stack || error.message));
-  const snap = async name => { if (shots) await page.screenshot({ path: resolve(shots, `${name}.png`), animations: 'disabled' }); };
+  const snap = async name => {
+    if (shots && width !== 1000) await page.screenshot({ path: resolve(shots, `${name}.png`), animations: 'disabled' });
+  };
   const modal = id => page.locator(`[data-modal-id="${id}"]`);
+  const settings = modal('__settings');
   const shown = async (selector, why) => {
     const loc = typeof selector === 'string' ? page.locator(selector) : selector;
     await loc.waitFor({ state: 'visible' }).catch(cause => { throw new Error(`${width}px ${why}`, { cause }); });
@@ -107,6 +113,200 @@ async function exercise(width) {
     await modal(id).waitFor({ state: 'hidden' });
   };
   const reached = new Set();
+  const submenu = page.locator('#side-menu-submenu');
+  const sidebar = page.locator('#sidebar');
+  const subrow = id => submenu.locator(`[data-destination="${id}"]`);
+  const menuRoot = id => menu.locator(`[data-nav="${id}"]`);
+  const attached = id => modal(id).and(page.locator('.side-menu-attached'));
+  const assertFocus = async loc => assert.ok(await loc.evaluate(el => el === document.activeElement));
+  const openAppearance = async section => {
+    await settings.getByRole('button', { name: /^Appearance/ }).click();
+    await settings.locator('.settings-sub-title').getByText(section, { exact: true }).click();
+  };
+  const chooseSurfaceStyle = async label => {
+    await go('settings');
+    await openAppearance('Theme & display');
+    await settings.getByRole('button', { name: label, exact: true }).click();
+    await close('__settings');
+  };
+  const assertAttached = async (id, pages = false) => {
+    const surface = await shown(attached(id), `${id} attaches to the submenu`);
+    const [column, win] = await Promise.all([submenu.boundingBox(), surface.boundingBox()]);
+    assert.equal(win.x, column.x + column.width, 'attached screen meets the submenu edge');
+    assert.equal(win.y, column.y, 'attached screen starts at the submenu top');
+    assert.ok(win.x + win.width <= width, 'attached screen fits the viewport');
+    if (pages) {
+      assert.equal(win.x + win.width, width, 'Pages fills the remaining width');
+      assert.equal(win.y + win.height, column.y + column.height, 'Pages fills the remaining height');
+    }
+    return surface;
+  };
+  const assertColumn = async () => {
+    const [column, rail, header] = await Promise.all([submenu.boundingBox(), sidebar.boundingBox(), page.locator('.header').boundingBox()]);
+    assert.equal(column.x, rail.x + rail.width, 'submenu meets the menu edge');
+    assert.equal(column.y, header.y + header.height, 'submenu starts below the header');
+    assert.equal(column.y + column.height, 900, 'submenu extends to the bottom of the viewport');
+    const rows = await submenu.locator('[data-destination]').evaluateAll(elements =>
+      elements.map(el => ({ left: el.getBoundingClientRect().left, top: el.getBoundingClientRect().top })));
+    assert.equal(rows.length, 6);
+    for (const [i, row] of rows.entries()) {
+      assert.equal(row.left, rows[0].left, 'items share one column');
+      if (i) assert.ok(row.top > rows[i - 1].top, 'items are in top-to-bottom order');
+    }
+    assert.equal(await submenu.locator('.modal-window-controls, .mc-resize-handle').count(), 0);
+    assert.ok(await page.evaluate(() => ![...openModals.keys()].some(id => id.startsWith('__side_menu_'))));
+  };
+
+  async function exerciseDesktopMenu() {
+    const toggle = page.locator('#grouped-sidebar-toggle');
+    await page.getByRole('button', { name: 'Collapse side menu' }).click();
+    assert.equal((await sidebar.boundingBox()).width, 52, 'one real click shrinks the rail');
+    await assertFocus(toggle);
+    assert.ok(await toggle.evaluate(el => el.matches(':hover')), 'the pointer stays on the toggle');
+    assert.deepEqual(await menu.locator('button').evaluateAll(buttons => buttons.filter(button => !button.title).map(el => el.outerHTML)), [],
+      'every rail entry has a tooltip');
+    await shown(menuRoot('inbox').locator('.side-menu-unread'), 'unread badge while collapsed');
+    await snap('menu-shrunk-1440');
+    await page.reload();
+    await shown(menuRoot('work'), 'grouped menu restored on reload');
+    assert.equal((await sidebar.boundingBox()).width, 52, 'rail stays shrunk after reload');
+
+    await go('work');
+    await assertColumn();
+    await assertFocus(subrow('backlog'));
+    await page.keyboard.press('ArrowDown');
+    await assertFocus(subrow('scheduler'));
+    await page.keyboard.press('ArrowUp');
+    await assertFocus(subrow('backlog'));
+    await page.keyboard.press('Escape');
+    await submenu.waitFor({ state: 'hidden' });
+    await assertFocus(menuRoot('work'));
+    assert.equal((await sidebar.boundingBox()).width, 52, 'keyboard focus keeps the rail shrunk');
+
+    await page.getByRole('button', { name: 'Expand side menu' }).click();
+    assert.equal((await sidebar.boundingBox()).width, width === 1000 ? 200 : 238);
+    await go('work');
+    await assertColumn();
+    await snap('work-submenu-1440');
+    await go('tools');
+    assert.equal(await submenu.locator('h2').textContent(), 'Tools', 'the other root swaps menus');
+    await go('tools');
+    await submenu.waitFor({ state: 'hidden' });
+    await go('work');
+    await page.mouse.click(width - 10, 90);
+    await submenu.waitFor({ state: 'hidden' });
+
+    await go('work');
+    await subrow('scheduler').click();
+    await assertAttached('__scheduler');
+    assert.equal(await subrow('scheduler').getAttribute('aria-current'), 'true');
+    await modal('__scheduler').getByText('Check the volunteer roster', { exact: false }).first().waitFor();
+    await snap('work-schedules-1440');
+    await subrow('calendar').click();
+    await modal('__scheduler').waitFor({ state: 'hidden' });
+    await assertAttached('__calendar');
+    await page.keyboard.press('Escape');
+    await modal('__calendar').waitFor({ state: 'hidden' });
+    await assertFocus(subrow('calendar'));
+    await page.keyboard.press('Escape');
+    await submenu.waitFor({ state: 'hidden' });
+    await assertFocus(menuRoot('work'));
+
+    await page.locator('#sidebar .sidebar-project').getByText('Orchard Club', { exact: true }).click();
+    await shown(modal('orchard'), 'project behind the menus');
+    await go('tools');
+    await subrow('skills').click();
+    const skills = await assertAttached('__extensions');
+    await skills.locator('.ext-tab.active[data-tab="skills"]').waitFor();
+    await skills.getByText('harvest-checklist', { exact: true }).first().waitFor();
+    await snap('tools-skills-1440');
+    const original = await skills.elementHandle();
+    await subrow('mcp').click();
+    await skills.locator('.ext-tab.active[data-tab="mcp"]').waitFor();
+    await subrow('personas').click();
+    await skills.locator('.ext-tab.active[data-tab="personas"]').waitFor();
+    assert.ok(await original.evaluate(el => el.isConnected), 'the shared screen switches tabs in place');
+    await skills.locator('.ext-tab[data-tab="skills"]').click();
+    assert.equal(await subrow('skills').getAttribute('aria-current'), 'true', 'internal tab changes update the selected item');
+    // The project extends below the attached screen. Click its exposed frame.
+    const project = await modal('orchard').boundingBox();
+    await page.mouse.click(project.x + project.width - 15, project.y + project.height - 15);
+    assert.equal(await modal('orchard').evaluate(el => el.classList.contains('focused')), true);
+    await shown(submenu, 'another window can take focus while the submenu stays open');
+    assert.equal(await attached('__extensions').count(), 1);
+    await close('orchard');
+
+    await subrow('shared-rules').click();
+    await assertAttached('__shared_rules');
+    // Simulate a close confirmation in the fixture because these destinations
+    // currently don't prompt when they close. The navigation uses real clicks.
+    await page.evaluate(() => {
+      const close = window.closeModalById;
+      window.closeModalById = id => {
+        if (id === '__shared_rules') {
+          if (!confirm('Discard unsaved changes?')) return;
+          window.closeModalById = close;
+        }
+        close(id);
+      };
+    });
+    const dismiss = page.waitForEvent('dialog').then(async dialog => {
+      assert.equal(dialog.message(), 'Discard unsaved changes?');
+      await dialog.dismiss();
+    });
+    await Promise.all([dismiss, subrow('skills').click()]);
+    await assertAttached('__shared_rules');
+    assert.equal(await subrow('shared-rules').getAttribute('aria-current'), 'true');
+    assert.equal(await modal('__extensions').count(), 0, 'a declined close prevents replacement');
+    const accept = page.waitForEvent('dialog').then(dialog => dialog.accept());
+    await Promise.all([accept, subrow('skills').click()]);
+    await modal('__shared_rules').waitFor({ state: 'hidden' });
+
+    const header = await attached('__extensions').locator('.modal-header').boundingBox();
+    await page.mouse.move(header.x + 60, header.y + 14);
+    await page.mouse.down();
+    await page.mouse.move(header.x + 74, header.y + 104, { steps: 6 });
+    await page.mouse.up();
+    assert.equal(await attached('__extensions').count(), 0, 'dragging detaches the screen');
+    assert.ok((await modal('__extensions').boundingBox()).y > header.y);
+    const moved = await modal('__extensions').elementHandle();
+    await subrow('skills').click();
+    await assertAttached('__extensions');
+    assert.ok(await moved.evaluate(el => el.isConnected), 'an existing floating screen attaches in place');
+    const grip = await attached('__extensions').locator('.mc-resize-s').boundingBox();
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2 - 45, { steps: 6 });
+    await page.mouse.up();
+    assert.equal(await attached('__extensions').count(), 0, 'resizing detaches the screen');
+    await subrow('skills').click();
+    await skills.locator('.modal-minimize').click();
+    assert.equal(await attached('__extensions').count(), 0, 'minimizing detaches the screen');
+    await shown('#chip-__extensions', 'the minimized screen uses its normal tray chip');
+    await subrow('skills').click();
+    await assertAttached('__extensions');
+    await close('__extensions');
+    await shown(submenu, 'X closes the screen and leaves the submenu');
+    assert.equal(await subrow('skills').getAttribute('aria-current'), null);
+    await go('tools');
+
+    await chooseSurfaceStyle('Pages');
+    await go('work');
+    await subrow('scheduler').click();
+    await assertColumn();
+    await assertAttached('__scheduler', true);
+    await page.getByRole('button', { name: 'Collapse side menu' }).click();
+    await assertColumn();
+    await assertAttached('__scheduler', true);
+    await page.getByRole('button', { name: 'Expand side menu' }).click();
+    await page.keyboard.press('Control+k');
+    await page.locator('#cmd-input').fill('Automation');
+    await page.locator('#cmd-results').getByText('Schedules', { exact: true }).click();
+    assert.equal(await attached('__scheduler').count(), 0, 'the command palette opens the ordinary screen');
+    await close('__scheduler');
+    await go('work');
+    await chooseSurfaceStyle('Windows');
+  }
 
   try {
     await page.goto(origin);
@@ -123,9 +323,7 @@ async function exercise(width) {
       await snap('classic-1440');
       await page.locator('#sidebar [data-nav="settings"]').click();
     } else await page.locator('#bottom-tab-bar [data-nav="you"]').click();
-    const settings = modal('__settings');
-    await settings.getByRole('button', { name: /^Appearance/ }).click();
-    await settings.locator('.settings-sub-title').getByText('Interface', { exact: true }).click();
+    await openAppearance('Interface');
     await settings.getByRole('button', { name: 'Grouped', exact: true }).click();
     await settings.locator('button[aria-pressed="true"]').getByText('Grouped').waitFor();
     await close('__settings');
@@ -179,15 +377,7 @@ async function exercise(width) {
     assert.deepEqual(lowContrast, [], 'selected menu text passes 4.5:1 in every built-in tone and accent');
     await snap(phone ? 'drawer-412' : 'menu-1440');
     if (phone) { await drawer.getByRole('button', { name: 'Close menu' }).click(); await page.waitForFunction(() => !_mcSuppressPop); }
-    else {
-      await page.getByRole('button', { name: 'Collapse side menu' }).click();
-      await page.mouse.move(900, 90);
-      await page.locator('#grouped-sidebar-toggle').blur();
-      await page.waitForFunction(() => document.getElementById('sidebar').getBoundingClientRect().width === 52);
-      await menu.locator('[data-nav="dashboard"]').focus();
-      await page.waitForFunction(() => document.getElementById('sidebar').getBoundingClientRect().width === 238);
-      await page.getByRole('button', { name: 'Expand side menu' }).click();
-    }
+    else await exerciseDesktopMenu();
     await go('dashboard');
     await go('inbox');
     await page.locator(`${phone ? '#mobile-inbox .mib-row' : '#desktop-inbox-list .dib-row'}[data-id="${notice.id}"]`).click();
@@ -217,19 +407,13 @@ async function exercise(width) {
     for (const id of ['work', 'tools']) {
       const parent = registry.get(id).modal;
       await go(id);
-      if (!phone) {
-        assert.ok((await modal(parent).boundingBox()).x > 238, 'Windows floats over the dashboard');
-        await page.evaluate(() => setSurfaceMode('pages'));
-        assert.equal(Math.round((await modal(parent).boundingBox()).x), 238, 'Pages docks beside the grouped rail');
-        await snap(`${id}-1440`);
-      }
       const leaves = records.filter(entry => entry.parent === id);
       assert.equal(leaves.length, 6);
       for (const leaf of leaves) {
-        const row = modal(parent).locator(`[data-destination="${leaf.id}"]`);
+        const row = phone ? modal(parent).locator(`[data-destination="${leaf.id}"]`) : subrow(leaf.id);
         assert.equal(await row.getByText(leaf.label, { exact: true }).count(), 1);
         await row.click();
-        const opened = await shown(modal(leaf.modal), `${leaf.label} opened its real surface`);
+        const opened = phone ? await shown(modal(leaf.modal), `${leaf.label} opened its real surface`) : await assertAttached(leaf.modal);
         if (!phone) assert.equal(await menu.locator('[aria-current="page"]').getAttribute('data-nav'), id);
         if (leaf.modal === '__extensions') await opened.locator(`.ext-tab.active[data-tab="${leaf.id}"]`).waitFor();
         if (phone && leaf.id === 'backlog') {
@@ -251,8 +435,8 @@ async function exercise(width) {
         if (phone) assert.ok(await row.evaluate(el => el === document.activeElement), `${leaf.label} returned focus to its row`);
         reached.add(leaf.id);
       }
-      await (phone ? back(parent) : close(parent));
-      if (!phone) await page.evaluate(() => setSurfaceMode('windows'));
+      if (phone) await back(parent);
+      else await go(id);
     }
 
     await go('settings');
@@ -313,19 +497,21 @@ async function exercise(width) {
       await tour.locator('.wt-title').getByText(title, { exact: true }).waitFor();
       if (title.includes('Hivemind')) await shown(modal('__floor').locator('[data-destination="hivemind"]'), 'tour opens the Floor to show Agent teams');
     }
-    if (!phone) await shown(modal('__side_menu_work').locator('[data-destination="scheduler"]'), 'tour opens Work to show Schedules');
+    if (!phone) await shown(subrow('scheduler'), 'tour opens Work to show Schedules');
     await tour.getByRole('button', { name: 'Skip', exact: true }).click();
+    if (!phone) await submenu.waitFor({ state: 'hidden' });
 
     await go('learn');
     await modal('__learn').locator('[data-lesson="timer-v1"] .lrn-card-go').click();
     await page.locator('.lrn-copy').getByText(/“Work”, then “Schedules”/).waitFor();
     await go('work');
-    await modal('__side_menu_work').locator('[data-destination="scheduler"]').click();
+    await (phone ? modal('__side_menu_work').locator('[data-destination="scheduler"]') : subrow('scheduler')).click();
     await shown(modal('__scheduler'), 'timer lesson opens Schedules from Work');
     await page.locator('.lrn-copy').getByText(/Add Schedule/).waitFor();
     await back('__scheduler');
     await page.evaluate(() => LearnEngine.leave(true));
-    await close('__side_menu_work');
+    if (phone) await close('__side_menu_work');
+    else await go('work');
 
     await page.goto(`${origin}/?project=orchard&session=harvest-chat`);
     await page.waitForFunction(() => window.GroupedSideMenu?.enabled());
@@ -340,8 +526,7 @@ async function exercise(width) {
       await page.getByRole('button', { name: 'Collapse side menu' }).click();
     }
     await go('settings');
-    await settings.getByRole('button', { name: /^Appearance/ }).click();
-    await settings.locator('.settings-sub-title').getByText('Interface', { exact: true }).click();
+    await openAppearance('Interface');
     await settings.getByRole('button', { name: 'Classic', exact: true }).click();
     await settings.locator('button[aria-pressed="true"]').getByText('Classic').waitFor();
     await close('__settings');
@@ -355,7 +540,7 @@ async function exercise(width) {
 
 try {
   browser = await chromium.launch();
-  const results = await Promise.allSettled([exercise(1440), exercise(412)]);
+  const results = await Promise.allSettled([exercise(1440), exercise(1000), exercise(412)]);
   const failures = results.filter(result => result.status === 'rejected').map(result => result.reason);
   if (failures.length) throw new AggregateError(failures, 'Grouped side menu smoke failed');
   assert.deepEqual(disallowed, [], 'opening a screen must not mutate fixture projects, schedules, config or archives');

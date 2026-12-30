@@ -1,6 +1,8 @@
 import { destinations } from './side-menu-destinations.js';
 import { destinationIcon, destinationRow, openSideMenuDirectory } from './side-menu-directory.js';
 import { backFromPhoneChild, closePhoneChild, openedPhoneChild, openOverPhoneCaller, phoneChildIsProject, popPhoneChild, pushPhoneProject } from './side-menu-phone-back.js';
+import { activeSubmenu, detachSubmenuScreen, openSubmenu, openSubmenuItem, resetSubmenu, showTourSubmenu,
+  submenuEscape, submenuScreenClosed, updateSubmenuTab } from './side-menu-submenu.js';
 
 const modeKey = 'mc_side_menu';
 const collapseKey = 'mc_side_menu_collapsed';
@@ -18,8 +20,10 @@ function menuButton(entry, drawer) {
   const svg = drawer ? 'mdi-svg' : 'si-svg';
   const label = drawer ? 'mdi-label' : 'si-label';
   const badge = entry.id === 'inbox' ? '<span class="side-menu-unread" hidden></span>' : '';
+  const tooltip = drawer ? '' : ` title="${esc(entry.label)}"`;
+  const submenu = !drawer && entry.opener === 'openSideMenuDirectory' ? ' aria-expanded="false" aria-controls="side-menu-submenu"' : '';
   return `<button type="button" class="${row} side-menu-button" data-nav="${entry.id}"
-    aria-label="${esc(entry.label)}" onclick="GroupedSideMenu.open('${entry.id}', this)">
+    aria-label="${esc(entry.label)}"${tooltip}${submenu} onclick="GroupedSideMenu.open('${entry.id}', this)">
     <span class="${icon}">${destinationIcon(entry.icon, svg)}</span><span class="${label}">${esc(entry.label)}</span>${badge}</button>`;
 }
 
@@ -46,6 +50,7 @@ function renderDashboardLinks() {
 
 function setMode(mode, refreshSettings = true) {
   const grouped = mode === 'grouped';
+  if (!grouped) resetSubmenu();
   document.body.classList.toggle('grouped-side-menu', grouped);
   const sidebar = document.getElementById('sidebar');
   const recent = document.getElementById('sidebar-projects');
@@ -116,7 +121,7 @@ function syncActive() {
     const parent = ordered.find(([id, item]) => !item.minimized && byModal(id));
     if (parent) entry = byModal(parent[0]);
   }
-  const id = _mcInboxOpen ? 'inbox' : entry?.parent || entry?.id || 'dashboard';
+  const id = _mcInboxOpen ? 'inbox' : activeSubmenu() || entry?.parent || entry?.id || 'dashboard';
   document.querySelectorAll(`${twoMenus} [data-nav]`).forEach(button => {
     const active = button.dataset.nav === id;
     button.classList.toggle('active', active);
@@ -162,7 +167,10 @@ function open(id, source) {
     else takeDrawer(id === 'settings' || id === 'inbox' ? id : 'surface');
   }
   const opener = phone() && entry.phoneOpener ? entry.phoneOpener : entry.opener;
-  return openOverPhoneCaller(entry.modal, source, () => window[opener](...(entry.args || [])));
+  const launch = () => window[opener](...(entry.args || []));
+  if (!phone() && source?.closest('#side-menu-submenu')) return openSubmenuItem(entry, source, launch);
+  if (!phone() && opener === 'openSideMenuDirectory') return openSubmenu(entry, source);
+  return openOverPhoneCaller(entry.modal, source, launch);
 }
 
 function actionButton(id) {
@@ -212,10 +220,12 @@ function target(id) {
   return document.querySelector(`${phone() ? '#mobile-drawer' : '#sidebar'} ${twoMenus} [data-nav="${root}"]`);
 }
 
-window.openSideMenuDirectory = openSideMenuDirectory;
+window.openSideMenuDirectory = id => phone() ? openSideMenuDirectory(id) : openSubmenu(byId.get(id));
 window.GroupedSideMenu = {
   enabled, setMode, toggleCollapsed, open, openProject, syncProjects, syncUnread, syncActive,
   actionButton, actionRow, backupRow, appearanceRow, paletteActions, target, drawerOpened, drawerClosed,
   openedPhoneChild, closePhoneChild, popPhoneChild, backFromPhoneChild, phoneChildIsProject, pushPhoneProject,
+  detachSubmenuScreen, submenuEscape, submenuScreenClosed, updateSubmenuTab,
+  showTourWork: () => showTourSubmenu(byId.get('work')),
 };
 if (localStorage.getItem(modeKey) === 'grouped') setMode('grouped', false);

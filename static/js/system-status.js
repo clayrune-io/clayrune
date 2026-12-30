@@ -1186,6 +1186,7 @@ function _ubReportOpen() {
 }
 
 function openUsageReport() {
+  window.GroupedSideMenu?.detachSubmenuScreen('__usage_report');
   const modalId = '__usage_report';
   // Review finding #7 (carried over): refresh unconditionally on every open/
   // reopen, not just the first — a stale Breakdown sitting behind a restored

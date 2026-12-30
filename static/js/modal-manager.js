@@ -396,6 +396,7 @@ function closeModalById(modalId) {
   const chip = document.getElementById('chip-' + modalId);
   if (chip) chip.remove();
   openModals.delete(modalId);
+  window.GroupedSideMenu?.submenuScreenClosed(modalId);
   window._syncMaximizedBodyClass && window._syncMaximizedBodyClass();
 
   if (entry.projectId && !modalId.startsWith('__')) {
@@ -986,6 +987,7 @@ async function deleteProject(projectId) {
 function minimizeModal(modalId) {
   const entry = openModals.get(modalId);
   if (!entry) return;
+  window.GroupedSideMenu?.detachSubmenuScreen(modalId);
   entry.minimized = true;
   entry.savedScrollTop = entry.element.querySelector('.modal-scroll-body')?.scrollTop || 0;
   entry.element.classList.add('minimized');

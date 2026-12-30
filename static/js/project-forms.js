@@ -269,6 +269,7 @@ async function importFromProject(projectId) {
 // ── Shared Rules Editor (Header-level) ──────────────────────────────────────
 
 async function openSharedRulesEditor() {
+  window.GroupedSideMenu?.detachSubmenuScreen('__shared_rules');
   const modalId = '__shared_rules';
   if (openModals.has(modalId)) {
     const entry = openModals.get(modalId);

@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-29] - Desktop grouped side menu opens submenus (MC-1321)
+
+- In the grouped desktop menu, Work and Tools open a single column beside the sidebar. Their screens open alongside it and follow the Windows or Pages preference.
+- The collapse button keeps the sidebar at icon width until you expand it again. The unread badge and entry tooltips stay available in the rail.
+
 ## [2026-12-29] - Optional grouped side menu (MC-1321)
 
 - Choose **Grouped** under **Settings → Appearance → Interface → Side menu** to organize desktop and phone navigation into Work and Tools. Classic is the default. The choice applies immediately on the current device.
