@@ -35,13 +35,17 @@ Code does everything that has a right answer. The model does only judgment.
 2. **The model cannot act.** Chat text is untrusted. It goes only through
    `agent_runtime.run_text_transform` (no tools, no MCP), and the reply is data:
    parsed strictly, IDs checked against the inventory, text length-limited.
-3. **The user's main engine does the reading** (Ron, 2026-12-29). A Codex user's
-   chats are read by Codex, a Claude user's by Claude, so a one-engine history
-   never leaves its provider. With both, the preselected engine is the user's
-   default one. The user can switch to any engine that is signed in. The window
-   does not ship until this works on both Claude and Codex. The window says how
-   many chats will be read and that excerpts go to that provider, including
-   excerpts from chats held with the other one. Nothing is sent before the click.
+3. **The engine the user works with now reads all of the history**, whichever
+   engine each chat came from (Ron, 2026-12-29). Someone who switched from Claude
+   to Codex yesterday has a Claude history and wants Codex to sort it. Old chats
+   are read from disk, so the old engine need not be signed in or installed.
+   Preselect the default engine set in Clayrune. On a new install with none set,
+   use the signed-in engine; with several, the one with the most recent chat,
+   not the one with the most chats. The user can switch before starting.
+   The window says how many chats will be read and which provider gets the
+   excerpts, naming the other provider's chats when there are any. It is one
+   line, not an extra step. Nothing is sent before the click.
+   The window does not ship until this works on both Claude and Codex.
 4. **Secrets are removed from cards** before they are sent.
 5. **Without a model it still works.** Recorded facts and folder grouping give
    the result; the model step only improves it. A failed or refused call says so.
