@@ -30,7 +30,8 @@ if str(PROJECT_ROOT) not in sys.path:
 import mc.agent_runtime as agent_runtime_mod  # noqa: E402
 
 
-def _write_codex_rollout(root, thread_id, cwd, messages, dt='2026-09-07T12-53-28'):
+def _write_codex_rollout(root, thread_id, cwd, messages, dt='2026-09-07T12-53-28',
+                         *, source='cli', originator='codex-tui'):
     """Same fixture shape as tests/test_provider_runtimes.py — kept local
     (not imported) since these are two independent test modules and the
     shape is small; both were verified against a live codex-cli 0.153.4
@@ -43,8 +44,8 @@ def _write_codex_rollout(root, thread_id, cwd, messages, dt='2026-09-07T12-53-28
     lines = [json.dumps({
         'timestamp': f'{dt}Z', 'ordinal': 0, 'type': 'session_meta',
         'payload': {'session_id': thread_id, 'id': thread_id, 'cwd': cwd,
-                    'originator': 'codex_exec', 'cli_version': '0.153.4',
-                    'source': 'exec'},
+                    'originator': originator, 'cli_version': '0.153.4',
+                    'source': source},
     })]
     for i, (role, text) in enumerate(messages, start=1):
         block_type = 'input_text' if role == 'user' else 'output_text'
@@ -332,3 +333,97 @@ def test_live_codex_session_status_join(client, tmp_path):
     assert codex_rows[0]['waiting_for_question'] is True
     status_rows = http.get('/api/project/proj1/agent/status').get_json()['sessions']
     assert status_rows[0]['provider_session_id'] == thread_id
+
+
+def test_desktop_project_rows_use_assignment_title_and_recency(client, tmp_path, monkeypatch):
+    import os
+    import sqlite3
+    from contextlib import closing
+
+    from mc.blueprints import agent_routes as ar
+    from mc.codex_project_catalog import read_catalog
+    from mc.codex_project_membership import ProjectMembership
+    from tests.test_desktop_app_projects import _database, _local
+
+    http, project = client
+    original, current = tmp_path / 'original', tmp_path / 'current'
+    original.mkdir()
+    current.mkdir()
+    root = tmp_path / 'codex_sessions'
+    assigned = 'd0291104-c2a2-4b6e-8274-e192cc18305f'
+    owned = '864878c6-1246-4d25-8f15-dd0aa801402a'
+    locals_ = _local(('Target', project), ('Another app project', project), ('Other', current))
+    assignments = {assigned: {'projectId': 'id-0', 'projectKind': 'local'},
+                   owned: {'projectId': 'id-2', 'projectKind': 'local'}}
+    _database(tmp_path, ('local-projects', locals_), ('thread-project-assignments', assignments))
+
+    def rollout(native_id, workspace, first, last='', mtime=1000, **meta):
+        path = _write_codex_rollout(root, native_id, str(workspace),
+                                     [('user', text) for text in (first, last) if text], **meta)
+        os.utime(path, (mtime, mtime))
+
+    rollout(assigned, original, 'initial user text', '<turn_aborted> Interrupted </turn_aborted>', mtime=800)
+    rollout('moved-out', project, 'old workspace chat')
+    rollout('plain', project, '&#x20;typed &amp; saved', '<send_user_message_question_reply> [{}]')
+    rollout(owned, project, 'Owned opening', 'Keep this Clayrune label',
+            source='exec', originator='codex_exec', mtime=950)
+    rollout('review', project, 'review', mtime=1300)
+    rollout('blank', project, '', mtime=700)
+    rollout('opening', project, 'The following is the Codex agent history added since your last approval',
+            mtime=1300)
+    rollout('child', project, 'child output', mtime=1300)
+    rollout('helper', project, 'internal helper', source={'subagent': 'review'}, mtime=1300)
+    rollout('exec', project, 'script output', source='exec', originator='codex_exec', mtime=1300)
+
+    with closing(sqlite3.connect(tmp_path / 'state_5.sqlite')) as db:
+        db.executescript('''
+            CREATE TABLE threads (id TEXT, cwd TEXT, name TEXT, recency_at_ms INTEGER, thread_source TEXT);
+            CREATE TABLE thread_spawn_edges (child_thread_id TEXT);
+            INSERT INTO thread_spawn_edges VALUES ('child');
+        ''')
+        db.executemany('INSERT INTO threads VALUES (?, ?, ?, ?, ?)', [
+            (assigned, str(current), 'Recorded &amp; saved', 1_200_000, 'user'),
+            (owned, str(current), 'Never replace Clayrune label', 0, 'user'),
+            ('review', str(project), 'Generated review', 1_350_000, 'guardian_review'),
+            ('blank', str(project), '', 0, 'user'),
+            ('moved-out', str(current), 'Moved to current folder', 950_000, 'user'),
+        ])
+        db.commit()
+    _write_log(tmp_path, 'proj1', [_codex_entry('clayrune-owned', owned, '2026-09-07T12:00:00Z',
+                                              'Owned opening', 'Owned summary')])
+
+    rt = agent_runtime_mod.CodexRuntime()
+    assert [r['session_id'] for r in rt.list_sessions(str(project), limit=2)] == [assigned, 'plain']
+    assert rt.list_sessions(str(original), limit=2) == []
+    assert [r['session_id'] for r in rt.list_sessions(str(current), limit=2)] == ['moved-out']
+    membership = ProjectMembership(read_catalog(tmp_path).apps)
+    assert membership.project_for(assigned, membership.key(str(project))).project_id == 'id-0'
+    assert membership.project_for('plain', membership.key(str(project))) is None
+
+    rows = http.get('/api/project/proj1/conversations?limit=20').get_json()
+    assert [(row['provider_session_id'], row['label']) for row in rows] == [
+        (assigned, 'Recorded & saved'), ('plain', 'typed & saved'), (owned, 'Keep this Clayrune label'),
+        ('blank', 'New chat'),
+    ]
+    assert http.get(f'/api/project/proj1/transcript/{assigned}?provider=codex').status_code == 200
+
+    from mc import codex_projects_scan, project_import_scan
+
+    monkeypatch.setattr(project_import_scan, 'gettempdir', lambda: str(tmp_path / 'other-temp'))
+    scan = codex_projects_scan.scan_history(project_import_scan.FolderFilters(), codex_home=root)
+    target = scan.folders[project_import_scan.folder_key(str(project))]
+    assert (target.session_count, target.about, target.timestamp) == (3, 'Recorded & saved', 1200)
+
+    dispatched = []
+
+    def dispatch(pid, message, **kwargs):
+        dispatched.append(kwargs)
+        return 'resumed'
+
+    monkeypatch.setattr(ar, '_dispatch_agent_internal', dispatch)
+    response = http.post('/api/project/proj1/agent/send', json={
+        'session_id': 'codex:proj1:' + assigned, 'provider': 'codex',
+        'provider_session_id': assigned, 'message': 'continue',
+    })
+    assert response.status_code == 200
+    assert dispatched[0]['agent_cwd_override'] == str(original)

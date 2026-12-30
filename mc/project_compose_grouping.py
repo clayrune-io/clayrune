@@ -6,6 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from mc.codex_app_projects import AppProjects
+from mc.codex_project_membership import ProjectMembership
 from mc.codex_projects_scan import _is_chat_folder
 from mc.media_path_safety import has_network_or_device_prefix
 from mc.project_compose_inventory import Chat, Inventory
@@ -79,21 +80,15 @@ def group_by_facts(inventory: Inventory, apps: AppProjects | None = None, *,
     folders = folders or Folders()
     result = Composition()
     apps = AppProjects() if blind or apps is None else apps
-    projects = {p.project_id: p for p in apps.local if p.project_id}
-    project_paths: dict[str, set[str]] = {}
-    for project in projects.values():
-        folder = folders.describe(project.path)
-        if folder.key and not folder.generic:
-            project_paths.setdefault(folder.key, set()).add(project.project_id)
+    membership = ProjectMembership(apps)
 
     buckets: dict[tuple[str, str], list[Chat]] = {}
     for chat in sorted(inventory.chats.values(), key=lambda item: item.id):
         folder = folders.describe(chat_folder(chat, blind=blind))
-        assigned = apps.assignments.get(chat.id.removeprefix('codex:')) if chat.engine == 'codex' else None
-        if assigned in projects:
-            key = ('recorded', str(assigned))
-        elif len(matches := project_paths.get(folder.key, set())) == 1:
-            key = ('recorded', next(iter(matches)))
+        native_id = chat.id.removeprefix('codex:') if chat.engine == 'codex' else ''
+        project = membership.project_for(native_id, '' if folder.generic else folder.key)
+        if project is not None:
+            key = ('recorded', project.project_id)
         elif chat.error:
             result.not_sorted[chat.id] = chat.error
             continue
@@ -113,7 +108,7 @@ def group_by_facts(inventory: Inventory, apps: AppProjects | None = None, *,
     for (reason, key), chats in buckets.items():
         latest = max(chats, key=lambda chat: chat.card.last_date)
         folder = folders.describe(chat_folder(latest, blind=blind))
-        name = projects[key].name if reason == 'recorded' else folder.name
+        name = membership.projects[key].name if reason == 'recorded' else folder.name
         result.groups.append(Group(tuple(chat.id for chat in chats), excerpt(name, 120) or 'Project',
                                    latest.card.title, reason))
     result.validate(inventory)

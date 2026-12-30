@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [Unreleased]
+
+- Codex chats use the desktop app’s project assignments, titles and order. The project import scan leaves out background reviews and helper runs.
+
 ## [2026-12-30] - Clayrune starts when a package is missing
 
 - The server starts without `psutil` again, so an install whose package update failed can boot and retry it. Since December 29 it stopped with an error instead.

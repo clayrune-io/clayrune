@@ -12,7 +12,9 @@ from typing import Callable, Iterator
 
 from mc import agent_runtime, locations, transform_sandbox
 from mc.codex_projects_scan import _rollouts
-from mc.codex_threads import CodexThread, read_threads
+from mc.codex_project_catalog import read_catalog
+from mc.codex_project_membership import is_codex_helper_opening, recorded_helper
+from mc.codex_threads import CodexThread
 from mc.helper_chat_openings import is_helper_opening
 from mc.project_compose_cache import ComposeCache
 from mc.project_compose_cards import ChatCard, ScanCancelled, read_card
@@ -93,7 +95,8 @@ def _codex_files(root: Path, threads: dict[str, CodexThread]) -> Iterator[_Sourc
             match = _CODEX_ID.search(path.name)
             thread_id = match[1].lower() if match else path.name.removesuffix('.zst').removesuffix('.jsonl')
             thread = threads.get(thread_id)
-            reason = 'worktree' if thread and is_agent_worktree(thread.cwd) else ''
+            reason = ('worktree' if thread and is_agent_worktree(thread.cwd) else
+                      'helper' if recorded_helper(thread) else '')
             yield _Source(path, 'codex', thread_id, reason)
 
 
@@ -149,7 +152,7 @@ def inventory(*, claude_root: Path | None = None, codex_root: Path | None = None
     """Return one row per eligible chat, plus separate counts for exclusions."""
     claude_root = claude_root if claude_root is not None else agent_runtime._CLAUDE_HOME
     codex_root = codex_root if codex_root is not None else agent_runtime._CODEX_HOME
-    threads = read_threads(codex_root.parent, snapshot=True)
+    threads = read_catalog(codex_root.parent).threads
     result = Inventory()
     candidates = _discover(result, claude_root, codex_root, threads,
                            agent_runtime._load_incognito_registry(), cancelled, progress)
@@ -161,7 +164,7 @@ def inventory(*, claude_root: Path | None = None, codex_root: Path | None = None
         thread = threads.get(source.id) if source.engine == 'codex' else None
         if card.excluded:
             result.excluded[card.excluded] += 1
-        elif card.first and is_helper_opening(card.first[0]):
+        elif card.first and (is_codex_helper_opening if source.engine == 'codex' else is_helper_opening)(card.first[0]):
             result.excluded['helper'] += 1
         else:
             result.chats[source.key] = Chat(source.key, source.engine, card, thread.cwd if thread else '', error)

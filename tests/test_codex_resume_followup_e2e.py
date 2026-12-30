@@ -171,7 +171,7 @@ def test_resumed_followup_lands_in_one_rollout_with_two_real_turns(fake_codex, f
     _wait_until_idle(session)
 
     # ── Item 1: one conversation, not two ──────────────────────────────
-    rows = rt.list_sessions(str(project_path))
+    rows = rt.list_sessions(str(project_path), owned={first_thread_id})
     assert len(rows) == 1, (
         f"expected ONE Codex conversation (rollout) after a dispatch + one "
         f"follow-up, got {len(rows)}: {rows}")

@@ -14812,6 +14812,8 @@ def agent_send(project_id):
                     sid = _dispatch_agent_internal(
                         project_id, _apply_mobile_brief(message, data),
                         resume_id=native_id, provider_override='codex', incognito=incognito,
+                        agent_cwd_override=(_resume_cwd.require_cwd(cwd, native_id, 'codex', pp)
+                                            if cwd and Path(cwd).is_absolute() else None),
                         trigger_type=_tt, source=_src, model_override=model_override,
                         tier_fallback_once=tier_fallback_once)
                     session = agent_sessions.get(sid)
@@ -18819,16 +18821,6 @@ def _recent_codex_conversation_rows(project_id, p, limit, by_sid=None, *, agent_
     `_non_claude_conversation_rows()` still shows them; that history is not
     lost, only less detailed.
     """
-    project_path = p.get('project_path', '')
-    try:
-        codex_sessions = _agent_runtime.get_runtime('codex').list_sessions(  # pyright: ignore[reportAttributeAccessIssue]
-            project_path, limit=limit)
-    except Exception as e:
-        _log(f"[conversations] codex list_sessions failed: {e}")
-        codex_sessions = []
-    if not codex_sessions:
-        return [], set()
-
     # Newest agent-log row per Codex thread id — same role as log_by_csid
     # plays for Claude below: live status/character/trigger come from here.
     log_by_psid = {}
@@ -18844,11 +18836,18 @@ def _recent_codex_conversation_rows(project_id, p, limit, by_sid=None, *, agent_
 
     live_by_psid = {}
     for s in list(agent_sessions.values()):
-        if s.get('project_id') != project_id:
+        if s.get('project_id') != project_id or s.get('provider') != 'codex':
             continue
         psid = s.get('provider_session_id', '')
         if psid:
             live_by_psid[psid] = s
+
+    try:
+        codex_sessions = _agent_runtime.get_runtime('codex').list_sessions(  # pyright: ignore[reportAttributeAccessIssue]
+            p.get('project_path', ''), limit=limit, owned=log_by_psid.keys() | live_by_psid.keys())
+    except Exception as e:
+        _log(f"[conversations] codex list_sessions failed: {e}")
+        return [], set()
 
     from datetime import datetime, timezone
     rows = []
@@ -18869,7 +18868,7 @@ def _recent_codex_conversation_rows(project_id, p, limit, by_sid=None, *, agent_
         else:
             # A rollout with no matching agent-log row at all — e.g. a run
             # that crashed before _log_agent_completion wrote its entry.
-            status = 'interrupted' if c['turns'] > 0 else 'empty'
+            status = 'interrupted' if c['turns'] > 0 or c.get('desktop_title') else 'empty'
             mc_session_id = ''
         if status == 'empty':
             # `c['turns']` already went through list_sessions()'s own
@@ -18904,7 +18903,7 @@ def _recent_codex_conversation_rows(project_id, p, limit, by_sid=None, *, agent_
             if mc_session_id in _codex_seen_mc_sids:
                 continue
             _codex_seen_mc_sids.add(mc_session_id)
-        label = ' '.join((c['last_user'] or c['first_user'] or '(empty)').split())
+        label = c.get('desktop_title') or ' '.join((c['last_user'] or c['first_user'] or '(empty)').split())
         try:
             ts_iso = datetime.fromtimestamp(c['mtime'], tz=timezone.utc).isoformat()
         except Exception:

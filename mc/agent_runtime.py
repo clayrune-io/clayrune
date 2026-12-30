@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import (
-    Any, Callable, cast, Dict, Iterable, Iterator, List, Literal, Mapping, Optional, Tuple,
+    Any, Callable, cast, Collection, Dict, Iterable, Iterator, List, Literal, Mapping, Optional, Tuple,
 )
 
 from mc.pending_delivery import complete_or_defer
@@ -74,7 +74,8 @@ from mc import codex_key_billing as _codex_key  # subscription or API key, per t
 from mc import codex_text_transform as _codex_transform
 from mc import codex_transform_self_check as _codex_transform_check
 from mc import codex_run_error as _codex_run_error
-from mc import codex_threads as _codex_threads  # where a moved chat is now
+from mc.codex_project_catalog import read_catalog as _read_codex_catalog
+from mc import codex_project_membership as _codex_membership
 from mc import claude_signin_advisory
 from mc import cli_health_version
 from mc import cli_notice as _cli_notice  # Claude Code's own notices as chat lines
@@ -7321,10 +7322,10 @@ def _codex_rollout_files() -> List[Path]:
         return []
 
 
-def read_codex_rollout_meta(f: Path) -> tuple[float, dict]:
+def read_codex_rollout_meta(f: Path, *, stat: os.stat_result | None = None) -> tuple[float, dict]:
     """Return the file's mtime and first-line metadata, cached by (mtime, size)."""
     try:
-        st = f.stat()
+        st = stat if stat is not None else f.stat()
     except OSError:
         return 0.0, {}
     key = str(f)
@@ -7373,11 +7374,15 @@ def _codex_same_path(a: Optional[str], b: Optional[str]) -> bool:
 
 
 def codex_chat_in_project(cwd: Optional[str], thread_id: Optional[str], project_path: Optional[str]) -> bool:
-    """Whether a chat started in this project, or was moved into it in the Codex app."""
+    """Authorize lookup from the original workspace or the current listing folder."""
     if _codex_same_path(cwd, project_path):
         return True
-    now = _codex_threads.current_folder(_CODEX_HOME.parent, thread_id)
-    return bool(now) and now != cwd and _codex_same_path(now, project_path)
+    if not thread_id or not project_path:
+        return False
+    catalog = _read_codex_catalog(_CODEX_HOME.parent)
+    membership = _codex_membership.ProjectMembership(catalog.apps)
+    folder = membership.listing_folder(thread_id, catalog.threads.get(thread_id), cwd or '')
+    return bool(folder) and membership.key(folder) == membership.key(project_path)
 
 
 # Matches no real MCP server name (`assembleMcpServers()`/`getMcpServers()`
@@ -9431,10 +9436,9 @@ class CodexRuntime(AgentRuntime):
         any_readable_cwd = False
         for f in reversed(matches):
             cwd, thread_id = _codex_read_meta(f)
-            if cwd:
-                any_readable_cwd = True
-                if codex_chat_in_project(cwd, thread_id, project_path):
-                    return f
+            any_readable_cwd |= bool(cwd)
+            if codex_chat_in_project(cwd, thread_id, project_path):
+                return f
         return matches[-1] if not any_readable_cwd else None
 
     def turn_context_tokens(self, handle: 'SessionHandle',
@@ -9447,113 +9451,68 @@ class CodexRuntime(AgentRuntime):
         path = self.transcript_path(handle.project_path, sid) if sid else None
         return codex_turn_context_tokens(path, usage)
 
-    def list_sessions(self, project_path: str, limit: int = 5) -> List[Dict[str, Any]]:
-        """List recent Codex conversations for a project by scanning rollouts.
-
-        Codex has no per-project directory the way Claude's ~/.claude/projects/
-        <encoded-path> does (its sessions dir is flat, partitioned only by
-        date) — so unlike ClaudeRuntime.list_sessions(), project scoping is a
-        scan-and-filter on each rollout's session_meta.cwd rather than a
-        directory lookup (docs/research/CODEX_PARITY_AUDIT.md §0 point 1).
-        Line-1-only reads are cached (_codex_read_meta), so repeat calls only
-        pay full-file parse cost for files that changed.
-
-        Returns [{session_id, mtime, first_user, last_user, turns, size}]
-        sorted by mtime desc, at most `limit` entries — same shape as
-        ClaudeRuntime.list_sessions() so callers can treat the two uniformly.
-        `session_id` here is the Codex thread id (provider_session_id).
-        """
-        if not project_path:
+    def list_sessions(self, project_path: str, limit: int = 5, *,
+                      owned: Collection[str] = ()) -> List[Dict[str, Any]]:
+        """List desktop rollouts and Clayrune-owned chats in display order."""
+        if not project_path or limit <= 0:
             return []
-        matches: List[Tuple[Path, float, int, str]] = []
-        same_project: Dict[str, bool] = {}   # by folder; a moved chat has a second one
+        catalog = _read_codex_catalog(_CODEX_HOME.parent)
+        membership = _codex_membership.ProjectMembership(catalog.apps)
+        key = membership.key(project_path)
+        matches = []
         for f in _codex_rollout_files():
-            cwd, thread_id = _codex_read_meta(f)
-            if not thread_id or not cwd:
-                continue
-            now = _codex_threads.current_folder(_CODEX_HOME.parent, thread_id) or cwd
-            for folder in (cwd, now):
-                if folder not in same_project:
-                    same_project[folder] = _codex_same_path(folder, project_path)
-            if not (same_project[cwd] or same_project[now]):
-                continue
             try:
                 st = f.stat()
             except OSError:
                 continue
-            matches.append((f, st.st_mtime, st.st_size, thread_id))
-        matches.sort(key=lambda t: t[1], reverse=True)
-        matches = matches[:limit]
-
+            mtime, meta = read_codex_rollout_meta(f, stat=st)
+            thread_id = meta.get('id') or meta.get('session_id')
+            if not isinstance(thread_id, str):
+                continue
+            thread = catalog.threads.get(thread_id)
+            original = meta.get('cwd')
+            cwd = original if isinstance(original, str) else ''
+            if thread_id in owned:
+                # Preserve the existing rollout-label vs agent-log fallback for
+                # Clayrune chats. The fallback still owns history outside this cwd.
+                current = thread.cwd if thread is not None else ''
+                if not ((cwd and membership.key(cwd) == key) or (current and membership.key(current) == key)):
+                    continue
+            else:
+                folder = membership.listing_folder(thread_id, thread, cwd)
+                if not folder or membership.key(folder) != key or _codex_membership.recorded_exclusion(thread, meta):
+                    continue
+            recency = thread.recency if thread is not None and thread_id not in owned else 0
+            matches.append((recency or mtime, f, mtime, st.st_size, thread_id, thread))
+        matches.sort(key=lambda item: (item[0], item[4]), reverse=True)
         results: List[Dict[str, Any]] = []
-        for f, mtime, fsize, thread_id in matches:
+        for recency, f, mtime, fsize, thread_id, thread in matches:
+            external = thread_id not in owned
+            if external and thread is not None and _codex_membership.is_codex_helper_opening(thread.opener):
+                continue
             ckey = str(f)
             cached = _CODEX_ROW_CACHE.get(ckey)
             if cached and cached[0] == mtime and cached[1] == fsize:
-                results.append(dict(cached[2]))
-                continue
-
-            first_user = ''
-            last_user = ''
-            turns = 0
-            try:
-                with open_codex_rollout(f) as fh:
-                    for raw_line in fh:
-                        try:
-                            rec = json.loads(raw_line)
-                        except Exception:
-                            continue
-                        if not isinstance(rec, dict) or rec.get('type') != 'response_item':
-                            continue
-                        payload = rec.get('payload') or {}
-                        if not isinstance(payload, dict) or payload.get('type') != 'message':
-                            continue
-                        if payload.get('role') != 'user':
-                            continue
-                        content = payload.get('content')
-                        texts = []
-                        if isinstance(content, list):
-                            for block in content:
-                                if isinstance(block, dict) and block.get('text'):
-                                    texts.append(str(block['text']))
-                        text = ' '.join(t.strip() for t in texts if t).strip()
-                        if not text:
-                            continue
-                        # Codex prepends its own injected preambles
-                        # (<recommended_plugins>, plugin hook markers) as
-                        # user-role messages — strip the same way Claude's
-                        # list_sessions() does (is_nonuser_message covers
-                        # <recommended_plugins> — see _NONUSER_LABEL_RE), or
-                        # the label defaults to injected boilerplate instead
-                        # of what the user typed. Then, Codex-specific:
-                        # dispatch()/_compose_respawn_prompt fold MC's own
-                        # system prompt into the SAME user-role message ahead
-                        # of the real task (Claude sends its system prompt via
-                        # a separate CLI arg, so never needs this) — drop that
-                        # prefix too, or the label becomes "Your name is
-                        # Vector…" instead of what was actually asked.
-                        clean = conversation_label_text(_strip_codex_system_prefix(text))
-                        if not clean or is_nonuser_message(clean):
-                            continue
-                        turns += 1
-                        if not first_user:
-                            first_user = clean
-                        last_user = clean
-            except Exception as exc:
-                _log(f'[codex] conversation rollout read failed: {exc}', flush=True)
-            row = {
-                'session_id': thread_id,
-                'mtime': mtime,
-                'first_user': first_user[:300],
-                'last_user': last_user[:300],
-                'turns': turns,
-                'size': fsize,
-            }
-            if len(_CODEX_ROW_CACHE) >= _CODEX_ROW_CACHE_MAX:
-                for k in list(_CODEX_ROW_CACHE)[:_CODEX_ROW_CACHE_MAX // 4]:
-                    _CODEX_ROW_CACHE.pop(k, None)
-            _CODEX_ROW_CACHE[ckey] = (mtime, fsize, row)
-            results.append(dict(row))
+                row = cached[2]
+            else:
+                row = _codex_membership.read_rollout_row(f)
+                if len(_CODEX_ROW_CACHE) >= _CODEX_ROW_CACHE_MAX:
+                    for k in list(_CODEX_ROW_CACHE)[:_CODEX_ROW_CACHE_MAX // 4]:
+                        _CODEX_ROW_CACHE.pop(k, None)
+                _CODEX_ROW_CACHE[ckey] = (mtime, fsize, row)
+            if external:
+                if _codex_membership.is_codex_helper_opening(row.opening):
+                    continue
+                label = _codex_membership.desktop_title(thread, row.opening)
+                if not label:
+                    continue
+            else:
+                label = ''
+            results.append({'session_id': thread_id, 'mtime': recency, 'size': fsize,
+                            'first_user': row.first, 'last_user': row.last, 'turns': row.turns,
+                            'desktop_title': label})
+            if len(results) >= limit:
+                break
         return results
 
     def render_transcript_for_scribe(self, path: Path) -> Optional[str]:

@@ -7,6 +7,7 @@ from contextlib import closing
 import pytest
 
 from mc import agent_runtime, codex_threads
+from mc.codex_project_catalog import read_catalog
 from mc.project_import_about import short_title
 from tests.test_claude_projects_scan import _transcript
 from tests.test_codex_projects_scan import _rollout, homes  # noqa: F401
@@ -16,7 +17,7 @@ from tests.test_project_routes import client  # noqa: F401
 
 @pytest.fixture(autouse=True)
 def fresh_caches():
-    caches = (codex_threads._folders, agent_runtime._CODEX_META_CACHE, agent_runtime._CODEX_ROW_CACHE)
+    caches = (agent_runtime._CODEX_META_CACHE, agent_runtime._CODEX_ROW_CACHE)
     for cache in caches:
         cache.clear()
     yield
@@ -88,7 +89,7 @@ def test_unmoved_chat_folder_is_named_by_its_chat(client, homes):
 def test_chat_list_shows_a_moved_chat_in_its_project(homes, moved):
     chat, project = moved
     runtime = agent_runtime.get_runtime('codex')
-    assert {row['session_id'] for row in runtime.list_sessions(str(project), limit=9)} == {'fork', 'review'}
+    assert {row['session_id'] for row in runtime.list_sessions(str(project), limit=9)} == {'fork'}
     assert runtime.transcript_path(str(project), 'fork') is not None
     assert runtime.transcript_path(str(project), 'first') is None
     assert runtime.transcript_path(str(chat), 'fork') is not None  # an older link still opens
@@ -97,19 +98,46 @@ def test_chat_list_shows_a_moved_chat_in_its_project(homes, moved):
 
 def test_reading_threads_writes_nothing_and_survives_odd_databases(tmp_path):
     codex = tmp_path / '.codex'
-    assert codex_threads.read_threads(codex) == {}
+    assert read_catalog(codex).threads == {}
     _threads(codex, ('old', '/old', 'Old', '', ''))
     _threads(codex, ('new', '/new', 'New', '', ''), name='state_12.sqlite')
     before = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in codex.iterdir()}
-    assert {k: t.title for k, t in codex_threads.read_threads(codex).items()} == {'new': 'New'}
+    assert {k: t.title for k, t in read_catalog(codex).threads.items()} == {'new': 'New'}
     assert {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in codex.iterdir()} == before
     (codex / 'state_13.sqlite').write_bytes(b'not a database at all')
-    assert codex_threads.read_threads(codex) == {}
+    assert read_catalog(codex).threads == {}
     with closing(sqlite3.connect(codex / 'state_14.sqlite')) as db:
         db.execute('CREATE TABLE threads (id TEXT, cwd TEXT)')
         db.execute("INSERT INTO threads VALUES ('bare', '/bare')")
         db.commit()
-    assert codex_threads.read_threads(codex) == {'bare': codex_threads.CodexThread('/bare', '')}
+    assert read_catalog(codex).threads == {'bare': codex_threads.CodexThread('/bare', '')}
+
+
+def test_catalog_refreshes_when_only_wal_changes(tmp_path, monkeypatch):
+    snapshots = []
+    original = codex_threads.open_snapshot
+
+    def copy(path):
+        snapshots.append(path)
+        return original(path)
+
+    monkeypatch.setattr(codex_threads, 'open_snapshot', copy)
+    database = tmp_path / 'state_5.sqlite'
+    with closing(sqlite3.connect(database)) as db:
+        db.execute('PRAGMA journal_mode=WAL')
+        db.execute('CREATE TABLE threads (id TEXT, cwd TEXT, name TEXT)')
+        db.execute("INSERT INTO threads VALUES ('a', '/first', 'Original')")
+        db.commit()
+        first_mtime = database.stat().st_mtime_ns
+        assert read_catalog(tmp_path).threads['a'].title == 'Original'
+        assert read_catalog(tmp_path).threads['a'].title == 'Original'
+        assert snapshots == [database]
+        db.execute("UPDATE threads SET name='New title', cwd='/second' WHERE id='a'")
+        db.commit()
+        assert database.stat().st_mtime_ns == first_mtime
+        assert read_catalog(tmp_path).threads['a'].title == 'New title'
+        assert read_catalog(tmp_path).threads['a'].cwd == '/second'
+        assert snapshots == [database, database]
 
 
 @pytest.mark.parametrize(('text', 'title'), [

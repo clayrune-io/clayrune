@@ -7,7 +7,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator
 
-from mc.codex_threads import read_threads
+from mc.codex_project_catalog import CodexCatalog, read_catalog
+from mc.codex_project_membership import (
+    ProjectMembership, desktop_title, first_desktop_opening, is_codex_helper_opening, recorded_exclusion,
+)
+from mc.project_import_about import clip_title
 from mc.project_import_scan import ContinuedChat, FolderFilters, ScanHistory, folder_key
 
 
@@ -41,7 +45,6 @@ class _FolderSessions:
     cwd: str
     last_activity: float
     count: int = 0
-    interactive: bool = False
     title: str = ''        # of the latest chat that has one
     title_at: float = -1.0
     moved_to: str = ''     # where a chat that started here went on
@@ -69,44 +72,53 @@ def _rollouts(root: Path) -> Iterator[Path]:
         yield from files.values()
 
 
-def scan_history(filters: FolderFilters, *, codex_home: Path | None = None) -> ScanHistory:
+def scan_history(filters: FolderFilters, *, codex_home: Path | None = None,
+                 catalog: CodexCatalog | None = None) -> ScanHistory:
     from mc.agent_runtime import _CODEX_HOME, read_codex_rollout_meta
 
     history = ScanHistory()
     history.skipped['codex_exec'] = 0
     history.skipped['codex_empty_chat'] = 0
     folders: dict[str, _FolderSessions] = {}
-    keys: dict[str, str] = {}
     root = codex_home if codex_home is not None else _CODEX_HOME
-    threads = read_threads(root.parent)
+    catalog = catalog if catalog is not None else read_catalog(root.parent)
+    membership = ProjectMembership(catalog.apps)
 
     def folder_for(cwd: str, timestamp: float) -> tuple[str, _FolderSessions]:
-        if cwd not in keys:
-            keys[cwd] = folder_key(cwd)
-        return keys[cwd], folders.setdefault(keys[cwd], _FolderSessions(cwd, timestamp))
+        key = membership.key(cwd)
+        return key, folders.setdefault(key, _FolderSessions(cwd, timestamp))
 
     for rollout in _rollouts(root):
         timestamp, meta = read_codex_rollout_meta(rollout)
-        started = meta.get('cwd')
-        if not isinstance(started, str) or not Path(started).is_absolute():
+        original = meta.get('cwd')
+        started = original if isinstance(original, str) else ''
+        native_id = meta.get('id') or meta.get('session_id')
+        thread_id = native_id if isinstance(native_id, str) else ''
+        thread = catalog.threads.get(thread_id)
+        cwd = membership.listing_folder(thread_id, thread, started)
+        if not Path(cwd).is_absolute():
             history.skipped['no_cwd'] += 1
             continue
-        thread = threads.get(meta.get('id') or '')
-        cwd = thread.cwd if thread and Path(thread.cwd).is_absolute() else started
+        excluded = recorded_exclusion(thread, meta)
+        if excluded:
+            if excluded == 'codex_exec':
+                folder_for(cwd, 0)
+            continue
+        if thread is not None and is_codex_helper_opening(thread.opener):
+            continue
+        opening = first_desktop_opening(rollout)
+        if is_codex_helper_opening(opening):
+            continue
+        timestamp = (thread.recency if thread is not None else 0) or timestamp
+        title = clip_title(desktop_title(thread, opening))
         key, folder = folder_for(cwd, timestamp)
-        if cwd != started:
-            start_key, start = folder_for(started, timestamp)
-            if start_key != key:
-                start.moved_to = cwd
-        if isinstance(meta.get('source'), dict):
-            continue  # a reviewer or helper Codex started inside another chat
+        if Path(started).is_absolute() and membership.key(started) != key:
+            _, start = folder_for(started, 0)
+            start.moved_to = cwd
         folder.last_activity = max(folder.last_activity, timestamp)
         folder.count += 1
-        if thread and thread.title and timestamp > folder.title_at:
-            folder.title, folder.title_at = thread.title, timestamp
-        originator = meta.get('originator')
-        scripted = originator == 'codex_exec' or (not originator and meta.get('source') == 'exec')
-        folder.interactive |= not scripted
+        if title and timestamp > folder.title_at:
+            folder.title, folder.title_at = title, timestamp
 
     for key, folder in folders.items():
         reason = filters.skip_reason(folder.cwd, key)
@@ -119,7 +131,7 @@ def scan_history(filters: FolderFilters, *, codex_home: Path | None = None) -> S
             continue
         if reason is None and not folder.count and folder.moved_to:
             continue  # nothing is left here: every chat is counted in the folder it moved to
-        if reason is None and not folder.interactive:
+        if reason is None and not folder.count:
             reason = 'codex_exec'
         if reason:
             history.skipped[reason] += 1

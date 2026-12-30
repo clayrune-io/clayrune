@@ -16,6 +16,7 @@ import json
 import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Callable
 
 from mc.codex_sqlite_snapshot import open_snapshot
 from mc.core import _log
@@ -34,6 +35,7 @@ class AppProject:
     path: str
     updated: float  # seconds since the epoch, 0 when the app has no date
     project_id: str = ''
+    roots: tuple[str, ...] = ()
 
 
 @dataclass
@@ -53,11 +55,12 @@ def _local_projects(raw: object) -> list[AppProject]:
         if not isinstance(item, dict):
             continue
         name, roots, updated = _text(item.get('name')), item.get('rootPaths'), item.get('updatedAt')
-        # The first root is the project's own folder. Later ones are folders it may also read.
-        path = _text(roots[0]) if isinstance(roots, list) and roots else ''
+        paths = tuple(_text(root) for root in roots) if isinstance(roots, list) else ()
+        path = paths[0] if paths else ''
         if name and path and Path(path).is_absolute():
             stamp = updated / 1000 if isinstance(updated, (int, float)) else 0
-            found.append(AppProject(name, path, stamp, _text(item.get('id')) or _text(key)))
+            found.append(AppProject(name, path, stamp, _text(item.get('id')) or _text(key),
+                                    tuple(root for root in paths if Path(root).is_absolute())))
     return found
 
 
@@ -82,7 +85,11 @@ def _account_projects(raw: object) -> dict[str, str]:
     return names
 
 
-def _read_database(path: Path, include_assignments: bool) -> AppProjects:
+def _report(message: str) -> None:
+    _log(f'[project-import] {message}', flush=True)
+
+
+def _read_database(path: Path, include_assignments: bool, report: Callable[[str], None]) -> AppProjects:
     with open_snapshot(path) as db:
         wanted = (_LOCAL, *_ACCOUNT_KEYS)
         if include_assignments:
@@ -97,7 +104,7 @@ def _read_database(path: Path, include_assignments: bool) -> AppProjects:
         except (TypeError, ValueError):
             if key != _ASSIGNMENTS:
                 raise
-            _log('[project-import] Codex app thread assignments are unreadable', flush=True)
+            report('Codex app thread assignments are unreadable')
             continue
         if key == _LOCAL:
             result.local += _local_projects(raw)
@@ -110,14 +117,15 @@ def _read_database(path: Path, include_assignments: bool) -> AppProjects:
     return result
 
 
-def read_app_projects(state_dir: Path, *, include_assignments: bool = False) -> AppProjects:
+def read_app_projects(state_dir: Path, *, include_assignments: bool = False,
+                      report: Callable[[str], None] = _report) -> AppProjects:
     """The app's projects, or an empty list when the app has no readable state."""
     database = state_dir / _DATABASE
     if database.exists():
         try:
-            return _read_database(database, include_assignments)
+            return _read_database(database, include_assignments, report)
         except (OSError, sqlite3.Error, ValueError) as e:
-            _log(f'[project-import] could not read the Codex app database: {e}', flush=True)
+            report(f'could not read the Codex app database: {e}')
     older = state_dir / _JSON  # what the app used before the database
     if older.exists():
         try:
@@ -126,5 +134,5 @@ def read_app_projects(state_dir: Path, *, include_assignments: bool = False) -> 
                 assignments = _local_assignments(raw.get(_ASSIGNMENTS)) if include_assignments else {}
                 return AppProjects(local=_local_projects(raw.get(_LOCAL)), assignments=assignments)
         except (OSError, ValueError) as e:
-            _log(f'[project-import] could not read the Codex app state: {e}', flush=True)
+            report(f'could not read the Codex app state: {e}')
     return AppProjects()

@@ -72,12 +72,14 @@ def _typed(content: object, *, codex: bool = False) -> str:
 
 
 def _codex_helper(meta: dict) -> bool:
+    from mc.codex_project_membership import recorded_helper
+
     source = meta.get('source')
     cwd = Path(_string(meta.get('cwd')))
     transform = Path(gettempdir()) / 'clayrune-transform-isolation' / 'codex-cwd'
     # Clayrune also implements ordinary, human-initiated chats with codex exec.
     # A headless launcher alone is not evidence that the chat was a helper.
-    return isinstance(source, dict) or cwd == transform
+    return recorded_helper(None, source) or cwd == transform
 
 
 @dataclass
