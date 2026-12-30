@@ -21,6 +21,7 @@ import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { rememberSplitId, splitLineIds, trimSplitLines, withSplitIds } from '../../static/js/split-send.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // This buffer-only VM has no DOM; gesture coverage runs in chat-text-selection.
@@ -58,6 +59,9 @@ function makeContext() {
   const context = vm.createContext({
     window: {}, console, setTimeout, clearTimeout,
     deferChatRefresh: () => false,
+    rememberSplitId, splitLineIds, trimSplitLines, withSplitIds,
+    _isGenerating: () => false, clearRolloverHistory: () => {}, resetRolloverLoads: () => {}, restoreRolloverButton: () => {},
+    hasLoadedRolloverHistory: () => false,
     clearTierFallback: () => {}, restoreTierFallback: () => {}, showTierFallback: () => false,
     document: { getElementById: () => dom },
     agentServerLines: {}, agentLogEpoch: {},

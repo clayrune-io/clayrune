@@ -388,7 +388,6 @@ function upsertConversationCache(projectId, claudeSessionId, lastUser, status, m
     if (!e.character && character) e.character = character;
     if (!e.identity && identity) e.identity = identity;
     e.live = meta.live !== undefined ? !!meta.live : e.live;
-    if (meta.splitReturned !== undefined) e.split_returned = meta.splitReturned;
     e.turns = (e.turns || 0) + (label ? 1 : 0);
     if (meta.touch !== false) {
       e.ts_relative = 'just now';
@@ -412,9 +411,9 @@ function upsertConversationCache(projectId, claudeSessionId, lastUser, status, m
       ts: '',
       ts_relative: 'just now',
       live: meta.live !== undefined ? !!meta.live : status === 'running',
-      split_returned: !!meta.splitReturned,
       character,
       identity,
+      spawned_by_session_id: meta.spawnedBy || '',
     });
   }
 }
@@ -800,6 +799,7 @@ window.loadDeliveryStatus = loadDeliveryStatus;
 window.toggleAgentLog = toggleAgentLog;
 window.loadConversations = loadConversations;
 window.upsertConversationCache = upsertConversationCache;
+window.paintChatList = paintChatList;
 window._lastUserFromBuffer = _lastUserFromBuffer;
 window.renderDocumentsTab = renderDocumentsTab;
 window.handleAgentPaste = handleAgentPaste;

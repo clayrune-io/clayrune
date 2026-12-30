@@ -106,6 +106,25 @@ function actionRow(record, move, open) {
   return actions;
 }
 
+// The chat list otherwise learns about a new chat on its next 15 s look.
+async function addChatRow(project, parent, record) {
+  const add = () => {
+    const rows = conversationsCache[project];
+    // An unloaded list stays unloaded: a one-row cache would pass for a full one.
+    if (!Array.isArray(rows) || rows.some(row => row.mc_session_id === record.child)) return;
+    const from = agentStatusCache[parent] || {};
+    window.upsertConversationCache(project, '', record.text, 'running', {
+      mcSessionId: record.child, provider: from.provider, live: true, spawnedBy: parent,
+      character: from.character, identity: from.identity,
+    });
+    window.paintChatList(project);
+  };
+  add();
+  // A load that started before the move replaces the list without this chat.
+  await window.loadConversations(project);
+  add();
+}
+
 export function mountSplitSend(project, session, output, render) {
   if (!project || !session || !output) return;
   const cached = outputs.get(output);
@@ -122,6 +141,7 @@ export function mountSplitSend(project, session, output, render) {
   let focused = '';
   let timer;
   let moveVersion = 0;
+  const unmoved = new Set();
   const open = (sid, live) => window.openConversation(project, '', sid, !!live);
   const schedule = delay => {
     clearTimeout(timer);
@@ -147,6 +167,7 @@ export function mountSplitSend(project, session, output, render) {
       const result = await response.json();
       if (!response.ok) throw new Error(result.message || result.error);
       records = records.filter(record => record.id !== id).concat(result);
+      listMoved();
     } catch (error) {
       window.showToast?.(error.message || 'Could not move this message', 4000);
     } finally {
@@ -195,6 +216,13 @@ export function mountSplitSend(project, session, output, render) {
     }
   }
 
+  function listMoved() {
+    for (const record of records) {
+      if (record.phase !== 'moved') unmoved.add(record.id);
+      else if (unmoved.delete(record.id)) addChatRow(project, session, record);
+    }
+  }
+
   async function refresh() {
     if (!output.isConnected || busy) {
       view.active = false;
@@ -213,6 +241,7 @@ export function mountSplitSend(project, session, output, render) {
           records = data.items || [];
           parent = data.parent;
           parentLive = data.parent_live;
+          listMoved();
           repaint();
         }
       }

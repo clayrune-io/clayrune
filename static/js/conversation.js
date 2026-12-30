@@ -2254,7 +2254,6 @@ window._isStewardConvo = _isStewardConvo;
 // /conversations payload but dropped here, so Ron found it nowhere in the UI.
 // The Chats tab keeps routing scheduled runs to the ⋮ Agent Log side flow.
 function _isNoiseConvoRow(c, opts) {
-  if (c.split_returned && !c.waiting_for_question) return true;
   const AGENT_TRIGGERS = new Set(['schedule', 'hivemind_worker', 'hivemind_orchestrator', 'hivemind', 'auto', 'housekeeping']);
   const AGENT_SOURCES = new Set(['agent', 'api', 'cron']);  // programmatic dispatch → side flow
   if (_isStewardConvo(c)) return false;
@@ -2310,7 +2309,6 @@ function _userInitiatedConvos(projectId, includeHidden, snapshot) {
   const hidden = _hiddenConvSet(projectId);
   const showHidden = !!includeHidden || !!_showHiddenConvos[projectId];
   const _keep = (c) => {
-    if (c.split_returned && !c.waiting_for_question) return false;
     // Stewards are the one automated-trigger exception — always surfaced (unless
     // the user explicitly hid this one).
     if (_isStewardConvo(c)) return showHidden || !hidden.has(_convHideKey(c));
@@ -2363,7 +2361,6 @@ function _userInitiatedConvos(projectId, includeHidden, snapshot) {
       // Same reasoning as `trigger_type`: the noise gate keys on this, so an
       // aged-out human-joined scheduled chat must carry it or it is dropped.
       human_joined: !!e.human_joined,
-      split_returned: !!e.split_returned,
       mtime: Date.parse(e.ts || e.started_at || '') / 1000 || 0,
       source: e.source || '', live: false,
       resumable: !!(csid || (psid && caps.supports_session_resume)),
@@ -6015,7 +6012,6 @@ async function fetchAgentStatus(projectId) {
           touch: false,
           character: s.character || null,
           identity: s.identity || null,
-          splitReturned: !!s.split_returned,
         });
       }
       // Question-form reconciliation (parity with _reconcileAgentBuffer). The

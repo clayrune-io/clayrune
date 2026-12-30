@@ -8,7 +8,7 @@ from pathlib import Path
 
 from flask import Blueprint, jsonify, request
 
-from mc import mid_turn_send, midturn_rollover, off_record, split_send as split
+from mc import mid_turn_send, midturn_rollover, off_record, split_send as split, split_send_note
 from mc.blueprints import split_send_read_routes
 from mc.core import _log
 from mc.human_only_gate import human_only, refuse_non_human_reader
@@ -124,14 +124,12 @@ def _launch(project: str, record: dict) -> None:
     character = record.get('character') or {}
     ref = f"{character['scope']}:{character['name']}" if character.get('scope') and character.get('name') else ''
     task = record['text']
-    context = (f"Moved from chat {record['parent']} in this project. "
-               f"That chat was working on:\n{record['parent_task']}")
     # The note is contextual history. The actual message and attachment
     # references are unchanged and shown verbatim in the new chat.
     with split.observe_launch(record['child']) as attempt:
         try:
             child = ar._dispatch_agent_internal(
-                project, f"{context}\n\nMessage from the user:\n{task}", display_task=task,
+                project, split_send_note.render(record['parent'], record['parent_task'], task), display_task=task,
                 reuse_session_id=record['child'], provider_override=record['provider'],
                 model_override=record['model'], effort_override=record['effort'],
                 character=ref, strict_character=True, notify_session=record['parent'],
@@ -303,11 +301,3 @@ def returned(project: str, child: dict) -> None:
                 store.save(project, record)
         except (OSError, ValueError) as exc:
             _log(f'[split-send] could not mark {message_id} returned: {exc}')
-
-
-def returned_ids(project: str) -> set[str]:
-    try:
-        return {record['child'] for record in _store().records(project) if record.get('returned')}
-    except (OSError, ValueError) as exc:
-        _log(f'[split-send] returned chat lookup failed: {exc}')
-        return set()

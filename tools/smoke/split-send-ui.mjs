@@ -5,7 +5,8 @@ import { resolve } from 'node:path';
 import { once } from 'node:events';
 import { chromium } from 'playwright';
 
-const [python, outputDir, argPort] = process.argv.slice(2);
+// An optional fourth argument (1280 or 412) runs one width, so both can run side by side.
+const [python, outputDir, argPort, onlyWidth] = process.argv.slice(2);
 assert(python && outputDir && Number(argPort) > 1024 && argPort !== '5199');
 const out = resolve(outputDir);
 mkdirSync(out, { recursive: true });
@@ -41,11 +42,12 @@ try {
   browser = await chromium.launch();
   const project = 'split_send_smoke';
   for (const [width, height, sid] of [[1280, 900, 'parent-wide'], [412, 915, 'parent-phone']]) {
+    if (onlyWidth && Number(onlyWidth) !== width) continue;
     const context = await browser.newContext({ viewport: { width, height }, isMobile: width < 500, hasTouch: width < 500,
       extraHTTPHeaders: width < 500 ? { 'X-Smoke-Phone-App': '1' } : {} });
     const page = await context.newPage();
     const pageErrors = [];
-    page.on('pageerror', error => pageErrors.push(error.message));
+    page.on('pageerror', error => { pageErrors.push(error.message); console.error(`${width}px page error: ${error.message}`); });
     const open = async () => {
       await page.waitForFunction(() => typeof window.openConversation === 'function' &&
         typeof window.openProjectModal === 'function');
@@ -178,12 +180,23 @@ try {
       const response = await fetch(`/api/project/${project}/agent/split-send/${sid}/read`, { method: 'POST' });
       return (await response.json()).items.find(item => item.phase === 'moved');
     }, { project, sid });
-    await page.waitForFunction(({ project, child }) =>
-      window._userInitiatedConvos(project, true).every(row => row.mc_session_id !== child),
-      { project, child: handoff.child });
+    const row = page.locator(`.conv-row[data-mcsid="${handoff.child}"]`).first();
+    // The row is there on the click, not on the list's next 15 s look. The phone
+    // shows the list once you go back to it.
+    if (width === 412) await page.locator('button:visible', { hasText: '←' }).first().tap();
+    await row.waitFor({ state: 'visible', timeout: 3000 });
+    assert((await row.locator('.conv-name').innerText()).includes(message));
+    await page.screenshot({ path: resolve(out, `split-send-list-${width}.png`) });
+    if (width === 412) await open();
     await moved.click();
     const back = page.getByRole('button', { name: 'Back to original chat', exact: true });
     await back.waitFor({ state: 'visible' });
+    // The moved chat has already reported back here, and still keeps its row.
+    if (width === 1280) {
+      await row.waitFor({ state: 'visible' });
+      assert((await row.locator('.conv-name').innerText()).includes(message));
+      await page.screenshot({ path: resolve(out, `split-send-rail-${width}.png`) });
+    }
     await back.click();
     await moved.waitFor({ state: 'visible' });
     assert.deepEqual(pageErrors, []);

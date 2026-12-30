@@ -236,7 +236,7 @@ def test_launch_failure_only_retries_if_no_child_could_start(harness, monkeypatc
     assert post(h, msg, 'retry')['phase'] == ('moved' if not entered else phase)
 
 
-def test_result_returns_once_and_question_stays_visible(harness, monkeypatch):
+def test_result_returns_once_after_a_question(harness, monkeypatch):
     h = harness
     moved = post(h, waiting(h, route='queue'))
     msg_id = moved['id']
@@ -246,12 +246,12 @@ def test_result_returns_once_and_question_stays_visible(harness, monkeypatch):
     monkeypatch.setattr(agent_routes, '_notify_agent_spawner', lambda *args: receipts.append(args) or True)
     monkeypatch.setattr(agent_routes._question_callback, 'notify_spawner_of_question', lambda *args: None)
     agent_routes._maybe_notify_spawner(child, 'question')
-    assert routes.returned_ids('test') == set()
+    assert not routes._store().get('test', msg_id).get('returned')
     child['waiting_for_question'] = False
     agent_routes._maybe_notify_spawner(child, 'answer')
     agent_routes._maybe_notify_spawner(child, 'answer')
     assert len(receipts) == 1 and receipts[0][1::2] == ('parent', 'answer')
-    assert routes.returned_ids('test') == {moved['child']}
+    assert routes._store().get('test', msg_id)['returned'] is True
 
 
 def test_agent_refusal_runs_before_move(harness, monkeypatch):
