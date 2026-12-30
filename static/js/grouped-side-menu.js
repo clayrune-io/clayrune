@@ -41,7 +41,7 @@ function renderMenu(host, drawer) {
 
 function renderDashboardLinks() {
   const host = document.getElementById('grouped-dashboard-links');
-  host.innerHTML = ['incognito', 'usage'].map(id => {
+  host.innerHTML = ['import', 'incognito', 'usage'].map(id => {
     const entry = byId.get(id);
     return `<button type="button" class="side-menu-text-link${entry.visibility === 'phone' ? ' side-menu-phone-only' : ''}"
       data-destination="${id}" onclick="GroupedSideMenu.open('${id}', this)">${destinationIcon(entry.icon)}${esc(entry.label)}</button>`;

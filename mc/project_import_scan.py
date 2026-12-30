@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import gettempdir
-from typing import Iterable
+from typing import Iterable, Mapping
 
 from mc import locations
 
@@ -38,7 +38,7 @@ def is_agent_worktree(path: str) -> bool:
     return ('.clayrune', 'agents') in zip(parts, parts[1:])
 
 
-def _claude_app_home(home: Path) -> Path:
+def claude_app_home(home: Path) -> Path:
     if sys.platform == 'win32':
         appdata = os.environ.get('APPDATA')
         return (Path(appdata) if appdata else home / 'AppData' / 'Roaming') / 'Claude'
@@ -55,7 +55,7 @@ class FolderFilters:
         self.registered = {folder_key(p) for p in registered_paths if p}
         self.home = folder_key(str(home))
         self.app_dir = None if allow_install_dir else app_dir
-        claude_app = _claude_app_home(home)
+        claude_app = claude_app_home(home)
         excluded = {
             locations.legacy_clayrune_home(home): 'clayrune_data',
             Path(gettempdir()): 'temp',
@@ -137,18 +137,21 @@ def _unique_id(name: str, taken: set[str]) -> str:
     return candidate
 
 
-def scan_result(histories: Iterable[ScanHistory], registered_ids: Iterable[str]) -> dict:
+def scan_result(histories: Iterable[ScanHistory], registered_ids: Iterable[str],
+                names: Mapping[str, str] | None = None) -> dict:
+    """Merge the histories. `names` maps a folder key to the name a desktop app shows for it."""
+    names = names or {}
     combined = ScanHistory()
     for history in histories:
         combined.skipped.update(history.skipped)
         for key, c in history.folders.items():
             combined.add(key, c.path, c.timestamp, c.session_count, c.sources)
 
-    ordered = sorted(combined.folders.values(), key=lambda c: (-c.timestamp, c.path))
+    ordered = sorted(combined.folders.items(), key=lambda item: (-item[1].timestamp, item[1].path))
     taken = set(registered_ids)
     candidates = []
-    for c in ordered[:MAX_CANDIDATES]:
-        name = Path(c.path).name or c.path
+    for key, c in ordered[:MAX_CANDIDATES]:
+        name = names.get(key) or Path(c.path).name or c.path
         candidates.append({
             'path': c.path, 'name': name, 'id': _unique_id(name, taken),
             'last_activity': datetime.fromtimestamp(c.timestamp, tz=timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),

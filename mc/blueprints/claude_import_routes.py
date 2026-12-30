@@ -2,6 +2,7 @@
 
     GET /api/claude-import/scan
         Dry run over `~/.claude/projects/` and `~/.codex/sessions/`, newest first.
+        `app_projects` names what the desktop apps show that is not listed, and why.
 
 There is deliberately NO add route here. The UI creates each ticked project
 through `POST /api/project/<id>`, the endpoint the "Create Project" form uses, so
@@ -13,8 +14,10 @@ from __future__ import annotations
 
 from flask import Blueprint, jsonify
 
-from mc import claude_projects_scan, codex_projects_scan, state
+from mc import agent_runtime, claude_projects_scan, codex_projects_scan, state
+from mc.codex_app_projects import read_app_projects
 from mc.core import _log
+from mc.desktop_app_projects import apply_app_projects, claude_app_present
 from mc.project_import_scan import FolderFilters, scan_result
 
 bp = Blueprint('claude_import_routes', __name__)
@@ -44,5 +47,14 @@ def claude_import_scan():
 
     if not histories:
         return jsonify({'ok': False, 'error': 'Could not read either project history.', 'errors': errors}), 500
-    result = scan_result(histories, [p.get('id') or '' for p in projects])
-    return jsonify({'ok': True, 'errors': errors, **result})
+    names: dict[str, str] = {}
+    left_out: list[dict] = []
+    try:
+        apps = read_app_projects(agent_runtime._CODEX_HOME.parent)
+        extra, names, left_out = apply_app_projects(apps, filters, histories, projects)
+        histories.append(extra)
+    except Exception as e:  # the folders can still be added under their folder names
+        _log(f"[project-import] desktop app names unavailable: {e}", flush=True)
+    result = scan_result(histories, [p.get('id') or '' for p in projects], names)
+    return jsonify({'ok': True, 'errors': errors, 'app_projects': left_out,
+                    'claude_app': claude_app_present(), **result})

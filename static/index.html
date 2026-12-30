@@ -595,6 +595,10 @@ window.mcStaticUrl = (path) => Object.hasOwn(_mcAssetUrls, path) ? _mcAssetUrls[
       <span class="si-icon"><svg class="si-svg"><use href="#ic-plus"/></svg></span>
       <span class="si-label">New Project</span>
     </div>
+    <div class="sidebar-item" data-nav="import" onclick="openClaudeImport()" title="Find folders you already use in Claude Code or Codex">
+      <span class="si-icon"><svg class="si-svg"><use href="#ic-download"/></svg></span>
+      <span class="si-label">Bring in projects</span>
+    </div>
 
     <div class="sidebar-section-label">Workspace</div>
     <div class="sidebar-item" data-nav="backlog" onclick="sidebarNav('backlog')">
@@ -772,6 +776,7 @@ window.mcStaticUrl = (path) => Object.hasOwn(_mcAssetUrls, path) ? _mcAssetUrls[
         </div>
         <div class="toolbar-right">
           <button class="btn-header-action" id="density-toggle" onclick="toggleDensity()" title="Toggle compact tiles">&#x25A6;</button>
+          <button class="btn-header-action btn-import-projects" onclick="openClaudeImport()" title="Find folders you already use in Claude Code or Codex">Bring in projects</button>
           <button class="btn-new" onclick="openNewProjectForm()">+ New Project</button>
         </div>
       </div>
@@ -945,6 +950,9 @@ window.mcStaticUrl = (path) => Object.hasOwn(_mcAssetUrls, path) ? _mcAssetUrls[
     </div>
     <div class="mobile-drawer-item" data-nav="floor" onclick="mobileDrawerNav('floor')">
       <span class="mdi-icon"><svg class="mdi-svg"><use href="#ic-floor"/></svg></span><span class="mdi-label">Floor</span>
+    </div>
+    <div class="mobile-drawer-item" data-nav="import" onclick="mobileDrawerNav('import')">
+      <span class="mdi-icon"><svg class="mdi-svg"><use href="#ic-download"/></svg></span><span class="mdi-label">Bring in projects</span>
     </div>
     <div class="mobile-drawer-item" data-nav="skills" onclick="mobileDrawerNav('skills')">
       <span class="mdi-icon"><svg class="mdi-svg"><use href="#ic-skills"/></svg></span><span class="mdi-label">Skills &amp; MCP</span>
@@ -1842,6 +1850,7 @@ function sidebarNav(target) {
   else if (target === 'mcp') openAllMCP();
   else if (target === 'personas') openAllPersonas();
   else if (target === 'media') openMediaSurface(null);
+  else if (target === 'import') openClaudeImport();
   // Update active state in sidebar
   document.querySelectorAll('.sidebar-item').forEach(i =>
     i.classList.toggle('active', i.dataset.nav === target)

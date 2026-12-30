@@ -1,5 +1,13 @@
 # Clayrune — Changelog
 
+## [2026-12-29] - Bring in projects: easier to find, search, and app names (MC-1319)
+
+- **Bring in projects** is on the dashboard toolbar, in the side menu and phone menu, and in the command palette. In **New Project** it is a card at the top.
+- A spinner shows while Clayrune looks through your history.
+- Search the results by name or folder, and show only Claude Code or Codex.
+- Projects have the name the Codex app shows. Codex app projects with a folder but no chats are listed too.
+- **Don't see a project?** names each Codex and ChatGPT project that is not in the list and says why. It also explains why projects on the Claude app's Projects page cannot be listed.
+
 ## [2026-12-29] - A moved message's chat shows in the chat list right away (MC-1310)
 
 - **Send to new chat** adds the new chat to the project's chat list at once, on desktop and phone, titled with your message. The row stays after the chat finishes and reports back. It used to be left out of the list.

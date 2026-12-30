@@ -189,9 +189,20 @@ The fastest way to get value:
 That's the loop. Everything else — Hivemind, Scheduler, Backlog, Memory,
 Plans — extends or organizes that loop.
 
-Choose **Bring in your existing projects** during setup or from **Create Project**
-to find folders you used in Claude Code or Codex. A folder used in both appears
-once with both labels. Clayrune reads the two histories without changing them.
+Choose **Bring in projects** on the dashboard or in the side menu to find folders
+you used in Claude Code or Codex. Setup and **New Project** offer it too. A folder
+used in both appears once with both labels. A project has the name the Codex app
+shows for it, or the folder name if the app has none. Search by name or folder, or
+show only Claude Code or Codex. Folders you ticked stay ticked while a filter hides
+them.
+
+If a project from your apps is not in the list, search for its name or open
+**Don't see a project?** to see why. It may already be in Clayrune, or it may be kept
+in your ChatGPT or Claude account with no folder on this computer. Those account
+projects cannot be added yet. ChatGPT ones are listed by name. Clayrune cannot see
+the names of the Claude ones.
+
+Clayrune reads the two histories without changing them.
 If one history cannot be read, you can still add folders from the other.
 Import leaves out Windows system folders, temporary folders, and working folders
 used by Clayrune or the Claude app. Import skips empty dated Codex chat folders.
