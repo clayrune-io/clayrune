@@ -1025,6 +1025,8 @@ const API_BASE = '';
 // feature and moves out with it at extraction time.)
 let allProjects = [];
 let _globalConfig = {};  // cached global config — used to resolve effective per-project mode
+// `let` is not a window property, so window._globalConfig read as undefined.
+Object.defineProperty(window, '_globalConfig', { configurable: true, get: () => _globalConfig, set: v => { _globalConfig = v; } });
 let _agentProviders = null;  // [{name, display_name, installed, capabilities, ...}] — loaded once
 const _CLAUDE_DEFAULT_CAPS = {
   supports_mode_a: true, supports_mode_b: true, mode_b_kind: 'native',
