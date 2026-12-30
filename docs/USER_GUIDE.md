@@ -331,7 +331,7 @@ While an agent is working, a waiting message can show **Send to new chat**. Sele
 
 If two waiting messages have the same wording, use **Send to new chat** on the specific bubble you want to move.
 
-Use **Moved to a new chat** on the original bubble to open the new chat. Its answer returns to the original chat, and the finished chat stays available from the bubble. A chat waiting for your answer stays in Chats.
+Use **Moved to a new chat** on the original bubble to open the new chat. Its answer returns to the original chat. The new chat also has its own row in the chat list, under the chat it came from and titled with your message, and keeps it after it finishes. Hide the row like any other when you no longer need it.
 
 If Clayrune cannot confirm withdrawal, choose **Leave it here** or **Send to new chat anyway**. Sending anyway may run the message in both chats. Clayrune keeps the message visible while it is checking or if a launch cannot be confirmed. **Retry** is available once Clayrune can confirm the original message was withdrawn and no new chat started.
 

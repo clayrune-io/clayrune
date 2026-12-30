@@ -179,11 +179,18 @@ try {
       return (await response.json()).items.find(item => item.phase === 'moved');
     }, { project, sid });
     await page.waitForFunction(({ project, child }) =>
-      window._userInitiatedConvos(project, true).every(row => row.mc_session_id !== child),
+      window._userInitiatedConvos(project, false).some(row => row.mc_session_id === child),
       { project, child: handoff.child });
     await moved.click();
     const back = page.getByRole('button', { name: 'Back to original chat', exact: true });
     await back.waitFor({ state: 'visible' });
+    // The moved chat has already reported back here, and still keeps its row.
+    if (width === 1280) {
+      const row = page.locator(`.conv-row[data-mcsid="${handoff.child}"]`).first();
+      await row.waitFor({ state: 'visible' });
+      assert((await row.locator('.conv-name').innerText()).includes(message));
+      await page.screenshot({ path: resolve(out, `split-send-rail-${width}.png`) });
+    }
     await back.click();
     await moved.waitFor({ state: 'visible' });
     assert.deepEqual(pageErrors, []);

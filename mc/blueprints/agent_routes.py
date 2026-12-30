@@ -17504,9 +17504,6 @@ def agent_status(project_id):
                 taken_back = _model_refusal.taken_back_count(s)
             sessions.append({
                 'session_id': s['session_id'],
-                'split_returned': (s.get('source') == _split_send.SOURCE
-                                   and bool(s.get('_notify_session_sent'))
-                                   and not s.get('waiting_for_question')),
                 'claude_session_id': s.get('claude_session_id', ''),
                 # Provider-neutral thread id (Codex/Qwen). The frontend rail
                 # receives the MC session id immediately, then enriches that
@@ -17770,10 +17767,6 @@ def get_agent_log(project_id):
         for entry in log:
             if _off_record.is_off_record(entry, registry):
                 entry['off_record'] = True
-    _returned_splits = _split_routes.returned_ids(project_id)
-    if _returned_splits:
-        log = [dict(row, split_returned=True) if row.get('session_id') in _returned_splits else row
-               for row in log]
     return agent_log_views.list_response(log) if view == 'list' else jsonify(log)
 
 
@@ -19368,10 +19361,6 @@ def get_project_conversations(project_id):
                 seen.add(row.get('mc_session_id'))
     out.sort(key=lambda r: r['mtime'], reverse=True)
     out = _chat_engine.fold_rows(out, [*_full_log, *agent_sessions.copy().values()])
-    _returned_splits = _split_routes.returned_ids(project_id)
-    for row in out:
-        if row.get('mc_session_id') in _returned_splits:
-            row['split_returned'] = True
     # The final union-wide cut (ws001/D6): up to 3 independently-limited
     # sources compete for `limit` slots here, so a row that's actually LIVE
     # right now (the transcript-level must_include above only covers the
