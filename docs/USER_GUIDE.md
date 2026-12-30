@@ -207,11 +207,13 @@ the imported history. Chats you started in Clayrune keep their project and title
 For a home folder, a temporary folder or a drive root added to a Codex project,
 Clayrune counts the chats that Codex explicitly assigns to that project.
 
-If a project from your apps is not in the list, search for its name or open
-**Don't see a project?** to see why. It may already be in Clayrune, or it may be kept
-in your ChatGPT or Claude account with no folder on this computer. Those account
-projects cannot be added yet. ChatGPT ones are listed by name. Clayrune cannot see
-the names of the Claude ones.
+**Other projects from the Codex app** shows projects already in Clayrune, folders
+Clayrune cannot add, and ChatGPT account projects without a folder on this computer.
+Search this section by project name, Clayrune name, or folder. The **Codex** filter
+includes these rows. Choose **Open** to visit an existing Clayrune project.
+
+**Don't see a project?** explains folders left out of history and why Clayrune
+cannot see or add projects kept in your Claude account.
 
 Clayrune reads the two histories without changing them.
 If one history cannot be read, you can still add folders from the other.

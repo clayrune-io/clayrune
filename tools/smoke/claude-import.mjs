@@ -15,8 +15,8 @@
  *   E. The entry points: dashboard toolbar (desktop), side menu / drawer, and
  *      the Create Project card.
  *   F. A moving spinner while scanning; search and source filter; the caret
- *      stays while typing; hidden picks are counted; app projects that are not
- *      in the list are explained, by panel and by search.
+ *      stays while typing; hidden picks are counted; the app catalog shows
+ *      statuses and opens registered projects from setup and the modal.
  *   D. Create Project form -> "Bring in your existing projects" opens the same
  *      importer as a content-sized modal with a resizable, scrolling list.
  *
@@ -37,7 +37,7 @@ import { loadStaticJsCss } from './_static.mjs';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..');
 const INDEX_HTML = readFileSync(resolve(REPO_ROOT, 'static', 'index.html'), 'utf8');
-const SHOT_DIR = screensDir(REPO_ROOT, 'docs/screenshots');
+const SHOT_DIR = screensDir(REPO_ROOT, 'docs/screenshots', process.env.SMOKE_SCREENSHOT_DIR);
 const SHOTS = process.env.SHOTS !== '0';
 if (SHOTS) mkdirSync(SHOT_DIR, { recursive: true });
 const ORIGIN = 'http://mc.smoke.test';
@@ -75,10 +75,17 @@ const TITLED = CANDIDATES.map((c, i) => i === 1 ? { ...c, about: 'Compare <hosti
   : i === 3 ? { ...c, single_chat: true } : c);
 const APPS = { ...SCAN_OK, candidates: TITLED, claude_app: true, app_projects: [
   { name: 'Build a mouse bridge', path: '/home/smoke/Codex/2026-11-09/i-x20-2', reason: 'continued', into: 'Workshop' },
-  { name: 'Orchard', path: '/home/smoke/work/orchard-app', reason: 'registered', clayrune_name: 'Orchard Club' },
+  { name: 'Orchard', path: '/home/smoke/work/orchard-app', reason: 'registered', clayrune_name: 'Orchard Club', clayrune_id: 'orchard_club' },
   { name: 'smoke', path: '/home/smoke', reason: 'home_or_root' },
   { name: 'Garden planner', path: '', reason: 'chatgpt_account' },
   { name: 'Tax <2026>', path: '', reason: 'chatgpt_account' },
+] };
+const APP_CATALOG = { ...APPS, app_projects: [
+  ...APPS.app_projects,
+  { name: 'Clayrune', path: '/smoke/clayrune', reason: 'registered', clayrune_name: 'Clayrune', clayrune_id: 'clayrune' },
+  { name: 'Gone folder', path: '/home/smoke/gone', reason: 'missing' },
+  ...Array.from({ length: 8 }, (_, i) => ({ name: `Account project ${i + 1}`, path: '', reason: 'chatgpt_account' })),
+  { name: 'Archive'.repeat(12), path: '', reason: 'chatgpt_account' },
 ] };
 const EMPTY = { ...SCAN_OK, candidates: [], total: 0, skipped: {} };
 const SINGLE = { ...SCAN_OK, candidates: [CANDIDATES[1]], total: 1 };
@@ -114,6 +121,9 @@ async function scenario(name, { width, scan, refuse = {}, setupDone = false, hol
   await page.route('**/*', (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname;
+    if (path === '/npm/mermaid@11/dist/mermaid.esm.min.mjs') {
+      return route.fulfill({ contentType: 'text/javascript', body: 'export default { initialize() {}, run: async () => {} };' });
+    }
     if (path === '/' || path === '/index.html') return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: INDEX_HTML });
     const hit = STATIC[path];
     if (hit) return route.fulfill({ status: 200, contentType: hit[0], body: hit[1] });
@@ -239,6 +249,83 @@ try {
 
   for (const width of [1440, 412]) {
     const tag = width === 1440 ? 'desktop' : 'phone';
+
+    for (const setupDone of [false, true]) {
+      const surface = setupDone ? 'modal' : 'wizard';
+      await scenario(`${surface}: 16 app projects`, { width, scan: APP_CATALOG, setupDone }, async (page, created) => {
+        if (setupDone) await openImporter(page);
+        else await walkToAfterProtect(page);
+        const root = page.locator('#claude-import-root');
+        const catalog = root.locator('.ci-catalog');
+        const catalogRows = catalog.locator('.ci-catalog-row');
+        await catalog.waitFor();
+        await shot(page, `catalog-${surface}-${width}.png`);
+
+        const fullCatalog = await catalogRows.allTextContents();
+        check(fullCatalog.length === 15 && await root.getByText('resume-site', { exact: true }).count() === 1
+          && await catalog.getByText('resume-site', { exact: true }).count() === 0,
+        '15 app statuses and one addable app project each appear once', `catalog: ${fullCatalog.join(' | ')}`);
+        const catalogText = fullCatalog.join(' ');
+        check(['Already in Clayrune as Orchard Club', 'Already in Clayrune', 'Clayrune cannot add your home folder',
+          'Its folder no longer exists', 'In your ChatGPT account, with no folder on this computer', 'Tax <2026>']
+          .every(label => catalogText.includes(label)), 'the catalog shows each status and escapes names', catalogText);
+        check(await catalog.locator('input').count() === 0 && await catalog.getByRole('button').count() === 2,
+          'status rows have no checkboxes and only registered projects can open', 'the catalog offers an unexpected control');
+        const geometry = await root.evaluate(el => {
+          const list = el.querySelector('.ci-list');
+          const catalogList = el.querySelector('.ci-catalog-list');
+          const top = list.querySelector('.ci-row').getBoundingClientRect();
+          return { list: list.clientHeight, top: top.top, bottom: top.bottom, viewport: innerHeight,
+            catalog: catalogList.clientHeight, scroll: catalogList.scrollHeight, overflow: catalogList.scrollWidth - catalogList.clientWidth };
+        });
+        const host = setupDone ? `${MODAL} .ci-dialog` : '#setup-overlay .wt-card';
+        check(geometry.list >= 119 && geometry.top >= 0 && geometry.bottom <= geometry.viewport
+          && geometry.catalog < geometry.scroll && geometry.overflow <= 1 && await overflowX(page, host) <= 1,
+        'the addable list stays visible and the app catalog scrolls vertically', JSON.stringify(geometry));
+
+        await root.locator('.ci-explain summary').click();
+        const explanation = await root.locator('.ci-explain-body').innerText();
+        check(explanation.includes('kept in your Claude account') && explanation.includes('Build a mouse bridge')
+          && !['Orchard', 'Garden planner', 'Tax <2026>'].some(name => explanation.includes(name)),
+        'the disclosure retains Claude guidance and moved chats without repeating app rows', explanation);
+        await root.locator('.ci-explain summary').click();
+        await root.getByRole('button', { name: 'Select none', exact: true }).click();
+        const search = root.getByRole('searchbox');
+        await search.fill('orchard club');
+        check(await catalogRows.count() === 1 && await root.locator('.ci-matches').count() === 0,
+          'search finds the Clayrune alias in the catalog only', 'the alias is missing or duplicated');
+        await search.fill('clayrune');
+        await catalog.getByRole('button', { name: 'Open Clayrune', exact: true }).click();
+        const project = page.locator('[data-modal-id="clayrune"]');
+        await project.waitFor();
+        await project.locator('.modal-close').first().click();
+        await project.waitFor({ state: 'detached' });
+        check(await catalogRows.count() === 1, 'opening and closing the registered project returns to the same results', 'catalog state was lost');
+
+        await search.fill('garden');
+        check(await catalogRows.count() === 1 && await root.locator('.ci-row, .ci-matches').count() === 0,
+          'an account project appears only in the catalog during search', 'account search was missing or duplicated');
+        await root.getByRole('button', { name: /^Claude Code/ }).click();
+        check(await catalog.count() === 0, 'Claude Code filter excludes Codex app projects', 'Codex app projects under Claude Code');
+        await root.getByRole('button', { name: /^Codex/ }).click();
+        check(await catalogRows.count() === 1, 'Codex filter includes ChatGPT account projects', 'account project missing under Codex');
+        await root.getByRole('button', { name: 'Select shown', exact: true }).click();
+        const disabled = await root.locator('.ci-actions button').isDisabled();
+        await page.evaluate(() => window.claudeImportAdd());
+        check(disabled && created.length === 0, 'select and add from account-only results send zero POSTs', `POSTs: ${JSON.stringify(created)}`);
+      });
+    }
+
+    await scenario('wizard: only app projects without addable folders', {
+      width, scan: { ...APP_CATALOG, candidates: [], total: 0 },
+    }, async (page, created) => {
+      await walkToAfterProtect(page);
+      const root = page.locator('#claude-import-root');
+      await root.locator('.ci-catalog').waitFor();
+      await root.getByRole('searchbox').fill('garden');
+      check(await root.locator('.ci-catalog-row').count() === 1 && await root.locator('.ci-actions').count() === 0
+        && created.length === 0, 'setup shows searchable app statuses without an Add button', 'catalog-only setup is missing or offers Add');
+    });
 
     await scenario('wizard: import step lists, ticks 5, adds through /api/project/<id>', { width, scan: SCAN_OK,
       refuse: { '/home/smoke/work/dotfiles': 'Path already used by project "Dots". Each project needs its own folder.' } }, async (page, created) => {
@@ -417,9 +504,9 @@ try {
       check(/this chat continued in Workshop, so add that instead\. Its earlier files are in \/home\/smoke\/Codex/.test(
         await page.locator(`${MODAL} .ci-matches`).textContent()), 'a moved chat points to the project it continued in', 'moved chat not explained');
       await search.fill('garden');
-      const answer = await page.locator(`${MODAL} .ci-matches`).textContent();
-      check(await names() === '' && /Garden planner: in your ChatGPT account, with no folder/.test(answer.replace(/\s+/g, ' ')),
-        'searching an account-only project says why it is missing', `answer: ${answer}`);
+      const answer = await page.locator(`${MODAL} .ci-catalog-row`).textContent();
+      check(await names() === '' && /Garden planner In your ChatGPT account, with no folder/.test(answer.replace(/\s+/g, ' ')),
+        'searching an account-only project shows its status', `answer: ${answer}`);
       await shot(page, `mc1319-search-missing-${tag}-${width}.png`);
       await search.fill('');
       check((await modalRows(page)).length === 8 && await page.locator(`${MODAL} .ci-matches`).count() === 0, 'clearing the search restores the list', `rows: ${await names()}`);
@@ -432,9 +519,8 @@ try {
 
       await page.click(`${MODAL} .ci-explain summary`);
       const why = (await page.locator(`${MODAL} .ci-explain`).innerText()).replace(/\s+/g, ' ');
-      check(['5 from your apps are not listed', 'Orchard: already in Clayrune as Orchard Club', 'smoke: it is your whole home folder',
-        'Garden planner, Tax <2026>', 'kept in your Claude account', 'Also left out of the folder history'].every(text => why.includes(text)),
-      'the panel explains registered, home, ChatGPT and Claude account projects', `panel: ${why}`);
+      check(['Build a mouse bridge', 'kept in your Claude account', 'Also left out of the folder history'].every(text => why.includes(text)),
+      'the panel explains moved chats, Claude account projects and skipped folders', `panel: ${why}`);
       const listHeight = (await dialogGeometry(page)).listHeight;
       check(listHeight >= 119, 'the list stays usable with the panel open', `list height ${listHeight}`);
       await shot(page, `mc1319-explain-${tag}-${width}.png`);

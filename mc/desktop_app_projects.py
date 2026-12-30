@@ -17,7 +17,7 @@ def apply_app_projects(apps: AppProjects, filters: FolderFilters, histories: Ite
                        clayrune_projects: Iterable[dict]) -> tuple[ScanHistory, dict[str, str], list[dict]]:
     """Return (extra folders to list, {folder key: app name}, app projects left out)."""
     known = {key for history in histories for key in history.folders}
-    in_clayrune = {folder_key(p['project_path']): p.get('name') or p.get('id') or ''
+    in_clayrune = {folder_key(p['project_path']): p
                    for p in clayrune_projects if p.get('project_path')}
     extra = ScanHistory()
     names: dict[str, str] = {}
@@ -26,8 +26,10 @@ def apply_app_projects(apps: AppProjects, filters: FolderFilters, histories: Ite
         key = folder_key(project.path)
         # Asked first: the folder Clayrune runs from is often a project here too.
         if key in in_clayrune:
+            registered = in_clayrune[key]
+            project_id = registered.get('id') or ''
             left_out.append({'name': project.name, 'path': project.path, 'reason': 'registered',
-                             'clayrune_name': in_clayrune[key]})
+                             'clayrune_name': registered.get('name') or project_id, 'clayrune_id': project_id})
             continue
         reason = filters.skip_reason(project.path, key)
         if reason:
@@ -42,8 +44,9 @@ def apply_app_projects(apps: AppProjects, filters: FolderFilters, histories: Ite
         if folder_key(chat.path) in known:
             continue  # also used from Claude Code, so it is in the list
         key = folder_key(chat.into)
+        registered = in_clayrune.get(key, {})
         left_out.append({'name': chat.title or Path(chat.path).name, 'path': chat.path, 'reason': 'continued',
-                         'into': in_clayrune.get(key) or app_names.get(key) or Path(chat.into).name})
+                         'into': registered.get('name') or registered.get('id') or app_names.get(key) or Path(chat.into).name})
     return extra, names, left_out
 
 

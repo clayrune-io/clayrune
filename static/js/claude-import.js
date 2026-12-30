@@ -10,6 +10,7 @@
 // and what is missing from the list is in project-import-explain.js.
 import { freshFilter, isFiltering, isShown, searchBox, sourceFilter } from './project-import-search.js';
 import { explainMatches, explainPanel } from './project-import-explain.js';
+import { catalogProjects, renderProjectCatalog } from './project-import-catalog.js';
 import { mediaImportResult, mediaImportSkipped, startMediaImport } from './media-import.js';
 
 const CI_DEFAULT_TICKED = 5;   // "nothing pre-ticked beyond the 5 most recent"
@@ -21,7 +22,7 @@ let _ciVariant = 'modal'; // 'setup' (inside the first-run card) | 'modal'
 
 function _ciFresh() {
   return { phase: 'idle', data: null, ticked: new Set(), results: [], error: '', scanErrors: {},
-    filter: freshFilter(), explain: false, listHeight: 0 };
+    filter: freshFilter(), explain: false, filterHeight: 0 };
 }
 
 function _ciEsc(s) { return (typeof esc === 'function') ? esc(s) : String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -73,7 +74,7 @@ async function claudeImportPrefetch(opts) {
 function claudeImportKnownEmpty() {
   if (_ci.results.length || Object.keys(_ci.scanErrors).length) return false;
   if (_ci.phase === 'error') return true;
-  return _ci.phase === 'ready' && !(_ci.data && _ci.data.candidates.length);
+  return _ci.phase === 'ready' && !_ci.data.candidates.length && !catalogProjects(_ci.data).length;
 }
 
 function claudeImportMount(el, opts) {
@@ -117,11 +118,13 @@ function _ciBodyHTML() {
       <button type="button" class="ci-btn" onclick="claudeImportRetry()">Try again</button>`;
   }
   const list = _ci.data.candidates;
+  const catalog = catalogProjects(_ci.data);
   const adding = _ci.phase === 'adding';
-  if (!list.length) {
-    const empty = _ci.results.length ? 'Nothing else to bring in.'
-      : scanWarning ? 'No projects found in the available history.' : 'No projects to bring in.';
-    return scanWarning + _ciResultsHTML() + `<div class="ci-status">${empty}</div>` + explainPanel(_ci.data, true);
+  const empty = _ci.results.length ? 'Nothing else to bring in.'
+    : scanWarning ? 'No projects found in the available history.' : 'No projects to bring in.';
+  const emptyStatus = `<div class="ci-status">${empty}</div>`;
+  if (!list.length && !catalog.length) {
+    return scanWarning + _ciResultsHTML() + emptyStatus + explainPanel(_ci.data, _ci.filter, true);
   }
   const n = list.filter(c => _ci.ticked.has(c.path)).length;
   const { filter } = _ci;
@@ -140,28 +143,29 @@ function _ciBodyHTML() {
         <span>${_ciActivity(c)}</span>
       </span>
     </label>`).join('');
-  // Keep the window the same height while results come and go.
-  const height = isFiltering(filter) && _ci.listHeight
-    ? ` style="${_ciVariant === 'setup' ? 'min-height' : 'flex-basis'}:${_ci.listHeight}px"` : '';
   const all = isFiltering(filter) ? 'Select shown' : 'Select all';
   const none = isFiltering(filter) ? 'Clear shown' : 'Select none';
   const addCls = _ciVariant === 'setup' ? 'ci-btn' : 'btn-add ci-add';
-  return scanWarning + _ciResultsHTML() + searchBox(filter) + `
-    <div class="ci-filter-row">${sourceFilter(list, filter)}</div>
-    <div class="ci-bar">
+  const listHeight = _ciVariant === 'setup' && isFiltering(filter) && _ci.filterHeight
+    ? ` style="min-height:${_ci.filterHeight}px"` : '';
+  const selection = `<div class="ci-bar">
       <span class="ci-count" role="status">${n} of ${list.length} selected${hidden ? ` (${hidden} hidden by the filter)` : ''}</span>
       <span class="ci-bar-links">
         <button type="button" class="ci-link" onclick="claudeImportAll(true)" ${adding ? 'disabled' : ''}>${all}</button>
         <button type="button" class="ci-link" onclick="claudeImportAll(false)" ${adding ? 'disabled' : ''}>${none}</button>
       </span>
     </div>
-    <div class="ci-list" id="ci-list"${height}>${shown.length ? rows : '<div class="ci-none">No folder in this list matches.</div>'}</div>
-    ${explainMatches(_ci.data, filter.text)}
+    <div class="ci-list" id="ci-list"${listHeight}>${shown.length ? rows : '<div class="ci-none">No folder in this list matches.</div>'}</div>`;
+  return scanWarning + _ciResultsHTML() + searchBox(filter) + `
+    <div class="ci-filter-row">${sourceFilter([...list, ...catalog], filter)}</div>
+    ${list.length ? selection : emptyStatus}
+    ${renderProjectCatalog(catalog, filter)}
+    ${explainMatches(_ci.data, filter)}
     ${_ci.data.truncated ? `<div class="ci-skipped">Showing the ${list.length} most recent of ${_ci.data.total}.</div>` : ''}
-    ${explainPanel(_ci.data, _ci.explain)}
-    <div class="ci-actions">
+    ${explainPanel(_ci.data, filter, _ci.explain)}
+    ${list.length ? `<div class="ci-actions">
       <button type="button" class="${addCls}" onclick="claudeImportAdd()" ${(n === 0 || adding) ? 'disabled' : ''}>${adding ? '<span class="ci-spinner" aria-hidden="true"></span> Adding&hellip;' : `Add ${n} project${n === 1 ? '' : 's'}`}</button>
-    </div>`;
+    </div>` : ''}`;
 }
 
 // Replace everything except a search box the user may be typing in. Swapping that
@@ -188,14 +192,21 @@ function _ciRender({ recenter = false } = {}) {
   if (!_ciRoot || !_ciRoot.isConnected) return;
   const dialog = recenter ? _ciRoot.closest('.ci-dialog') : null;
   const previousHeight = dialog?.offsetHeight;
-  const list = _ciRoot.querySelector('#ci-list');
-  const keep = list ? list.scrollTop : 0;
+  const lists = ['#ci-list', '.ci-catalog-list'];
+  const scrollPositions = lists.map(selector => _ciRoot.querySelector(selector)?.scrollTop || 0);
   const focusKey = document.activeElement?.dataset?.ciFocus;
   _ciPaint(`<div class="ci-root ci-${_ciVariant}">${_ciBodyHTML()}
     <div class="ci-note">Clayrune reads project history in <code>~/.claude</code> and <code>~/.codex</code> without changing it.</div></div>`);
+  const folderList = _ciRoot.querySelector('#ci-list');
+  if (folderList && _ciVariant === 'modal' && isFiltering(_ci.filter) && _ci.filterHeight) {
+    const catalogHeight = _ciRoot.querySelector('.ci-catalog')?.offsetHeight || 0;
+    folderList.style.flexBasis = `${Math.max(0, _ci.filterHeight - catalogHeight)}px`;
+  }
   if (focusKey) _ciRoot.querySelector(`[data-ci-focus="${focusKey}"]`)?.focus({ preventScroll: true });
-  const again = _ciRoot.querySelector('#ci-list');
-  if (again && keep) again.scrollTop = keep;
+  lists.forEach((selector, index) => {
+    const list = _ciRoot.querySelector(selector);
+    if (list && scrollPositions[index]) list.scrollTop = scrollPositions[index];
+  });
   if (dialog && !dialog.style.height && dialog.offsetHeight && dialog.offsetHeight !== previousHeight) {
     centerModalElement(dialog.parentElement);
   }
@@ -218,7 +229,11 @@ function claudeImportAll(on) {
 }
 
 function _ciFilter(change) {
-  if (!isFiltering(_ci.filter)) _ci.listHeight = _ciRoot?.querySelector('#ci-list')?.offsetHeight || 0;
+  // Give the folder list any room freed by the catalog while filtering.
+  if (!isFiltering(_ci.filter)) {
+    _ci.filterHeight = _ciRoot?.querySelector('#ci-list')?.offsetHeight || 0;
+    if (_ciVariant === 'modal') _ci.filterHeight += _ciRoot?.querySelector('.ci-catalog')?.offsetHeight || 0;
+  }
   Object.assign(_ci.filter, change);
   _ciRender();
 }
