@@ -13,7 +13,6 @@
 
 recorded  mc/agent_runtime.py::AiderRuntime.oneshot
 recorded  mc/agent_runtime.py::ClaudeRuntime.stream_text
-recorded  mc/agent_runtime.py::CodexRuntime.oneshot
 recorded  mc/agent_runtime.py::GeminiRuntime._probe_gemini_cli_call
 recorded  mc/agent_runtime.py::GeminiRuntime._probe_live_quota
 recorded  mc/agent_runtime.py::GeminiRuntime.describe_image
