@@ -13,6 +13,7 @@ mc-agent-timeline {
 
 .timeline-pane {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto auto;
   min-width: 0;
   min-height: 0;
@@ -104,6 +105,7 @@ mc-agent-timeline button {
 
 .timeline-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   width: 100%;
   min-width: 0;
   gap: 4px;

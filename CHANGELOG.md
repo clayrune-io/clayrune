@@ -7,6 +7,7 @@
 - Main offers **Move to its own thread** on eligible waiting messages. Back returns from work to the conversation you left, then from a thread to Main and from Main to the chat list.
 - Main and each thread have emoji, file attachment, phone camera and dictation controls. A failed upload keeps the text and files in that box for retry.
 - Generated thread names keep version punctuation and whole words. Threads still waiting for a name can retry once per UTC day within the project limit.
+- Long thread names are shortened with an ellipsis. They no longer make Main scroll sideways on a phone or push the open thread's buttons out of a narrow window.
 
 ## [2026-12-29] - One timeline per agent (MC-1327)
 

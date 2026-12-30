@@ -194,6 +194,16 @@ try {
     assert.equal(await panel.locator('.timeline-topics, .timeline-chip').count(), 0);
     assert.equal(await main.getByText('1 new', { exact: true }).count(), 0);
     assert.equal(await panel.evaluate(el => el.scrollWidth - el.clientWidth), 0);
+    const cutOff = () => panel.evaluate(el => [...el.querySelectorAll('.timeline-pane')].flatMap(pane => {
+      const edge = Math.min(pane.getBoundingClientRect().right, el.getBoundingClientRect().right) + 1;
+      return [...pane.querySelectorAll('.timeline-card time, .timeline-header button, .timeline-composer button[type="submit"], .timeline-message')]
+        .filter(node => node.offsetWidth && node.getBoundingClientRect().right > edge)
+        .map(node => node.className || node.textContent);
+    }));
+    await main.locator('.timeline-card strong').evaluateAll(names => {
+      for (const name of names) name.textContent = 'A thread name that is far too long to fit on one line of a phone or a narrow window';
+    });
+    assert.deepEqual(await cutOff(), [], 'long thread names stay inside Main');
     const mainShot = process.argv[phone ? 2 : 5];
     if (mainShot) await page.screenshot({ path: mainShot, scale: 'css' });
     const mainBox = main.getByRole('textbox', { name: 'Message Elm' });
@@ -217,6 +227,11 @@ try {
     assert.match(await thread.getByRole('link', { name: 'Download checklist' }).getAttribute('href'), /api\/serve-file/);
     assert.equal(await thread.locator('article.is-human.is-unknown').count(), 1);
     assert.equal(await main.isVisible(), !phone);
+    const paneTitle = thread.locator('[data-pane-title]');
+    const shortTitle = await paneTitle.textContent();
+    await paneTitle.evaluate(el => { el.textContent = 'A thread name that is far too long for the header of a narrow window'; });
+    assert.deepEqual(await cutOff(), [], 'the open thread and its buttons fit the window');
+    await paneTitle.evaluate((el, name) => { el.textContent = name; }, shortTitle);
     if (phone && process.argv[3]) await page.screenshot({ path: process.argv[3], scale: 'css' });
     if (!phone && process.argv[4]) await page.screenshot({ path: process.argv[4], scale: 'css' });
     const threadScroll = thread.locator('.timeline-scroll');
