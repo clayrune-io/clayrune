@@ -1588,7 +1588,8 @@ def run_text_transform(provider: str, *, prompt: str, system_prompt: str = '',
                        certification: Optional[Certification] = None,
                        blockers: tuple[Blocker, ...] = (),
                        timeout: Optional[int] = None,
-                       deadline: Optional[float] = None) -> str:
+                       deadline: Optional[float] = None,
+                       no_session_persistence: bool = False) -> str:
     """Run a provider-selected, non-interactive text transform.
 
     Feature routes should not know a provider's executable or command-line
@@ -1635,6 +1636,10 @@ def run_text_transform(provider: str, *, prompt: str, system_prompt: str = '',
         if 'deadline' not in params and not accepts_kwargs:
             raise RuntimeError(f"Provider '{provider}' does not support transform deadlines")
         kwargs['deadline'] = deadline
+    if no_session_persistence:
+        if 'no_session_persistence' not in params:
+            raise TransformFailure(provider, 'refused', 'Transform cannot guarantee ephemeral history.')
+        kwargs['no_session_persistence'] = True
 
     result = fn(**kwargs)
     if result is None:
@@ -3284,7 +3289,8 @@ class ClaudeRuntime(AgentRuntime):
                 model: str = '', max_turns: int = 1,
                 stdin_text: Optional[str] = None,
                 cwd: Optional[str] = None, effort: str = '',
-                timeout: int = 180, deadline: Optional[float] = None) -> Optional[OneshotResult]:
+                timeout: int = 180, deadline: Optional[float] = None,
+                no_session_persistence: bool = False) -> Optional[OneshotResult]:
         """Non-interactive claude -p call for Scribe / condense / Distiller.
 
         Every caller of this method is a PURE TEXT TRANSFORM: read a transcript,
@@ -3357,6 +3363,8 @@ class ClaudeRuntime(AgentRuntime):
             self.last_error = ''
             return offloaded
         cmd = self._oneshot_argv(model=model, max_turns=max_turns, effort=effort)
+        if no_session_persistence:
+            cmd.append('--no-session-persistence')
         self.last_error = ''
         leg_timeout = (max(1, int(timeout)) if deadline is None else
                       _transform_deadline.remaining(timeout, deadline, fallback=True))
@@ -10327,10 +10335,12 @@ class CodexRuntime(AgentRuntime):
             cls._transform_cwd = str(path)
         return cls._transform_cwd
 
-    def _transform_argv(self, *, model: str = '') -> List[str]:
+    def _transform_argv(self, *, model: str = '', effort: str = '') -> List[str]:
         cmd = self._cmd_prefix() + ['exec', '--json', *self.TRANSFORM_ISOLATION]
         if model:
             cmd.extend(['-m', model])
+        if effort:
+            cmd.extend(['-c', f'model_reasoning_effort={json.dumps(effort)}'])
         return cmd
 
     def transform_evidence(self, *, model: str = '', effort: str = ''
@@ -10361,7 +10371,8 @@ class CodexRuntime(AgentRuntime):
     def oneshot(self, *, prompt: str, system_prompt: str = '',
                 model: str = '', max_turns: int = 1,
                 stdin_text: Optional[str] = None,
-                cwd: Optional[str] = None) -> Optional[OneshotResult]:
+                cwd: Optional[str] = None, effort: str = '', timeout: int = 180,
+                no_session_persistence: bool = False) -> Optional[OneshotResult]:
         """`cwd` is accepted for interface parity and IGNORED: the transform
         always runs in `_transform_cwd_dir()` (an empty dir outside any repo).
         A caller-supplied project cwd cost 19,934 vs 17,216 input tokens on a
@@ -10372,7 +10383,10 @@ class CodexRuntime(AgentRuntime):
         full = (system_prompt + '\n\n' + prompt).strip() if system_prompt else prompt
         if stdin_text:
             full = f"{full}\n\n---\n\n{stdin_text}"
-        cmd = self._transform_argv(model=model)
+        if no_session_persistence and '--ephemeral' not in self.TRANSFORM_ISOLATION:
+            self.last_error = 'Codex transform cannot guarantee ephemeral history'
+            return None
+        cmd = self._transform_argv(model=model, effort=effort)
         self.last_error = ''
         try:
             r = _codex_key.oneshot(
@@ -10383,7 +10397,7 @@ class CodexRuntime(AgentRuntime):
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 cwd=self._transform_cwd_dir(),
                 text=True, encoding='utf-8', errors='replace',
-                timeout=180,
+                timeout=timeout,
                 creationflags=_POPEN_FLAGS, startupinfo=_STARTUPINFO,
             )
         except subprocess.TimeoutExpired:

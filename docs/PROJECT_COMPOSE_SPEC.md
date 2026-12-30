@@ -73,3 +73,22 @@ engine at low effort, and for no model at all.
 - Precision at least 0.98 and recall at least 0.90.
 - Chats unaccounted for: 0.
 - If the bar is missed, report the misses. Do not lower it or tune to the test set.
+
+### Backend and offline verification
+
+`mc.project_compose.compose_projects()` returns the inventory and composition.
+The caller can pass a progress callback and a cancellation check. A cancelled
+scan raises `ScanCancelled`. The local cache checkpoints completed transcript
+reads so they can be reused on retry. The default cache is under Clayrune's
+local cache directory. Pass a provider only after the user agrees to send
+redacted excerpts.
+
+Run `python tools/project-compose-accuracy.py` for the local baseline. The
+script uses the Codex app's explicit local-project assignments and its current
+thread folders where they match a declared local-project root. It keeps both
+records out of the grouping input and splits the labeled chats by entire
+project. `--engines claude`, `--engines codex` or `--engines both` opts into
+the corresponding transforms. A refused transform has no model score.
+Use `--journal` with a private file to retain the error examples alongside
+the aggregate counts. A fresh standalone process with a passphrase-protected
+vault can use `--unlock-vault` to unlock it for this run via a hidden prompt.
