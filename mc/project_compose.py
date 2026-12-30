@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Callable
 
 from mc import agent_runtime
-from mc.codex_app_projects import read_app_projects
+from mc.codex_project_catalog import read_catalog
 from mc.project_compose_cache import open_cache
 from mc.project_compose_cards import ScanCancelled
 from mc.project_compose_grouping import Composition, Folders, group_by_facts
@@ -33,7 +33,7 @@ def compose_projects(*, provider: str = '', model: str = '', max_calls: int = 12
                           cancelled=cancelled, progress=progress)
         if cancelled():
             raise ScanCancelled
-        apps = read_app_projects(codex_root.parent, include_assignments=True)
+        apps = read_catalog(codex_root.parent).apps
         composition = group_by_facts(chats, apps, folders=folders)
         if provider:
             composition = refine(chats, composition, provider=provider, model=model, max_calls=max_calls,

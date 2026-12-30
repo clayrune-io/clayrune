@@ -5,6 +5,11 @@
 - **Edit** on a scheduled workflow opens it in its project's Workflows tab. Unless that tab was already open, the button did nothing.
 - If the workflow was deleted, or none of its projects are on the dashboard, a message says so.
 
+## [2026-12-30] - Imported Codex chats match the Codex app
+
+- Codex chats use the desktop app’s project assignments, titles and order. The project import scan leaves out background reviews and helper runs.
+- Codex chat lists stay responsive while Codex writes to its history. Home, temporary and drive-root folders no longer pull unrelated chats into a project.
+
 ## [2026-12-30] - Clayrune starts when a package is missing
 
 - The server starts without `psutil` again, so an install whose package update failed can boot and retry it. Since December 29 it stopped with an error instead.

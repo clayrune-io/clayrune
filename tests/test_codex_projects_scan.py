@@ -85,7 +85,7 @@ def test_filters_codex_folders_by_shared_and_codex_specific_rules(homes, tmp_pat
     [candidate] = result['candidates']
     assert candidate['path'] == str(folders['keep'])
     assert candidate['sources'] == ['codex']
-    assert candidate['session_count'] == 2
+    assert candidate['session_count'] == 1
     assert any(c['path'] == str(folders['install_dir'])
                for c in _scan(homes, app_dir=install, allow_install_dir=True)['candidates'])
 

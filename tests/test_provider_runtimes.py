@@ -60,8 +60,8 @@ def _write_codex_rollout(root, thread_id, cwd, messages, dt='2026-09-07T12-53-28
     lines = [json.dumps({
         'timestamp': f'{dt}Z', 'ordinal': 0, 'type': 'session_meta',
         'payload': {'session_id': thread_id, 'id': thread_id, 'cwd': cwd,
-                    'originator': 'codex_exec', 'cli_version': '0.153.4',
-                    'source': 'exec'},
+                    'originator': 'codex-tui', 'cli_version': '0.153.4',
+                    'source': 'cli'},
     })]
     for i, (role, text) in enumerate(messages, start=1):
         block_type = 'input_text' if role == 'user' else 'output_text'

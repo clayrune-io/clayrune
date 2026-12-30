@@ -19,22 +19,32 @@ _NOT_TYPED = ('# Files mentioned by the user', '=== Prior conversation', '# AGEN
               'Caveat: The messages below', 'This session is being continued')
 
 
-def short_title(text: object) -> str:
-    """The first words the user typed, on one line. '' when there are none."""
+def title_text(text: object, *, recorded: bool = False) -> str:
+    """Read one line of title text through provider and editor wrappers."""
     if not isinstance(text, str):
         return ''
     if request := _REQUEST_RE.search(text):
         text = text[request.end():]
     text = _TAGGED_RE.sub(' ', text.lstrip('\ufeff'))
+    if recorded and not text.lstrip().startswith(('[Now ', *_NOT_TYPED)):
+        return ' '.join(text.split())
     while bracketed := _BRACKETED_RE.match(text):
         text = text[bracketed.end():]
     text = text.partition('\n[Attachment:')[0].strip()
     if text.startswith(_NOT_TYPED):
         return ''
-    line = ' '.join(text.split()).lstrip('# ')
+    return ' '.join(text.split()).lstrip('# ')
+
+
+def clip_title(line: str) -> str:
     if len(line) <= _LIMIT:
         return line
     return line[:_LIMIT].rsplit(' ', 1)[0].rstrip(' .,;:') + '\u2026'
+
+
+def short_title(text: object) -> str:
+    """The first words the user typed, on one line. '' when there are none."""
+    return clip_title(title_text(text))
 
 
 def _typed(record: object) -> str:

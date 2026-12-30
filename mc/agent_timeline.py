@@ -234,7 +234,8 @@ class Timeline:
                     return None
                 if provider == 'codex':
                     cwd, thread = agent_runtime._codex_read_meta(path)
-                    if thread != native or not agent_runtime.codex_chat_in_project(cwd, thread, project_path):
+                    if thread != native or not agent_runtime.codex_chat_in_project(
+                            cwd, thread, project_path, rollout=path):
                         return None
                 self.paths[key] = path
             self.paths.move_to_end(key)
