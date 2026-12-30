@@ -1136,6 +1136,10 @@ Two layers of context every agent sees:
   and the most relevant prior notes for a task are surfaced into the agent
   automatically. Tunables live in Settings (`scribe_*`, `index_line_*`); set
   `scribe_enabled=false` to turn the Scribe off.
+- `thread_names_enabled=false` stops background generation of thread card names.
+  Main chat and threads can still use a saved card name or the chat's title.
+  Automatic naming uses the same text-engine selection as the Scribe, with up to
+  20 requests per project per day for threads active in the last 14 days.
 - **Long-session restart advisory** — a long streaming (Mode B) session can
   eventually start forgetting its *own* early-session context (it compacts).
   When one runs past a turn threshold you'll get a soft, non-blocking toast

@@ -130,6 +130,7 @@ _CONFIG_EDITABLE_KEYS = {
     'condense_model', 'condense_mode', 'index_line_budget',
     'index_line_hard_floor', 'index_byte_budget', 'index_cli_fit',
     'scribe_enabled', 'scribe_model', 'scribe_reconcile_enabled',
+    'thread_names_enabled',
     'scribe_reconcile_cap', 'scribe_checkpoint_enabled',
     'scribe_checkpoint_kb', 'scribe_why_enabled', 'read_floor_topk',
     'read_floor_link_expand',

@@ -75,7 +75,8 @@ def agent_timeline(project_id):
         data = timeline.page(project_path=project.get('project_path') or '', agent=agent,
                              rows=rows, live=live, records=records, registry=registry, confirmed=confirmed,
                              sends=authorship, before=before, limit=limit, topic_id=topic,
-                             main_id=main['session_id'] if main else '', project_id=project_id)
+                             main_id=main['session_id'] if main else '', project_id=project_id,
+                             name_cache=projects_dir.parent / 'thread-names' / f'{project_id}.json')
     except ExpiredFeed as exc:
         return jsonify(error=str(exc), code='feed_expired'), 409
     except (OSError, ValueError, sqlite3.Error) as exc:

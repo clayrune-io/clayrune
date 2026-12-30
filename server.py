@@ -178,6 +178,7 @@ def _load_config():
         # Read in mc/memory_index_fit.py; an unknown value means 'report'.
         'index_cli_fit': 'report',
         'scribe_enabled': True,        # SPEC §3 Leg A session-end scribe
+        'thread_names_enabled': True,
         'scribe_model': '',            # '' -> 'haiku'
         'scribe_reconcile_enabled': True,  # Fix B startup reconciliation
         'scribe_reconcile_cap': 5,     # max reconciled sessions/project/boot

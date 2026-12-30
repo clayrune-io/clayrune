@@ -15,6 +15,7 @@ from mc.project_ledger import epoch
 from mc.reply_line_kind import is_status_line
 from mc.thread_feed import FeedPages, sort_key, thread_card
 from mc.thread_fragments import join_fragments
+from mc.thread_names import NameInput, names
 
 _NATIVE_ID = re.compile(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\Z', re.I)
 _SMOKE = re.compile(r'^(?:\[(?:smoke|auth probe|test fixture)\b|(?:clayrune |mc )?smoke(?:[- ]test| check)\b)', re.I)
@@ -230,7 +231,7 @@ class Timeline:
             return None
 
     def page(self, *, project_path, agent, rows, live, records, registry, confirmed, sends, limit=40,
-             before=None, topic_id='', main_id=None, project_id=''):
+             before=None, topic_id='', main_id=None, project_id='', name_cache=None):
         reads: dict[tuple[str, str], Transcript | None] = {}
 
         def read(provider, native):
@@ -239,7 +240,7 @@ class Timeline:
                 reads[key] = self.source(project_path, provider, native)
             return reads[key]
 
-        topics, items, cards = [], [], []
+        topics, items, cards, name_inputs = [], [], [], []
         with self.lock:
             selected = inventory(rows, live, records, registry, confirmed, sends, agent, read, main_id)
             main_id = main_id if main_id in selected else '' if main_id is not None else None
@@ -250,6 +251,17 @@ class Timeline:
                     items.extend(display)
                 if main_id is not None and sid != main_id:
                     cards.append(thread_card(topic, display))
+                    if name_cache is not None and display and not topic['custom_title']:
+                        identifiers = tuple(dict.fromkeys(
+                            identifier for row in entry['rows'] for identifier in off_record.ids_of(row)))
+                        name_inputs.append(NameInput(sid, topic['provider'], identifiers, len(display), topic['time'],
+                                                     min(display, key=sort_key)['text'], max(display, key=sort_key)['text']))
+            if name_cache is not None:
+                labels = names.resolve(name_cache, name_inputs, registry)
+                for entry in [*topics, *cards]:
+                    entry['title'] = labels.get(entry.get('topic_id', entry['id']), entry['title'])
+                for item in items:
+                    item['topic_title'] = labels.get(item['topic_id'], item['topic_title'])
             topics.sort(key=lambda t: (t['waiting'], t['working'], t['time'], t['id']), reverse=True)
             if main_id is not None and not topic_id:
                 cards.sort(key=lambda t: (t['waiting'], t['working'], t['time'], t['id']), reverse=True)
