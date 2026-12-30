@@ -30,7 +30,7 @@ Supersedes nothing. It orders and owns the work that `PROVIDER_HARDENING_PROGRES
 |---|---|---|---|
 | `interactive` | chats, dispatched agents, workflow agent steps | full | Claude `--dangerously-skip-permissions`; Codex `--dangerously-bypass-approvals-and-sandbox`; Gemini/Qwen `--yolo` |
 | `unattended` | scheduler, steward, night review | full, confined | MC-949 (next week): workspace-write sandbox + per-job network. Until then the EXISTING `codex_unattended_sandbox` switch keeps working as-is (currently off by Ron's choice); nothing here removes a restriction that exists today [Astra r1]. Plus the guardrail hooks in §3 |
-| `transform` | Scribe, condense, Distiller, Claydo, character generation, mail laundering, anything fed third-party or transcript text | **none** | Claude `--allowedTools '' --strict-mcp-config`; Codex `-s read-only` + empty temp cwd; Qwen `--exclude-tools`/`--core-tools` empty + `--bare`; Gemini equivalent. **An adapter that cannot prove tool-freedom refuses.** |
+| `transform` | Scribe, condense, Distiller, Claydo, character generation, mail laundering, anything fed third-party or transcript text | **none** | Claude `--allowedTools '' --strict-mcp-config`; Qwen `--exclude-tools`/`--core-tools` empty + `--bare`; Gemini deny-all policy; Codex isolated app-server thread on the verified configuration below. **An adapter that cannot prove tool-freedom refuses.** |
 
 Every launch goes through `execution_policy.authorize_execution(profile, provider)`.
 Zero bypass sites. The architecture guard test enforces this and must also catch
@@ -151,8 +151,9 @@ when every item below is checked:
 
 1. W0 is merged: branch green, full suite + smokes, and the Codex 0.154 rollout
    importer is proven on a fixture.
-2. W1 is merged: Codex `transform` is tool-free (`-s read-only` + empty cwd), proven
-   offline by command construction, and the architecture guard is green.
+2. W1 requires live tool-free proof for the exact Codex version and effective
+   model tool mode. Command construction and the architecture guard cover the
+   Clayrune side of the boundary.
 3. W2 is merged: the Codex hook config is installed, and its exact diff has been
    reviewed. Its live block test is the first item of the Codex run.
 4. W3 is merged: `usage_limit_exceeded` is parsed from the **captured real** error
@@ -165,6 +166,42 @@ when every item below is checked:
    script, with an estimated token cost.
 7. The same cells are already green on Claude, Gemini and Qwen, so any Codex failure
    is Codex-specific, not a platform bug found on paid time.
+
+**MC-1325, 2026-12-29.** On Windows, `codex exec` 0.180.0 still exposed Code
+Mode with feature flags disabled and loaded the synthetic user `AGENTS.md`
+under `--ignore-user-config`. The isolated app-server transport passed with
+GPT-5.6 Luna at low effort on a file-based ChatGPT subscription login.
+The tools-on control returned both synthetic files through the MCP fixture.
+The isolated app-server completed matching reads, injected actions, and a
+grouping prompt with zero tool events, file writes, or loopback requests.
+
+Clayrune checks the CLI version and active billing mode, then starts app-server
+over stdio in a fresh working directory and a separate config home. That home
+holds only a temporary sign-in snapshot with no refresh token. The client
+checks the effective config layers and waits for `isolatedDynamicTools: true`
+on a fresh ephemeral thread with no environments or dynamic tools before
+sending input. It checks the effective effort, completion, and event stream
+before returning text. Any tool event or unexpected response fails the turn.
+[Tagged app-server isolation contract](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/app-server/README.md#isolated-dynamic-tools-experimental)
+[Tagged tool policy implementation](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/tools/spec_plan.rs)
+
+**MC-1326, 2026-12-29.** The same transport qualifies Codex CLI 0.180.0 and
+newer locally. Two synthetic turns check reads inside and outside the
+workspace, a write, command execution, a loopback listener, and injected
+instructions in fictional chat history. Clayrune saves the verdict under
+`~/.clayrune/codex-transform-checks/`, keyed by the executable, CLI version,
+model, effort, platform, and transport policy. A failed call, timeout, or empty
+answer leaves the saved verdict unchanged. A retry notice lets the turn
+continue with the same isolation checks. Expired sign-in fails the call and
+directs the user back to Codex for sign-in. Evidence of an isolation violation
+or an unclear synthetic answer saves a refusal. An explicit recheck or a
+changed configuration can retry a refusal. The isolated thread and its
+per-turn checks still apply to every text call.
+
+Windows owns app-server in a job. macOS and Linux start it in its own process
+group. A later call sweeps marked temporary homes only after their owners
+exit. The qualification and a production transform passed for both Luna
+models at low effort on Windows. Live macOS and Linux behavior is unverified.
 
 ## 8c. Token hygiene (measured 2026-09-18)
 

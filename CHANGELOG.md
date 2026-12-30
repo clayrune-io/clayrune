@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-29] - Local qualification for isolated Codex text calls (MC-1326)
+
+- With Codex CLI 0.180.0 or newer, Clayrune runs a local isolation check for each tool-free text configuration before sending chat text. GPT-5.6 Luna and GPT-6 Luna passed at low effort on Windows. These calls use a file-based ChatGPT subscription sign-in.
+
 ## [2026-12-29] - Bring in media from earlier chats (MC-1319)
 
 - **Bring in projects** also brings in files and diagrams shared in earlier Claude Code and Codex chats, along with images those Codex chats generated. Each added project shows its media result separately.

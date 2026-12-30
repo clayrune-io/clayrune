@@ -78,6 +78,16 @@ def test_codex_pinned_name_is_picked_by_claude_and_disclosed(client, engines):
     assert _read(client, 'wren')['engine']['provider'] == 'codex'
 
 
+def test_partial_codex_certification_preserves_character_fallback(client, engines):
+    runtime = engines.reg['codex']
+    runtime.tool_free_transform_enforced = True
+    runtime.supports_text_transform = lambda *, model, effort: model == 'gpt-5.6-luna' and effort == 'low'
+    _mk(client, name='wren', provider='codex', model='gpt-6-sol', effort='high')
+    response = client.post('/api/characters/project/wren/name', json={'project_id': 'tchar'})
+    assert response.status_code == 200
+    assert response.get_json()['picked_by'] == 'claude'
+
+
 def test_codex_pinned_face_and_voice_are_disclosed_too(client, engines, monkeypatch):
     from mc import characters as chars
     from mc.blueprints import character_routes as cr

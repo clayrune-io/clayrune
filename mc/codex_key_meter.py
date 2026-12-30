@@ -407,17 +407,6 @@ class KeyRun:
             _log(f'[codex-key] stop failed for run {self.run_id[:8]}: {type(e).__name__}',
                  flush=True)
 
-    def end_then(self, fn: Callable[[], None]) -> None:
-        """Keep trying to end the process, then call `fn`. For a one-shot, which
-        has no metering step of its own."""
-        def work() -> None:
-            while self._alive():
-                self.end_process()
-                time.sleep(POLL_S)
-            fn()
-        threading.Thread(target=work, daemon=True,
-                         name=f'codex-key-end-{self.run_id[:8]}').start()
-
     def running(self) -> bool:
         """True until the process is known to have ended."""
         return self.pid is None or self._alive()
@@ -578,26 +567,3 @@ def _settle_at_reserve(run_id: str, row: Mapping[str, Any]) -> None:
         budget.settle(run_id, float(row['reserve_usd']), how='reserve: the start was not recorded')
     except (budget.Unreadable, OSError) as e:
         _log(f'[codex-key] settlement failed: {type(e).__name__}', flush=True)
-
-
-# ── one-shots ────────────────────────────────────────────────────────────────
-
-def oneshot_cost(stdout: str, row: Mapping[str, float], reserve_usd: float
-                 ) -> 'tuple[float, str, Dict[str, int]]':
-    """A one-shot has no rollout: price its `turn.completed` usage, or book the
-    whole reserve when it reported none. Its usage may cover several requests,
-    so it is priced as one: never less than the parts."""
-    for line in reversed((stdout or '').splitlines()):
-        if '"turn.completed"' not in line:
-            continue
-        try:
-            msg = json.loads(line)
-            usage = parse_usage(msg.get('usage')) if msg.get('type') == 'turn.completed' else None
-        except (ValueError, AttributeError, BadUsage):
-            break
-        if usage is not None:
-            return (prices.request_usd(
-                row, input_tokens=usage['input_tokens'],
-                cached_tokens=usage['cached_input_tokens'],
-                output_tokens=usage['output_tokens']), 'counted', usage)
-    return reserve_usd, 'reserve: no usage was reported', {}

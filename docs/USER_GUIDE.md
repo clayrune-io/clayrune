@@ -539,6 +539,20 @@ The **Model** menu follows the selected provider: Codex offers its current Sol,
 Terra, Luna, and supported prior-generation models, while **Custom** accepts a
 newer model ID that Clayrune has not catalogued yet.
 
+Tool-free text calls can use Codex CLI 0.180.0 or newer with an existing
+ChatGPT subscription sign-in stored in `auth.json`. The first call for a
+CLI version, model, and effort runs two synthetic checks before Clayrune
+sends any chat text. GPT-5.6 Luna and GPT-6 Luna passed at Low effort on
+Windows. On macOS and Linux, the check runs on your machine.
+
+Codex sign-ins stored only in the OS keyring and API-key billing are
+unsupported for these calls. Clayrune saves isolation refusals with their
+reason. A network, server, or allowance error leaves the isolation verdict
+unchanged. If the Codex sign-in expires, open Codex or sign in again before
+retrying the call. To explicitly recheck a refused configuration, use the
+project Python from the Clayrune terminal.
+`python -m mc.codex_transform_self_check --model gpt-6-luna --effort low --retry`.
+
 **Conversation continuity:** changing the project/global default does not change
 a conversation's recorded provider or model on resume. A native conversation
 cannot be resumed through a different provider; start a new chat to switch

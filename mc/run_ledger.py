@@ -343,14 +343,14 @@ def note_seen(provider: str, *, uses_model: bool) -> None:
 
 
 @contextlib.contextmanager
-def record(*, provider: str, kind: str = 'text', **fields: Any) -> Iterator[Run]:
+def record(*, provider: str, kind: str = 'text', independent: bool = False, **fields: Any) -> Iterator[Run]:
     if not enabled():
         yield Run({'run_id': '', 'provider': provider, 'off': True})
         return
     from mc import run_ledger_spawn_watch
     run_ledger_spawn_watch.install()
     outer = _current.get()
-    if outer is not None and outer.provider == provider and not outer.closed:
+    if not independent and outer is not None and outer.provider == provider and not outer.closed:
         yield outer                       # the same call, seen from a layer below
         return
     run = start(provider=provider, kind=kind, **fields)

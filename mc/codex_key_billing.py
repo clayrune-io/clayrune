@@ -23,7 +23,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -46,7 +45,6 @@ WEEK_MINUTES = 7 * 24 * 60
 SETTLE_WAIT_S = 15.0
 _UNLIMITED = 1e15          # credits, kept in a JSON file
 _SOME = 1e-6
-ONESHOT_TIMEOUT_S = 180
 
 # Measured against codex-cli 0.180.0 with a fake local API (2026-12-25):
 #   service_tier alone does not undo a resumed thread's saved priority tier;
@@ -886,99 +884,6 @@ def _start_again(runtime: Any, handle: Any, turn: Turn, *, fresh: bool) -> bool:
         session.pop('_codex_require_key', None)
         session.pop('_codex_replay', None)
     return False
-
-
-# ── one-shots ────────────────────────────────────────────────────────────────
-
-def oneshot(cmd: Sequence[Any], prompt: str, *, cwd: str,
-            popen_kwargs: Optional[Dict[str, Any]] = None
-            ) -> 'Optional[subprocess.CompletedProcess[str]]':
-    """A key-billed text transform, or None when the subscription should run it
-    as today. Raises KeyRefused, or subprocess.TimeoutExpired like `run`."""
-    choice = decide()
-    if choice.kind != 'key':
-        return None
-    run, pins, env, hidden = _open_run(
-        session_id='', model=argv_value(cmd, '-m'), thread_id='', resets_at=choice.resets_at,
-        kind='oneshot', project_id='', unattended=True, cwd=None, env=os.environ)
-    turn = Turn(run.model, run, hidden)
-    full = [*cmd, *pins]
-    try:
-        proc = subprocess.Popen(full, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, cwd=cwd, env=env, text=True,
-                                encoding='utf-8', errors='replace', **(popen_kwargs or {}))
-    except BaseException as e:
-        _abandon(run, e)
-        raise
-    out: List[str] = []
-    err: List[str] = []
-    timed_out = False
-    try:
-        run.bind(proc.pid, alive=lambda: proc.poll() is None)
-
-        def read_out() -> None:
-            for line in proc.stdout or ():
-                line = turn.scrub(line)
-                out.append(line)
-                if '"item.started"' in line and not run.stopped:
-                    run.stop('used a tool')     # one request is all that was set aside
-
-        def read_err() -> None:
-            err.extend(turn.scrub(x) for x in proc.stderr or ())
-
-        def write() -> None:
-            try:
-                if proc.stdin:
-                    proc.stdin.write(prompt)
-                    proc.stdin.close()
-            except (OSError, ValueError) as e:
-                _log(f'[codex-key] one-shot prompt not delivered: {type(e).__name__}', flush=True)
-
-        threads = [threading.Thread(target=f, daemon=True) for f in (read_out, read_err, write)]
-        for t in threads:
-            t.start()
-        try:
-            proc.wait(timeout=ONESHOT_TIMEOUT_S)
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            run.stop('timeout')
-            try:
-                proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                _log('[codex-key] a one-shot did not stop when asked', flush=True)
-        for t in threads:
-            t.join(5)
-    finally:
-        run.cut_off()
-        if proc.poll() is None:         # its reserve stays held until it is gone
-            run.end_then(lambda: _settle_oneshot(run, ''.join(out), ''.join(err), proc.returncode))
-        else:
-            _settle_oneshot(run, ''.join(out), ''.join(err), proc.returncode)
-    if timed_out:
-        raise subprocess.TimeoutExpired('codex', ONESHOT_TIMEOUT_S)
-    rc = proc.returncode if not run.stopped else (proc.returncode or 1)
-    stderr = _FAILURE_TEXT[run.failure] if run.failure in _FAILURE_TEXT else ''.join(err)
-    stdout = '' if run.failure or run.stopped else ''.join(out)
-    return subprocess.CompletedProcess(['codex'], rc, stdout, stderr)
-
-
-def _settle_oneshot(run: meter.KeyRun, out: str, err: str, rc: Any) -> None:
-    usd, how, tokens = meter.oneshot_cost(out, run.row, run.reserve_usd)
-    if rc != 0 and not tokens and not run.stopped:
-        errors: List[str] = []
-        for line in out.splitlines():
-            if '"turn.failed"' in line or '"type":"error"' in line.replace(' ', ''):
-                errors.append(line)
-            elif '"item.' in line:
-                errors.clear()          # it recovered from those
-        _note_failure(run, errors[-1] if errors else err)
-        if run.failure and run.nothing_in_flight:
-            usd, how = 0.0, 'no request was accepted'
-    try:
-        budget.settle(run.run_id, usd, how=how, tokens=tokens)
-    except (budget.Unreadable, OSError) as e:
-        _log(f'[codex-key] settlement failed: {type(e).__name__}', flush=True)
-    run.settled.set()
 
 
 # ── start-up and status ──────────────────────────────────────────────────────
