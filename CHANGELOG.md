@@ -8,6 +8,8 @@
 - On a phone, Back returns from the timeline to the chat list.
 - Three moving dots below the newest message show that the agent is working, with the topic beside them.
 - The message box starts at one row and grows with the text. Your quick replies appear above it and go to the topic shown in **Replying in**. Sent text no longer comes back into the box.
+- The message box has the emoji, attach, camera and dictation buttons of a normal chat. If a file can't be uploaded, nothing is sent and the box keeps your text and files.
+- A topic is named once above its messages in a row, not above every message. Tap **Replying in** to open that chat. On a phone, the row of topic tabs is gone.
 
 ## [2026-12-29] - Local qualification for isolated Codex text calls (MC-1326)
 

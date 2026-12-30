@@ -1,3 +1,4 @@
+import { boxHTML, draftId, hasFiles, paintBox, withFiles } from './agent-timeline-box.js';
 import { timelineReplyHTML } from './agent-timeline-reply.js';
 import { dateKeyLocal, formatDateDivider } from './chat-date.js';
 
@@ -91,15 +92,15 @@ function topicButton(topic, selected) {
     <span class="timeline-dot ${tone(topic)}" aria-hidden="true"></span><span class="timeline-chip-title">${esc(topic.title)}</span></button>`;
 }
 
-function messageHTML(item) {
+function messageHTML(item, named) {
   const date = new Date(item.time * 1000);
   const time = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const unknown = item.who === 'unknown';
   const agent = item.who === 'agent';
-  return `<article data-item="${esc(itemKey(item))}" class="timeline-message${agent ? '' : ' is-human'}${unknown ? ' is-unknown' : ''}"
+  return `<article data-item="${esc(itemKey(item))}" data-topic="${esc(item.topic_id)}" class="timeline-message${agent ? '' : ' is-human'}${unknown ? ' is-unknown' : ''}"
     ${unknown ? 'title="Sender unconfirmed"' : ''}>
     <div class="timeline-message-meta">
-      <button type="button" data-open="${esc(item.topic_id)}">${esc(item.topic_title)}</button>
+      ${named ? `<button type="button" data-open="${esc(item.topic_id)}">${esc(item.topic_title)}</button>` : ''}
       <time datetime="${date.toISOString()}">${esc(time)}</time>
       ${item.delivery ? `<span class="timeline-delivery">${esc(item.delivery)}</span>` : ''}
     </div>
@@ -108,16 +109,17 @@ function messageHTML(item) {
   </article>`;
 }
 
-function workingHTML(state) {
+function workingHTML(state, lastTopic) {
   return state.topics.filter(t => t.working && !t.waiting && (!state.filter || t.id === state.filter))
     .map(t => `<div class="timeline-working" role="status" aria-label="${esc(state.name || 'Agent')} is working in ${esc(t.title)}">
       <div class="typing-indicator" aria-hidden="true">${'<span class="act-dot"></span>'.repeat(3)}</div>
-      <button type="button" data-open="${esc(t.id)}">${esc(t.title)}</button></div>`).join('');
+      ${t.id === lastTopic ? '' : `<button type="button" data-open="${esc(t.id)}">${esc(t.title)}</button>`}</div>`).join('');
 }
 
 function messagesHTML(items, threshold) {
   const now = new Date();
   let lastDay;
+  let lastTopic;
   let markUnread = threshold > 0;
   return items.map(item => {
     const date = new Date(item.time * 1000);
@@ -131,7 +133,10 @@ function messagesHTML(items, threshold) {
       html += '<div class="timeline-unread">New since you left</div>';
       markUnread = false;
     }
-    return html + messageHTML(item);
+    // The topic is named once, above the first of its messages in a row.
+    html += messageHTML(item, item.topic_id !== lastTopic);
+    lastTopic = item.topic_id;
+    return html;
   }).join('');
 }
 
@@ -163,14 +168,11 @@ class AgentTimeline extends HTMLElement {
         <div data-working></div>
       </section>
       <form class="timeline-composer">
-        <div class="timeline-target"><span>Replying in <strong data-target></strong></span>
+        <div class="timeline-target"><button type="button" data-open-target title="Open this chat">Replying in <strong data-target></strong></button>
           <button type="button" data-change aria-expanded="false">Change</button>
         </div>
         <select data-pick aria-label="Reply topic" hidden></select>
-        <div class="timeline-input">
-          <textarea rows="1" aria-label="Message" placeholder="Message ${esc(state.name || 'agent')}"></textarea>
-          <button type="submit" aria-label="Send message">↑</button>
-        </div>
+        ${boxHTML(state, `Message ${esc(state.name || 'agent')}`)}
         <p data-error role="status" hidden></p>
       </form>`;
     this.scroll = this.querySelector('.timeline-scroll');
@@ -178,8 +180,6 @@ class AgentTimeline extends HTMLElement {
     this.input = this.querySelector('textarea');
     this.picker = this.querySelector('[data-pick]');
     this.change = this.querySelector('[data-change]');
-    // One id per agent: the page keeps unsent words by box id across a refresh.
-    this.input.id = `timeline-draft-${state.project}-${state.agent}`;
     this.input.dataset.project = state.project;
     this.input.value = state.draft;
     this.input.addEventListener('input', () => {
@@ -277,8 +277,8 @@ class AgentTimeline extends HTMLElement {
       this.picker.hidden = !this.picker.hidden;
       this.change.setAttribute('aria-expanded', String(!this.picker.hidden));
       if (!this.picker.hidden) this.picker.focus();
-    } else if (btn.dataset.open) {
-      const topic = state.topics.find(item => item.id === btn.dataset.open);
+    } else if (btn.dataset.open || btn.hasAttribute('data-open-target')) {
+      const topic = state.topics.find(item => item.id === (btn.dataset.open || state.target));
       if (!topic) return;
       const openChat = openers.get(state.key);
       closeTimeline(state.project);
@@ -357,7 +357,7 @@ class AgentTimeline extends HTMLElement {
       this.messageMarkup = html;
       if (this.messages.querySelector('.mermaid-block')) window._renderAllMermaidPlaceholders?.(this.messages);
     }
-    const working = workingHTML(s);
+    const working = workingHTML(s, items.at(-1)?.topic_id);
     if (this.workingMarkup !== working) {
       this.querySelector('[data-working]').innerHTML = this.workingMarkup = working;
     }
@@ -377,7 +377,8 @@ class AgentTimeline extends HTMLElement {
       this.options = options;
     }
     this.picker.value = target?.id || '';
-    this.querySelector('[type="submit"]').disabled = !target || !s.draft.trim() || !!s.sending;
+    this.querySelector('[type="submit"]').disabled = !target || !(s.draft.trim() || hasFiles(s)) || !!s.sending;
+    paintBox(this, s);
     this.input.readOnly = !!s.sending;
     if (!growsWithText) {
       this.input.style.height = 'auto';
@@ -397,17 +398,24 @@ class AgentTimeline extends HTMLElement {
     const s = this.state;
     const topic = s.topics.find(t => t.id === s.target);
     const message = (quickReply || s.draft).trim();
-    if (!topic || !message || s.sending) return;
+    if (!topic || s.sending) return;
+    if (!message) return this.input.focus();
     const body = { message, session_id: topic.session, require_existing: true, send_mode: 'queue' };
     if (topic.provider === 'codex' && topic.native_id && topic.session === topic.native_id) {
       Object.assign(body, { provider: topic.provider, provider_session_id: topic.native_id });
     }
+    if (!quickReply) body.typed = window.mcTyped?.take(this.input);   // before the box is cleared
     s.sending = true;
+    let files;
     const sentAt = Date.now() / 1000;
     s.sendError = '';
     this.error('');
     this.paintComposer();
     try {
+      if (!quickReply && hasFiles(s)) {
+        files = await withFiles(s, message);
+        body.message = files.text;
+      }
       const res = await fetch(`${window.API_BASE || ''}/api/project/${encodeURIComponent(s.project)}/agent/send`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
@@ -425,10 +433,12 @@ class AgentTimeline extends HTMLElement {
       if (!quickReply) {
         s.draft = '';
         // Or the next page refresh puts the sent words back in the box.
-        delete textareaValues[`timeline-draft-${s.project}-${s.agent}`];
+        delete textareaValues[draftId(s)];
       }
+      files?.done();
       s.reading = null;
     } catch (error) {
+      files?.back();
       s.sendError = error.message;
     } finally {
       s.sending = false;

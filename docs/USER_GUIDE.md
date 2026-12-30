@@ -627,8 +627,10 @@ the asset cache. No Windows registry change or provider re-login is needed.
   The choice is saved in this browser, and **Classic** is the default. Open an agent
   from **Channel** or one of their chats from **Chats**. The newest messages are at
   the bottom, and **New since you left** marks messages since your last visit.
-  Choose a topic to filter the timeline. Tap the topic label above a message to
-  open its original chat and working notes.
+  On a wide screen, choose a topic to filter the timeline. Tap the topic label
+  above a message, or **Replying in**, to open the original chat and working notes.
+  - The message box has emoji, attach, camera (phone) and dictation buttons, as in a
+    normal chat. If a file can't be uploaded, nothing is sent and your text stays.
   - Dates separate groups of messages. Replies show formatted text, tables, code,
     images, file links and diagrams. Use **Answer in chat** to open a question's
     original chat and select an answer.

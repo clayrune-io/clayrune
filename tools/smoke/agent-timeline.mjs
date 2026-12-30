@@ -53,6 +53,7 @@ try {
     let working = false;
     let arrived = 0;
     let acceptedCount = 0;
+    let uploads = false;
     let timelineGets = 0;
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', route => {
@@ -67,6 +68,9 @@ try {
       const asset = assets[path];
       if (asset) return route.fulfill({ contentType: asset[0], body: asset[1] });
       const json = (value, status = 200) => route.fulfill({ json: value, status });
+      if (path === '/api/agent/upload-image') {
+        return uploads ? json({ ok: true, path: '/smoke/uploads/shot.png' }) : json({ error: 'disk full' }, 500);
+      }
       if (path === '/api/serve-image') return route.fulfill({ contentType: 'image/png', body: image });
       if (path === '/api/projects') return json([project]);
       if (path.endsWith('/quick-replies')) return json({ global: ['Continue', 'Commit and push'], project: [], hidden: [] });
@@ -162,8 +166,9 @@ try {
     assert.ok(threeRows > oneRow + 30, `the box grows with the text: ${threeRows}px`);
     await page.evaluate(pid => window.refreshModalById(pid), project.id);
     assert.equal(await draft.inputValue(), 'one\ntwo\nthree', 'a modal refresh keeps the draft');
-    await draft.fill(sentText);
+    await draft.fill('one');
     assert.equal(await boxHeight(), oneRow, 'a modal refresh does not freeze the box height');
+    await draft.fill(sentText);
     newer = true;
     await panel.getByText('The Windows installer passed its startup check.').waitFor({ timeout: 8_000 });
     assert.equal(await panel.locator('strong[data-target]').innerText(), 'Release review');
@@ -212,6 +217,42 @@ try {
     await page.evaluate(pid => window.refreshModalById(pid), project.id);
     assert.equal(await draft.inputValue(), 'Half a thought');
     await panel.getByRole('button', { name: 'Continue', exact: true }).waitFor();
+    // Emoji, attach, camera and dictation, as in a normal chat.
+    const label = name => panel.getByRole('button', { name, exact: true });
+    await label('Insert emoji').click();
+    await page.locator('.chat-emoji-pop .cep-cell').first().click();
+    assert.match(await draft.inputValue(), /^Half a thought\S+$/, 'an emoji lands in the box');
+    await page.keyboard.press('Escape');
+    await draft.fill('');
+    await panel.getByTitle(/^Voice dictation/).waitFor();
+    assert.equal(await label('Take a photo').count(), phone ? 1 : 0);
+    const shot = { name: 'shot.png', mimeType: 'image/png', buffer: image };
+    const chooser = page.waitForEvent('filechooser');
+    await label('Attach files').click();
+    await (await chooser).setFiles(shot);
+    await panel.locator('.agent-image-preview img').waitFor();
+    await panel.locator('.create-preview-remove').click();
+    await panel.locator('.agent-image-preview').waitFor({ state: 'detached' });
+    await panel.locator('input[type=file]').first().setInputFiles(shot);
+    await panel.locator('.agent-image-preview img').waitFor();
+    if (process.argv[2]) await page.screenshot({ path: process.argv[2].replace(/\.png$/, `-box-${width}.png`), scale: 'css' });
+    await draft.pressSequentially('Look at this');
+    const before = requests.length;
+    await label('Send message').click();
+    await panel.locator('[data-error]').getByText('The server did not take "shot.png": disk full.').waitFor();
+    assert.equal(requests.length, before, 'nothing is sent without its file');
+    assert.equal(await draft.inputValue(), 'Look at this');
+    await panel.locator('.agent-image-preview').waitFor();
+    uploads = true;
+    await label('Send message').click();
+    await panel.locator('.agent-image-preview').waitFor({ state: 'detached' });
+    assert.equal(requests.at(-1).message, 'Look at this\n\n[Screenshot: /smoke/uploads/shot.png]');
+    assert.equal(await draft.inputValue(), '');
+    // One label per run of messages in the same topic.
+    const labels = await panel.locator('article').evaluateAll(rows => rows.map(row => [
+      row.dataset.topic, !!row.querySelector('.timeline-message-meta [data-open]')]));
+    assert.ok(labels.some(([, named]) => !named), "some messages share a label");
+    labels.forEach(([topic, named], index) => assert.equal(named, topic !== labels[index - 1]?.[0], `label ${index}`));
     assert.equal(await panel.locator('.timeline-working').count(), 0);
     working = true;
     const dots = panel.locator('.timeline-working');
@@ -222,15 +263,20 @@ try {
       - el.querySelector('.timeline-scroll').getBoundingClientRect().left);
     assert.ok(inset >= 8, `the working dots are not cut off: ${inset}px`);
     assert.ok((await place()).left < 48, 'the working dots are in view at the newest message');
-    const bounds = await panel.locator('.timeline-topics').boundingBox();
+    const topics = panel.locator('.timeline-topics');
+    const bounds = await topics.boundingBox();
     const scroll = await panel.locator('.timeline-scroll').boundingBox();
-    assert.ok(bounds && scroll && scroll.height > 100);
-    assert.ok(phone ? bounds.y < scroll.y && scroll.width <= width : bounds.x < scroll.x);
+    assert.ok(scroll && scroll.height > 100 && scroll.width <= width);
+    if (phone) assert.equal(bounds, null, 'no row of topic tabs on a phone');
+    else assert.ok(bounds.x < scroll.x);
     if (phone && process.argv[2]) await page.screenshot({ path: process.argv[2], scale: 'css' });
-    await panel.getByRole('button', { name: 'Build notes', exact: true }).first().click();
+    if (phone) await page.setViewportSize({ width: 1280, height: 915 });   // a foldable, opened
+    await topics.getByRole('button', { name: 'Build notes', exact: true }).click();
+    if (phone) await page.setViewportSize({ width, height: 915 });
     await panel.getByText('The Windows installer passed its startup check.').waitFor();
     assert.equal(await panel.getByText('The release checklist is ready for approval.').count(), 0);
-    await panel.getByRole('button', { name: 'All', exact: true }).click();
+    await topics.getByRole('button', { name: 'All', exact: true }).click();
+    if (phone) await topics.waitFor({ state: 'hidden' });
     if (phone) {
       const chatRow = page.locator('.conv-row').first();
       await page.evaluate(() => history.back());
@@ -249,7 +295,7 @@ try {
     await page.getByText('Classic fixture working notes').first().waitFor();
     assert.equal(await panel.count(), 0);
     assert.deepEqual(errors, []);
-    console.log(`PASS ${width}px: Classic opt-in, rich replies, questions, dates, muted prompts, topic routing, draft retention, queued and sent echoes, modal refresh, no duplicate, one-row box, cleared after send, quick replies, working dots, phone Back`);
+    console.log(`PASS ${width}px: Classic opt-in, rich replies, questions, dates, muted prompts, topic routing, draft retention, queued and sent echoes, modal refresh, no duplicate, one-row box, cleared after send, quick replies, emoji, files, dictation, working dots, phone Back`);
     await page.close();
   }
 } finally {

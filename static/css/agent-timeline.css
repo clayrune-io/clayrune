@@ -207,8 +207,10 @@ mc-agent-timeline button {
 }
 
 .timeline-target { justify-content: space-between; font-size: 13px; }
-.timeline-target > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .timeline-target button { flex: none; }
+.timeline-target button[data-open-target] {
+  flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap;
+}
 
 .timeline-composer textarea, .timeline-composer select {
   min-width: 0;
@@ -232,7 +234,7 @@ mc-agent-timeline button {
 
 .timeline-composer .qr-row { margin-bottom: 0; }
 
-.timeline-input button {
+.timeline-input .timeline-send {
   flex: 0 0 42px;
   height: 42px;
   border: 1px solid var(--accent);
@@ -240,6 +242,13 @@ mc-agent-timeline button {
   background: var(--accent-dim);
   color: var(--text);
   font-size: 21px;
+}
+
+@media (min-width: 961px) {
+  .timeline-input .btn-composer-plus, .timeline-input .btn-emoji, .timeline-input .btn-mic {
+    flex: 0 0 36px; height: 36px; border: 0; background: transparent; color: var(--text-dim); font-size: 20px;
+  }
+  .timeline-input .btn-mic.recording { background: #e85a4a; }
 }
 
 mc-agent-timeline button:disabled { opacity: .55; cursor: default; }
@@ -259,6 +268,13 @@ mc-agent-timeline button:disabled { opacity: .55; cursor: default; }
     border-bottom: 1px solid var(--border);
     scrollbar-width: thin;
   }
+
+  /* One tab per chat scrolls sideways without end. Shown on a phone only to
+     leave a filter that was set on a wide screen (a foldable, a resize). */
+  .timeline-topics:not(:has(.timeline-chip[aria-pressed="true"]:not([data-filter=""]))) { display: none; }
+  .timeline-header { grid-row: 1; }
+  .timeline-scroll { grid-row: 3; }
+  .timeline-composer { grid-row: 4; }
 
   .timeline-chip { flex: 0 0 auto; max-width: 200px; }
   .timeline-chip-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
