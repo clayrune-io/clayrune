@@ -10,6 +10,7 @@ import pytest
 
 from mc import agent_runtime, project_import_scan, secrets_store
 from mc.codex_app_projects import AppProject, AppProjects, read_app_projects
+from mc.project_compose import compose_projects
 from mc.project_compose_cache import open_cache
 from mc.project_compose_cards import ChatCard, ScanCancelled, read_card
 from mc.project_compose_grouping import Folders, group_by_facts
@@ -189,6 +190,56 @@ def test_model_batch_meets_renamed_project_redacts_and_caches(tmp_path, monkeypa
             assert {frozenset(group.chats) for group in result.groups} == {
                 frozenset(('claude:old', 'codex:new')), frozenset(('claude:other',))}
     assert calls == [(model, 'low', True)]
+
+
+@pytest.mark.parametrize(('source', 'provider'), [('claude', 'codex'), ('codex', 'claude')])
+def test_compose_sorts_disk_history_without_source_runtime(tmp_path, monkeypatch, source, provider):
+    claude_root = tmp_path / 'claude' / 'projects'
+    codex_root = tmp_path / 'codex' / 'sessions'
+    expected = {}
+    for number, folder in enumerate(('original-folder', 'renamed-folder'), start=1):
+        cid = f'{number:08d}-0000-0000-0000-000000000000'
+        workspace = tmp_path / folder
+        message = f'Polaris observatory telescope calibration step {number}'
+        if source == 'claude':
+            _claude(claude_root, workspace, cid, message)
+        else:
+            _codex(codex_root / '2026' / '01' / '10', cid, workspace, message)
+        expected[f'{source}:{cid}'] = message
+
+    class FakeRuntime:
+        tool_free_transform_enforced = True
+
+        def transform_evidence(self, *, model, effort):
+            return _certified_evidence(provider, model, effort)
+
+        def oneshot(self, *, stdin_text, no_session_persistence, **kwargs):
+            rows = json.loads(stdin_text)
+            assert len(rows) == 2
+            samples = [sample for row in rows for sample in row['samples']]
+            assert {sample['engine'] for sample in samples} == {source}
+            assert {sample['chat_id']: sample['first'][0] for sample in samples} == expected
+            reply = {'groups': [{'ids': [row['id'] for row in rows], 'name': 'Polaris Observatory',
+                                 'about': '', 'confidence': 'high'}], 'unchanged': []}
+            return agent_runtime.OneshotResult(text=json.dumps(reply))
+
+    def no_subprocess(*args, **kwargs):
+        pytest.fail('Compose started a subprocess while reading history or using the fake runtime')
+
+    monkeypatch.setattr(agent_runtime, '_RUNTIMES', {provider: FakeRuntime()})
+    monkeypatch.setattr(agent_runtime, '_load_incognito_registry', lambda: {})
+    monkeypatch.setattr(agent_runtime.subprocess, 'Popen', no_subprocess)
+    monkeypatch.setattr(secrets_store, 'is_locked', lambda: False)
+    result = compose_projects(claude_root=claude_root, codex_root=codex_root, provider=provider,
+                              cache_path=tmp_path / 'compose.sqlite')
+
+    assert result.inventory.total == result.inventory.files_read == len(expected)
+    assert set(result.inventory.chats) == set(expected)
+    assert not result.composition.fallback
+    assert result.composition.model_calls == 1
+    group, = result.composition.groups
+    assert group.reason == 'model' and group.name == 'Polaris Observatory'
+    assert set(group.chats) == set(expected)
 
 
 def test_changed_card_reuses_unchanged_cards_and_possible_merge_stays_reviewable(tmp_path, monkeypatch):
