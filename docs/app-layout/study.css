@@ -1,0 +1,103 @@
+/* Layout study, built on the app's Warm + Sunset tokens and real list rows. */
+body.tone-warm { display:block; height:auto; overflow:auto; font: 16px/1.4 'Nunito','Segoe UI',sans-serif }
+.shell { display:flex; min-height:100vh }
+.canvas { flex:1; min-width:0 }
+.glyph { width:21px; height:21px; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; fill:none; flex:none }
+a { color:inherit; text-decoration:none }
+a:focus-visible { outline:3px solid var(--text); outline-offset:2px }
+.shell aside { width:238px; background:var(--surface); border-right:1px solid var(--border); display:flex; flex-direction:column; padding:0 14px 16px; gap:18px }
+.shell .sidebar-logo { height:72px; border:0; padding:0 10px }
+.shell .sidebar-logo .logo-text { opacity:1; color:var(--text); font-size:15px }
+.shell footer { margin-top:auto; border-top:1px solid var(--border); padding-top:12px }
+.navlink { display:flex; align-items:center; gap:13px; min-height:46px; padding:0 14px; font-weight:600; border-radius:9px; margin:3px 0 }
+a.navlink:hover, .shell .settings-list-row:hover { background:var(--surface2) }
+.shell .navlink[aria-current] { background:var(--accent-dim); color:var(--text) }
+h3 { font-weight:700; letter-spacing:1.4px; font-size:11px; text-transform:uppercase; color:var(--text-dim); margin:29px 14px 9px }
+.unread { font-size:13px; padding:1px 8px; background:var(--surface3); border-radius:18px; margin-left:auto }
+.shell header { height:72px; background:var(--surface); border-bottom:1px solid var(--border); display:flex; align-items:center; gap:28px; padding:0 34px; font-size:15px }
+.shell header nav { display:flex; gap:8px }
+.spacer { flex:1 }
+.guide { width:38px; height:38px; object-fit:contain }
+.command,.finder { display:flex; gap:13px; background:var(--surface2); border:1px solid var(--border); border-radius:10px; padding:9px 13px; align-items:center; font-size:14px; color:var(--text-dim) }
+kbd { font:inherit; font-size:12px; padding:1px 6px; margin-left:30px; border:1px solid var(--border2); border-radius:4px }
+.finder { background:var(--surface); margin:0 0 26px; min-height:46px }
+main { max-width:1070px; margin:auto; padding:44px 40px 54px }
+h1 { font:700 38px/1.2 Georgia,serif; letter-spacing:-1.1px }
+h2 { font-size:18px; margin:0 0 12px }
+.heading,.identity,.choices,.primary,.private,small { display:flex; align-items:center; gap:10px }
+.heading { justify-content:space-between; margin-bottom:21px }
+.heading h2 { margin:0 }
+small,.private { color:var(--text-dim); font-size:14px; font-weight:600 }
+.primary { background:var(--text); color:var(--surface); font-weight:600; padding:12px 16px; border-radius:9px; font-size:15px }
+.private { margin:24px 0 }
+.private a { margin-left:auto; color:var(--text); text-decoration:underline }
+p { color:var(--text-dim); font-size:15px }
+.intro { font-size:17px; margin:9px 0 35px }
+.columns,.tiles { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px }
+.shell .settings-group { margin-bottom:24px }
+.shell .settings-list-row { padding:17px 19px; cursor:default }
+.shell .settings-list-title { font-size:16px; font-weight:600 }
+.shell .settings-list-sub { font-size:14px; white-space:normal }
+.shell .settings-list-chev { color:var(--text-dim) }
+.shell #waiting-on-you { display:block; padding:0; margin:0 0 32px }
+.shell #waiting-on-you .woy-row { display:flex; padding:20px; border-color:var(--border2); border-left:4px solid var(--amber); cursor:default }
+.shell #waiting-on-you .woy-title { color:var(--text-dim); font-size:12px; letter-spacing:1.1px }
+.stamp,.monogram { width:42px; height:42px; display:grid; place-content:center; border-radius:12px; font:bold 21px Georgia; flex:none }
+.stamp { background:var(--amber-dim) }
+.choices { margin-left:auto }
+.choices span { border-radius:24px; padding:9px 16px; border:1px solid var(--border2); font-size:15px; font-weight:600 }
+.tiles { gap:16px }
+article { display:flex; flex-wrap:wrap; gap:17px; align-items:center; padding:22px; background:var(--surface) }
+.tiles article,.directory { border-radius:14px; border:1px solid var(--border); overflow:hidden }
+.tiles .summary { flex-basis:100% }
+.amber { --tint:var(--amber-dim); --spot:var(--amber) }
+.green { --tint:var(--green-dim); --spot:var(--green) }
+.ink { --tint:var(--accent-dim); --spot:var(--accent-soft) }
+.dim { --tint:var(--surface3); --spot:var(--text-dim) }
+.monogram,.state { background:var(--tint) }
+.state { border-radius:18px; font-size:13px; font-weight:600; padding:5px 12px; margin-left:auto }
+.pin { height:9px; width:9px; background:var(--spot); border-radius:50% }
+.directory article { display:grid; grid-template-columns:1fr 1.2fr 120px auto; gap:16px; padding:16px 20px }
+.directory .summary { grid-column:2; grid-row:1 }
+.directory .state { margin:0; justify-self:start }
+.directory article+article { border-top:1px solid var(--border) }
+.projectlinks { font-size:14px; font-weight:600 }
+.phone,.shade { display:none }
+@media(max-width:960px) {
+  .desktop,.shell header nav,.shell aside { display:none }
+  .phone { display:flex }
+  .shell .sidebar-logo { height:60px; padding:0 }
+  .shell header { height:62px; padding:0 16px; gap:15px }
+  .shell .sidebar-logo .logo-text { font-size:13px }
+  .guide { height:32px; width:32px }
+  .menu-link { min-height:46px; align-items:center; gap:9px; font-weight:600 }
+  .shell.opened aside { display:flex; position:fixed; z-index:3; inset:0 auto 0 0; width:min(300px,84vw); overflow:auto; gap:9px }
+  .opened .shade { display:block; position:fixed; inset:0; background:color-mix(in srgb,var(--text) 45%,transparent); z-index:2; font-size:0 }
+  .dock { position:fixed; inset:auto 0 0; padding:4px 5px calc(4px + env(safe-area-inset-bottom)); background:var(--surface); border-top:1px solid var(--border); justify-content:space-around }
+  .dock .navlink { gap:5px; flex-direction:column; padding:7px 3px; font-size:12px; flex:1; text-align:center }
+  .dock .unread { display:none }
+  main { padding:25px 16px 90px }
+  h1 { font-size:31px }
+  h2 { font-size:17px; margin-bottom:8px }
+  .intro { font-size:15px; margin-bottom:22px }
+  .primary { font-size:14px; gap:6px; padding:12px }
+  .columns,.tiles { grid-template-columns:1fr; gap:0 }
+  .shell .settings-list-row { padding:12px 14px; gap:12px }
+  .shell .settings-group,.finder { margin-bottom:19px }
+  .shell .settings-list-title { font-size:15px }
+  .shell .settings-list-sub { font-size:13px }
+  .shell #waiting-on-you .woy-row { padding:14px; gap:10px; flex-wrap:wrap }
+  .shell #waiting-on-you .woy-row > div:first-of-type { flex:1 }
+  .stamp { display:none }
+  .choices { width:100%; margin:4px 0 0; gap:8px }
+  .choices span { flex:1; text-align:center; padding:10px 6px; min-height:44px }
+  .shell #waiting-on-you { margin-bottom:23px }
+  .heading { margin-bottom:14px }
+  .tiles article,.directory article { display:flex; padding:14px; gap:10px }
+  .tiles article { margin-bottom:11px }
+  .directory .state { margin-left:auto }
+  .directory .summary { display:none }
+  .projectlinks { padding-left:52px; flex-basis:100%; color:var(--text-dim) }
+  .state { font-size:12px; padding:5px 8px }
+  .private { margin:15px 0 }
+}
