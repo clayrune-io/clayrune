@@ -163,3 +163,19 @@ def test_size_limits_and_live_gallery_order(history, monkeypatch):
         {'kind': 'diagram', 'source': 'graph TD\n  A-->B', 'ts': 50},
     ])) == 2
     assert [Path(row['path']).name for row in media.list_media('project')] == [live.name, recent.name]
+
+
+def test_size_limits_only_count_copied_files(history, monkeypatch):
+    project, old, *_ = history
+    monkeypatch.setattr(importer, 'MAX_FILE_BYTES', 5)
+    monkeypatch.setattr(importer, 'MAX_TOTAL_BYTES', 5)
+    own = project / 'assembly.zip'
+    copied = old / 'part.stl'
+    own.write_bytes(b'x' * 9)
+    copied.write_bytes(b'x' * 5)
+    scan = importer.Collection(project)
+    scan.file(str(own), {project}, 's', 200)
+    scan.file(str(copied), {old}, 's', 100)
+    rows = importer.prepare(scan, 'project', media.MEDIA_DIR)
+    assert [Path(row['path']).name for row in rows] == [own.name, copied.name]
+    assert scan.skipped == {}

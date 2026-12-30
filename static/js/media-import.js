@@ -17,6 +17,15 @@ const fileTypes = {
   page: 'Web page', archive: 'Archive', firmware: 'Firmware',
 };
 
+// A browser tab can show these. Everything else would only download.
+const opensInBrowser = new Set(['audio', 'video', 'document', 'page']);
+
+// The server only shows a web page from a project's own folder, never a copy.
+function canOpen(row) {
+  return opensInBrowser.has(row.kind)
+    && !(row.kind === 'page' && /[\\/]media[\\/]imported[\\/]/.test(row.path));
+}
+
 async function request(projectId, method = 'GET') {
   const res = await fetch(API_BASE + '/api/project/' + encodeURIComponent(projectId) + '/media/import', { method });
   const state = await res.json();
@@ -111,7 +120,7 @@ export function mediaFileTile(row) {
   const type = fileTypes[row.kind] || 'File';
   const when = row.ts ? new Date(row.ts * 1000).toLocaleDateString() : '';
   const links = row.missing ? '<span>File missing</span>' :
-    '<a href="' + esc(href + '&inline=1') + '" target="_blank" rel="noopener noreferrer">Open</a>' +
+    (canOpen(row) ? '<a href="' + esc(href + '&inline=1') + '" target="_blank" rel="noopener noreferrer">Open</a>' : '') +
     '<a href="' + esc(href) + '">Download</a>';
   return '<div class="media-tile media-file-tile">' +
     '<div class="media-name" title="' + esc(name) + '">' + esc(name) + '</div>' +

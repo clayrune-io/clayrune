@@ -173,7 +173,8 @@ class Collection:
         if kind is None or not stat.S_ISREG(info.st_mode):
             self.skipped['unsupported_file'] += 1
             return
-        if info.st_size > MAX_FILE_BYTES:
+        # The limits are for copies. A file in the project folder stays where it is.
+        if info.st_size > MAX_FILE_BYTES and not _inside(real, self.project):
             self.skipped['file_too_large'] += 1
             return
         self._keep(('file', real), Reference({
@@ -343,11 +344,11 @@ def prepare(scan: Collection, project_id: str, media_dir: Path,
     for ref in sorted(scan.refs.values(), key=lambda item: item.row['ts'], reverse=True):
         if cancelled():
             break
-        if ref.size + total > MAX_TOTAL_BYTES:
-            scan.skipped['total_size_limit'] += 1
-            continue
         row = dict(ref.row)
         if ref.path is not None and not _inside(ref.path, scan.project):
+            if ref.size + total > MAX_TOTAL_BYTES:
+                scan.skipped['total_size_limit'] += 1
+                continue
             identity = hashlib.sha256(os.fsencode(os.path.normcase(ref.path))).hexdigest()
             destination = root / identity / ref.path.name
             try:
@@ -357,6 +358,6 @@ def prepare(scan: Collection, project_id: str, media_dir: Path,
                 scan.skipped['copy_failed'] += 1
                 continue
             row['path'] = str(destination)
+            total += ref.size
         rows.append(row)
-        total += ref.size
     return rows

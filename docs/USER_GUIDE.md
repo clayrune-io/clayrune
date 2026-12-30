@@ -227,14 +227,14 @@ on the dashboard, open **Media**, select the project, and choose **Bring in medi
 from earlier chats**. Opening Media by itself only loads the gallery.
 
 Use **Files** to see the name, type, and date of videos, audio, 3D models, PDFs,
-web pages, archives, and firmware. **Open** previews files the browser can show.
+web pages, archives, and firmware. **Open** appears on files the browser can show.
 **Download** saves a copy. Entries keep the date of the chat reply. Generated
 images without a reply link use the image's file date.
 
 Files in the project folder stay where they are. Eligible files from a chat's
 earlier working folder are copied into Clayrune's media storage. The gallery
-shows up to 500 entries, newest first. An import can process up to 256 MB per
-file and 1 GB total. **Skipped** shows why an item could not be brought in.
+shows up to 500 entries, newest first. An import can copy up to 256 MB per
+file and 1 GB total. Files in the project folder don't count toward this. **Skipped** shows why an item could not be brought in.
 Importing again does not add duplicate entries. Project deletion leaves copies
 in Clayrune's media storage.
 

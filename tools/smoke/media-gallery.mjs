@@ -352,11 +352,13 @@ try {
   for (const width of [1440, 412]) {
     await page.setViewportSize({ width, height: 900 });
     const tiles = page.locator('#media-grid .media-file-tile');
-    const openLink = new URL(await tiles.first().getByRole('link', { name: 'Open' }).getAttribute('href'), ORIGIN);
+    // A PDF opens in the tab. A 3D model can only be downloaded.
+    const openLink = new URL(await tiles.nth(1).getByRole('link', { name: 'Open' }).getAttribute('href'), ORIGIN);
+    const modelOpens = await tiles.first().getByRole('link', { name: 'Open' }).count();
     const downloadLink = new URL(await tiles.first().getByRole('link', { name: 'Download' }).getAttribute('href'), ORIGIN);
     const fits = await page.locator('#media-body').evaluate(el => el.scrollWidth <= el.clientWidth);
     const showsDate = /\d/.test(await tiles.nth(1).locator('.media-when').textContent());
-    (await tiles.count() === 2 && fits && showsDate && openLink.pathname === '/api/serve-file'
+    (await tiles.count() === 2 && fits && showsDate && modelOpens === 0 && openLink.pathname === '/api/serve-file'
       && openLink.searchParams.get('inline') === '1' && downloadLink.pathname === '/api/serve-file'
       && downloadLink.searchParams.get('path') === 'C:/Workshop Media/Bracket model.stl'
       && !downloadLink.searchParams.has('inline'))

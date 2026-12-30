@@ -71,8 +71,8 @@ The job reads visible agent replies from Claude Code and Codex plus each Codex
 chat's generated images. A file must resolve under an eligible working folder
 used by the chat or that chat's generated image folder. Files in the project
 folder are indexed in place. Other eligible files are copied into
-`data/media/imported/<project_id>/`. Each job allows 256 MB per file and 1 GB
-across files. Repeating an import reuses existing copies and gallery entries.
+`data/media/imported/<project_id>/`. Each job copies up to 256 MB per file and
+1 GB in total; files indexed in place have no limit. Repeating an import reuses existing copies and gallery entries.
 Project deletion cancels the active job and leaves those copies on disk.
 
 ## Project memory (MEMORY.md + archive)
