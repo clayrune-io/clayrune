@@ -413,6 +413,7 @@ function upsertConversationCache(projectId, claudeSessionId, lastUser, status, m
       live: meta.live !== undefined ? !!meta.live : status === 'running',
       character,
       identity,
+      spawned_by_session_id: meta.spawnedBy || '',
     });
   }
 }
@@ -798,6 +799,7 @@ window.loadDeliveryStatus = loadDeliveryStatus;
 window.toggleAgentLog = toggleAgentLog;
 window.loadConversations = loadConversations;
 window.upsertConversationCache = upsertConversationCache;
+window.paintChatList = paintChatList;
 window._lastUserFromBuffer = _lastUserFromBuffer;
 window.renderDocumentsTab = renderDocumentsTab;
 window.handleAgentPaste = handleAgentPaste;

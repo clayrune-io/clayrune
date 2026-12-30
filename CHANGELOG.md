@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-29] - A moved message's chat shows in the chat list right away (MC-1310)
+
+- **Send to new chat** adds the new chat to the project's chat list at once, on desktop and phone, titled with your message. The row stays after the chat finishes and reports back. It used to be left out of the list.
+
 ## [2026-12-29] - Desktop grouped side menu opens submenus (MC-1321)
 
 - In the grouped desktop menu, Work and Tools open a single column beside the sidebar. Their screens open alongside it and follow the Windows or Pages preference.
