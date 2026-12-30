@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-29] - Optional grouped side menu (MC-1321)
+
+- Choose **Grouped** under **Settings → Appearance → Interface → Side menu** to organize desktop and phone navigation into Work and Tools. Classic is the default. The choice applies immediately on the current device.
+- Find Agent teams on the Floor, Incognito chat on the dashboard, and Backup & restore and Send feedback in Settings. The grouped phone menu also gives you global Media and project archive import.
+
 ## [2026-12-29] - Usage number and chat lookup recover sooner
 
 - The Claude usage number at the bottom retries after 2 minutes when a read fails, then 4, 8 and at most 10. One failed read used to leave it unchanged for another 10 minutes.

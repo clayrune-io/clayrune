@@ -262,6 +262,7 @@ window.mcStaticUrl = (path) => Object.hasOwn(_mcAssetUrls, path) ? _mcAssetUrls[
   }
 </script>
 <link rel="stylesheet" href="/static/css/app.css">
+<link rel="stylesheet" href="/static/css/grouped-side-menu.css">
 <link rel="stylesheet" href="/static/css/workflow-run-panel.css">
 <link rel="stylesheet" href="/static/css/backlog-proposals.css">
 <link rel="stylesheet" href="/static/css/test-run-floor.css">
@@ -571,6 +572,7 @@ window.mcStaticUrl = (path) => Object.hasOwn(_mcAssetUrls, path) ? _mcAssetUrls[
   <div class="sidebar-logo">
     <div class="logo-icon">C</div>
     <span class="logo-text">Clayrune</span>
+    <button type="button" id="grouped-sidebar-toggle" hidden aria-label="Collapse side menu" onclick="GroupedSideMenu.toggleCollapsed()"><svg aria-hidden="true"><use href="#ic-feed"/></svg></button>
   </div>
   <div class="sidebar-nav">
     <div class="sidebar-item active" data-nav="dashboard" onclick="sidebarNav('dashboard')">
@@ -681,6 +683,7 @@ window.mcStaticUrl = (path) => Object.hasOwn(_mcAssetUrls, path) ? _mcAssetUrls[
       <span class="si-label">Send feedback</span>
     </div>
   </div>
+  <div data-grouped-menu hidden></div>
 </nav>
 
 <!-- ── MAIN AREA ──────────────────────────────────── -->
@@ -772,6 +775,7 @@ window.mcStaticUrl = (path) => Object.hasOwn(_mcAssetUrls, path) ? _mcAssetUrls[
           <button class="btn-new" onclick="openNewProjectForm()">+ New Project</button>
         </div>
       </div>
+      <div id="grouped-dashboard-links" hidden></div>
       <!-- Grid View -->
       <div class="projects-col" id="projects-col"><div class="loading">Loading...</div></div>
       <!-- List View -->
@@ -993,6 +997,7 @@ window.mcStaticUrl = (path) => Object.hasOwn(_mcAssetUrls, path) ? _mcAssetUrls[
       <span class="mdi-icon"><svg class="mdi-svg"><use href="#ic-feedback"/></svg></span><span class="mdi-label">Send feedback</span>
     </div>
   </div>
+  <nav data-grouped-menu hidden inert aria-label="Side menu"></nav>
 </aside>
 
 <script>
@@ -1573,6 +1578,7 @@ window.addEventListener('popstate', () => {
     _closeMobileDrawerUI();                      // DOM-only, no extra history.go
     return;
   }
+  if (window.GroupedSideMenu?.popPhoneChild()) return;
   // Settings modal: step up one level per back (detail → subs → category list),
   // then list → close. Checked before conv/modal because settings sits on top.
   if (_mcSettingsNavDepth > 0) {
@@ -1589,7 +1595,7 @@ window.addEventListener('popstate', () => {
   if (window.DeskV1PhoneBack?.popped()) return;
   // A global surface modal (Skills / MCP / Backlog / Scheduler / Hivemind /
   // Shared Rules / Processes) opened from the drawer → back closes it → dashboard.
-  if (_mcSurfaceOpen) {
+  if (_mcSurfaceOpen && !window.GroupedSideMenu?.phoneChildIsProject()) {
     _mcSurfaceOpen = false;                       // surface entry consumed by back
     Array.from(openModals.keys()).forEach(id => {
       if (String(id).startsWith('__') && id !== '__settings') closeModalById(id);
@@ -1844,18 +1850,25 @@ function sidebarNav(target) {
   document.querySelectorAll('.bottom-tab-item').forEach(b => {
     b.classList.toggle('active', b.dataset.nav === target);
   });
+  window.GroupedSideMenu?.syncActive();
 }
 
 function renderSidebarProjects() {
   const container = document.getElementById('sidebar-projects');
   if (!container) return;
   const statusColors = { active: 'var(--green)', blocked: 'var(--red)', waiting: 'var(--amber)', parked: 'var(--text-faint)' };
-  container.innerHTML = allProjects.filter(p => !isIncognitoProject(p)).map(p =>
-    `<div class="sidebar-project" onclick="openProjectModal('${window.jsAttr(p.id)}')">
-      <div class="sp-dot" style="background:${statusColors[p.status] || 'var(--text-faint)'}"></div>
+  const projects = allProjects.filter(p => !isIncognitoProject(p));
+  const grouped = window.GroupedSideMenu?.enabled();
+  const tag = grouped ? 'button' : 'div';
+  const dot = tag === 'button' ? 'span' : 'div';
+  container.innerHTML = projects.map(p =>
+    `<${tag} class="sidebar-project" onclick="openProjectModal('${window.jsAttr(p.id)}')">
+      <${dot} class="sp-dot" style="background:${statusColors[p.status] || 'var(--text-faint)'}"></${dot}>
       <span class="sp-name">${esc(p.name || p.id)}</span>
-    </div>`
+    </${tag}>`
   ).join('');
+  if (grouped) window.GroupedSideMenu.syncProjects(projects.map(p => ({ id: p.id, name: p.name || p.id,
+    color: statusColors[p.status] || 'var(--text-faint)' })));
 }
 
 // ── View Toggle (Grid / List) ───────────────────────────────────────────────
@@ -2601,6 +2614,10 @@ document.addEventListener('keydown', (e) => {
   // close the modal underneath it (fixed after code review, MC-977 T0c).
   // A popped-out chat window has nothing underneath its one modal: Esc closing
   // it would leave a blank window, so the window's own close button is the way out.
+  if (e.key === 'Escape' && window.GroupedSideMenu?.enabled() && document.getElementById('mobile-drawer')?.classList.contains('open')) {
+    closeMobileDrawer();
+    return;
+  }
   if (e.key === 'Escape' && focusedModalId && !window.__mcPopout && !document.querySelector('.mermaid-viewer-overlay')
       && !document.body.classList.contains('pd-drag-active')) {
     closeModalById(focusedModalId);
@@ -4243,6 +4260,7 @@ window.addEventListener('beforeunload', () => {
 <script type="module" src="/static/js/promote-replace-confirm.js"></script>
 <script type="module" src="/static/js/skills-panel.js"></script>
 <script type="module" src="/static/js/media.js"></script>
+<script type="module" src="/static/js/grouped-side-menu.js"></script>
 <script type="module" src="/static/js/settings-drill.js"></script>
 <script type="module" src="/static/js/addons-panel.js"></script>
 <script type="module" src="/static/js/passkeys-webauthn.js"></script>

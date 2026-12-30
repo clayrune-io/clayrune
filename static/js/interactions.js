@@ -645,7 +645,7 @@ function modalDragStart(x, y, target) {
   // the CSS dock allow-list: project chats (non-__) + the primary surfaces.
   if (document.body.classList.contains('surface-pages')) {
     const _id = String(win.dataset.modalId || '');
-    const _dockable = !_id.startsWith('__') || [
+    const _dockable = win.classList.contains('side-directory') || !_id.startsWith('__') || [
       '__extensions', '__history', '__inbox', '__all_backlog', '__all_social',
       '__scheduler', '__all_hivemind', '__shared_rules', '__processes',
     ].includes(_id);

@@ -252,7 +252,16 @@ the toolbar.
 
 ### Sidebar
 
-Always-visible left rail (52 px collapsed, hover to expand). Top-level nav:
+Open **Settings → Appearance → Interface → Side menu** and choose **Classic** or **Grouped**. Classic is the default. The choice applies immediately and is saved in this browser.
+
+**Grouped** shows **Home**, **Inbox** with an unread count, and **Agents**. Under **Workspace**, open **Work**, **The Desk**, or **Tools**. Recent projects are below Workspace. **Learn** and **Settings** are pinned at the bottom. On desktop, use the button by the Clayrune logo to collapse the rail. Hover or move focus into the collapsed rail to see its labels.
+
+- **Work** contains Tasks, Schedules, Run calendar, Run history, Processes, and Usage report.
+- **Tools** contains Skills, Connected tools (MCP servers), Personas, Shared rules, Passwords & keys (Vault), and Media.
+- **Agents → Agent teams** opens Hivemind. **Home → Incognito chat** starts a scratch chat. **Settings → Backup & restore** opens Backup, Restore, and Import project. **Settings → System → Server** has Power. **Settings → Help** has Send feedback.
+- The command palette still recognizes names such as **Backlog**, **Automation**, **Hivemind**, and **Vault**. Work and Tools follow the desktop Windows or Pages preference.
+
+**Classic** uses an always-visible left rail (52 px collapsed, hover to expand). Its navigation includes:
 
 - **Dashboard** — return to project grid
 - **Backlog** — cross-project view of every backlog item across all projects
@@ -278,25 +287,17 @@ The top bar shows:
 The sidebar is replaced by two complementary surfaces:
 
 - A 5-slot **bottom tab bar** for quick access:
-  **Home | Backlog | + FAB | Scheduler | 🐝 Hivemind**.
-- A **hamburger drawer** (☰ top-left of the mobile app bar) that mirrors
-  the full sidebar — Dashboard, Skills, MCP, Backlog, Hivemind, Scheduler,
-  Settings, Shared Rules, Processes, Incognito. Tap an item to navigate;
-  the drawer closes on tap-outside, the **×** button, or Android hardware
-  back. Use it whenever you need a surface that isn't pinned to the
-  bottom bar.
+  **Inbox | Search | New project | Claydo | You (Settings)**.
+- A **hamburger drawer** (☰ at the top left) for other destinations. In Grouped, it includes Work, Tools, and recent projects. Back from a Work or Tools destination returns to its directory. Back again returns to the dashboard. The dashboard also has an **Incognito chat** link and **Usage & limits**.
 
-Settings is also reachable via the **avatar circle** on the right of the
-mobile app bar — a one-tap shortcut. The 3-dot menu inside any project
-modal contains the per-project tabs (Agent / Backlog / Agent Log / Plans /
-Activity) plus the Hiveminds shortcut.
+Tap outside the drawer, tap **×**, or press Android Back to close it.
 
 After you open a result from the dashboard's chat search on Android, press
 Back to return to the project's Chats list. Press Back again for the dashboard.
 
 ### Send feedback
 
-Open **Send feedback** at the bottom of the sidebar or mobile drawer. Write your
+In Grouped, open **Settings → Help → Send feedback**. In Classic, open **Send feedback** at the bottom of the sidebar or mobile drawer. Write your
 message and optionally add an email address so the Clayrune team can reply.
 You can edit or remove the prefilled Clayrune version and operating system
 before you select **Send**. Clayrune sends the text as you left it.
@@ -740,14 +741,13 @@ JSON with three parts. Nothing is filled in for you.
 
 ## Incognito mode
 
-Sidebar → **Incognito**. A scratch agent for one-off questions
-or quick experiments that you don't want polluting any project.
+Open **Incognito chat** on the Grouped dashboard, or **Incognito** in the
+Classic sidebar or phone menu. Use it for one-off questions or experiments.
 
 - **Skips memory and rules**: Incognito sessions don't load
   `MEMORY.md` or `SHARED_RULES.md` — the agent starts clean.
-- **Not attached to a project**: it lives in a global pseudo-project
-  that's hidden from the dashboard grid; you only reach it via the
-  sidebar entry.
+- **Separate from your projects**: the scratch workspace stays out of the
+  project grid.
 - **Use it when**: you want to ask an agent a quick question without
   context bleed, throw together a sketch, or test a prompt before
   committing it to a real project's agent.
@@ -859,9 +859,9 @@ coordinated by an orchestrator**, in service of one goal. Use it for
 research, design exploration, or any problem that benefits from parallel
 agents writing into a shared knowledge base.
 
-**Where to find it**: the 🐝 **Hivemind** entry in the sidebar (or
-**Hivemind** in the mobile bottom tab bar). The view is *cross-project* —
-every hivemind across every project is listed there.
+In Grouped, open **Agents → Agent teams**. In Classic, open **Hivemind**
+from Advanced in the sidebar or from the phone menu. The view lists team
+runs across projects.
 
 **How a hivemind works**:
 1. **Goal**: you set a goal in plain English (e.g. *"Investigate which
@@ -935,8 +935,8 @@ you clarifying questions before calling `POST /api/hivemind/create`.
 
 ## Scheduler
 
-Local recurring agent dispatches. Open via the sidebar's **⏱ Scheduler**
-entry.
+Set up recurring agent dispatches from **Work → Schedules** in Grouped or
+**Automation** in the Classic sidebar or phone menu.
 
 A schedule is `(project, task, cadence)` — for example *"every weekday at
 9 am, run `git log --since=yesterday` and summarize"*. Cadence options:
@@ -1043,9 +1043,8 @@ the proposal and keeps it in the backlog history.
 Items can sync bi-directionally with **GitHub Issues** if the project is
 linked to a repo (3-dot menu → GitHub Sync).
 
-The sidebar **Backlog** entry shows a **cross-project** view aggregating
-every open item across every project. Click a row to jump into that
-project's modal with the item highlighted.
+Open **Work → Tasks** in Grouped or **Backlog** in Classic to see open items
+across projects. Click a row to open its project with the item highlighted.
 
 ---
 
@@ -1325,8 +1324,8 @@ during an agent session. Clayrune ships a Skills management surface
 so you don't have to hand-edit `~/.claude/skills/`.
 
 **Where to find it**:
-- Sidebar → **Skills** entry (above Backlog) — global view of all
-  installed skills (yours + Clayrune's built-ins).
+- **Tools → Skills** in Grouped or **Skills & MCP** in Classic shows all
+  installed skills, including Clayrune's built-ins.
 - Project modal → 3-dot menu → **Skills** — per-project skills under
   `<project_path>/.claude/skills/`.
 

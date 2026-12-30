@@ -110,6 +110,11 @@ function resolveStep(ctx) {
   const at = (el, around) => (el ? { ...inPane(el, key), direct: true, around } : { error: 'missing' });
 
   if (st.id === 'open') {
+    if (window.GroupedSideMenu?.enabled()) {
+      const target = window.GroupedSideMenu.target('scheduler');
+      if (target && dom.measurable(target) && dom.unobscured(target)) return at(target);
+      return at(document.querySelector('.modal-window.focused .modal-close'));
+    }
     if (!_narrow()) return at(dom.q('.sidebar-item[data-nav="scheduler"]'));
     const item = dom.q('.mobile-drawer-item[data-nav="scheduler"]');
     if (item && dom.measurable(item) && dom.unobscured(item)) return at(item);
@@ -270,6 +275,9 @@ const _lesson = {
     {
       id: 'open', short: 'Open Automation',
       get copy() {
+        if (window.GroupedSideMenu?.enabled()) {
+          return `${_narrow() ? 'Open the menu and choose' : 'Choose'} “Work”, then “Schedules”. This is practice and the schedule will never run.`;
+        }
         return (_narrow() ? 'Press ☰, then “Automation”.' : 'Press “Automation” in the side bar.')
           + ' It holds the work that starts on its own. This is practice: nothing here will ever start.';
       },

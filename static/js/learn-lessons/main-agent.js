@@ -44,6 +44,7 @@ function _openProject(P) {
 }
 
 function _floorNav(dom) {
+  if (window.GroupedSideMenu?.enabled()) return window.GroupedSideMenu.target('floor');
   if (!dom.isMobile()) return dom.q('.sidebar-item[data-nav="floor"]');
   return dom.q('#mobile-drawer.open [data-nav="floor"]') || dom.q('#mc-hamburger-btn');
 }
@@ -244,7 +245,10 @@ export const mainAgentLesson = {
     },
     {
       id: 'open-floor', short: 'Open the Floor',
-      copy: 'Choose Floor in the sidebar. On a phone, open the menu first.',
+      get copy() {
+        return window.GroupedSideMenu?.enabled() ? 'Choose Agents to open the Floor. On a phone, open the menu first.'
+          : 'Choose Floor in the sidebar. On a phone, open the menu first.';
+      },
       ack: 'The Floor is open. Find your agent on the Bench.',
       nudge: true, needsSurface: true, backLabel: 'Back to navigation',
     },

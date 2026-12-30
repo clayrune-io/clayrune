@@ -87,10 +87,9 @@ async function checkClayruneUpdateAvailable() {
   } catch (e) { return; }
 
   // Reflect on sidebar regardless of toast state — passive, always honest.
-  const settingsItem = document.querySelector('.sidebar-item[data-nav="settings"]');
-  if (settingsItem) {
+  document.querySelectorAll('.sidebar-item[data-nav="settings"]').forEach(settingsItem => {
     settingsItem.classList.toggle('has-update', !!data.update_available);
-  }
+  });
 
   if (!data.update_available || !data.remote_commit) return;
 
