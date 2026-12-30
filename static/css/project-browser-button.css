@@ -1,0 +1,26 @@
+/* Browser button in a project window's title bar (static/js/project-browser-button.js). */
+.project-browser-btn {
+  position: relative; display: flex; align-items: center; justify-content: center; gap: 6px;
+  height: 32px; padding: 0 10px; border-radius: 6px;
+  background: var(--surface3); border: 1px solid var(--border);
+  color: var(--text-dim); font: 600 12.5px/1 inherit; font-family: inherit; cursor: pointer;
+}
+.project-browser-btn:hover { background: var(--accent-dim); color: var(--accent); border-color: var(--accent); }
+.project-browser-btn svg {
+  width: 15px; height: 15px; flex-shrink: 0;
+  fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
+.project-browser-count {
+  min-width: 15px; padding: 0 4px; border-radius: 8px; box-sizing: border-box;
+  background: #4caf50; color: #000; font-size: 10px; font-weight: 700; line-height: 15px; text-align: center;
+}
+.project-browser-count[hidden] { display: none; }
+
+@media (max-width: 960px) {
+  .project-browser-btn { width: 32px; padding: 0; }
+  .project-browser-label { display: none; }
+  .project-browser-count { position: absolute; top: -5px; right: -5px; }
+  /* The buttons float over the title row: keep a long project name clear of them. */
+  .modal-header:has(.project-browser-btn) .card-title-row { padding-inline-end: 136px; }
+  .modal-header:has(.mch-collapse) .card-title-row { padding-inline-end: 172px; }
+}

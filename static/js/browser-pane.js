@@ -1979,16 +1979,14 @@ function _bpPaintSessionMenu(menu, pid, sessions, profiles) {
 // Poll so agent-launched sessions are discoverable even when the pane is shut:
 // keep the Browser-button badge current and toast genuinely new sessions.
 async function _bpPollStatus() {
-  const pid = _bpActivePid();
+  // The project window in front, or the last one that was.
+  const front = typeof focusedModalId !== 'undefined' && focusedModalId ? openModals.get(focusedModalId)?.projectId : '';
+  const pid = front || _bpPollPid || _bpActivePid();
   // Switching projects re-baselines silently so we don't toast the new
   // project's pre-existing sessions as if they just opened.
   if (pid !== _bpPollPid) { _bpKnownSids = null; _bpPollPid = pid; }
   const sessions = await _bpFetchSessions(pid);
-  const badge = document.getElementById('bp-badge');
-  if (badge) {
-    if (sessions.length) { badge.textContent = sessions.length; badge.style.display = ''; }
-    else badge.style.display = 'none';
-  }
+  window.paintBrowserCount?.(pid, sessions.length);
   const win = document.getElementById('mc-browser-pane');
   if (win) {
     const c = win.querySelector('[data-bp="sesscount"]');
@@ -2014,8 +2012,7 @@ function _bpShortUrl(u, max = 72) {
 }
 
 function _bpNotifyNewSessions(fresh, pid) {
-  // The toast IS the way in. Telling the user to "click Browser" only works on
-  // desktop — mobile (≤960px) hides .btn-popout entirely.
+  // The toast IS the way in: no project window has to be open for it.
   const container = document.getElementById('toast-container');
   const showing = container && Array.from(container.children).some(
     c => c.dataset.toastKey === 'bp-new-session' && !c.classList.contains('toast-out'));

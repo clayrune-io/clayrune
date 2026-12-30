@@ -136,7 +136,7 @@ try {
       for (const shown of [header, row, banner]) assert.equal(await shown.isVisible(), true);
       assert.equal(await row.locator('.btn-stop').isVisible(), true);
       assert.equal(await row.locator('.btn-chat-search').isVisible(), true);
-      assert.equal(await row.locator('.btn-browser').isVisible(), true);
+      assert.equal(await header.locator('.project-browser-btn').isVisible(), true);
       assert.ok(await top() - collapsedTop >= 80, `only ${await top() - collapsedTop}px saved`);
       console.log(`     thread starts at ${Math.round(collapsedTop)}px collapsed, ${Math.round(await top())}px expanded`);
       assert.equal(await composerOnScreen(), true);
