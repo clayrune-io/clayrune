@@ -1,0 +1,35 @@
+.ci-catalog { margin-top: 10px; }
+.ci-catalog h3 { margin: 0 0 5px; font-size: 12px; color: var(--text); }
+.ci-catalog-list {
+  max-height: 156px; /* a partly visible row shows that the list scrolls */
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.ci-catalog-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 10px;
+}
+.ci-catalog-row + .ci-catalog-row { border-top: 1px solid var(--border); }
+.ci-catalog-info {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  overflow-wrap: anywhere;
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.ci-catalog-info strong { color: var(--text); }
+.ci-catalog-row .ci-link { flex: none; min-height: 28px; }
+.ci-setup:has(.ci-catalog) .ci-list { max-height: 230px; }
+@media (max-width: 600px) {
+  .ci-setup:has(.ci-catalog) .ci-list { max-height: 168px; }
+}
+body:has(#setup-overlay .ci-setup) .modal-layer:has(> .ci-catalog-project.focused:not(.minimized)) { z-index: 2100; }

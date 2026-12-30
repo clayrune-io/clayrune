@@ -1,3 +1,5 @@
+@import './project-import-catalog.css';
+
 /* Bring in existing projects (static/js/claude-import.js).
    One list, two hosts: the first-run setup card (.ci-setup) and a modal (.ci-modal). */
 .modal-content.ci-dialog { height: auto; min-height: 0; }

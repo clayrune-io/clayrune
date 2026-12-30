@@ -61,6 +61,7 @@ def test_import_list_uses_app_names_and_explains_the_rest(client, homes, tmp_pat
         ('Lantern', 'registered'), ('Pinned plan', 'chatgpt_account')]
     [registered] = [p for p in body['app_projects'] if p['reason'] == 'registered']
     assert registered['clayrune_name'] == 'Lantern Press'
+    assert registered['clayrune_id'] == 'lantern_press'
 
 
 def test_clayrunes_own_folder_is_reported_as_already_added(client, homes):
