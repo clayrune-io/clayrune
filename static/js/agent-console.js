@@ -549,8 +549,7 @@ function switchModalTab(projectId, tab) {
   }
   if (tab === 'workflows') {
     refreshModal();          // make the panel (+ Loading placeholder) visible
-    loadWorkflows(projectId); // then populate it from the journal scan
-    return;
+    return loadWorkflows(projectId); // then populate it from the journal scan
   }
   refreshModal();
   loadProjectTabData(projectId, tab);

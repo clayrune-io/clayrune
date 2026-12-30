@@ -613,11 +613,11 @@ function _wfRenderIdleHost(projectId) {
 // straight through and never check it themselves; `_wfSyncTabsForProject`'s
 // own auto-select call (no caller-side check of its own) still gets the
 // generic wording by passing none.
-async function openWorkflowBuilder(workflowId, hintProjectId, targetLabel) {
+async function openWorkflowBuilder(workflowId, hintProjectId, targetLabel, discardConfirmed) {
   const projectId = hintProjectId || (_wfState && _wfState.projectId) || '';
   const host = document.getElementById('wfb-inline-host-' + projectId);
   if (!host) { console.warn('[workflow-builder] no inline host mounted for project', projectId); return; }
-  if (!_wfConfirmDiscardIfDirty(targetLabel)) return;
+  if (!discardConfirmed && !_wfConfirmDiscardIfDirty(targetLabel)) return;
   if (_wfState && _wfState.projectId && _wfState.projectId !== projectId) _wfRenderIdleHost(_wfState.projectId);
   // The trigger popover (Change 2) lives on <body>, outside #wfb-inline-host
   // -- a fresh load below replaces the host's contents but would otherwise
@@ -639,6 +639,51 @@ async function openWorkflowBuilder(workflowId, hintProjectId, targetLabel) {
   await _wfLoadInto(_wfState, workflowId || null, projectId);
   _wfRender();
 }
+
+// Open a workflow from OUTSIDE a project's Workflows tab (the Scheduler's Edit).
+// openWorkflowBuilder needs that tab's host to exist already; this opens the
+// project window on the tab first, and `_wfSyncTabsForProject` mounts the
+// workflow asked for instead of the project's first one.
+//
+// The project comes from the workflow's own steps: a linked schedule is saved
+// with an empty project_id (_wfSaveLinkedSchedule), so it cannot say.
+const _wfRequested = {}; // projectId -> workflow id the next tab sync must mount
+
+function _wfHomeProject(wf) {
+  const ids = (wf.nodes || []).map(n => n.type === 'action' ? (n.config || {}).project_id : n.project_id);
+  const known = ids.filter(id => id && allProjects.some(p => p.id === id));
+  // Already on a canvas in one of its projects: stay there, edits and all.
+  const st = _wfState && _wfState._wf;
+  if (st && st.workflowId === wf.id && known.includes(_wfState.projectId)) return _wfState.projectId;
+  return known[0] || '';
+}
+
+async function openWorkflowInProject(workflowId) {
+  let wf;
+  try {
+    const res = await fetch(API_BASE + '/api/workflows');
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    wf = (await res.json()).find(w => w.id === workflowId);
+  } catch (e) {
+    showToast('Could not load the workflow (' + e.message + ').', 5000);
+    return;
+  }
+  if (!wf) { showToast('This schedule runs a workflow that no longer exists.', 5000); return; }
+  const projectId = _wfHomeProject(wf);
+  if (!projectId) { showToast('No project on this dashboard uses this workflow, so there is nowhere to edit it.', 5000); return; }
+
+  const mounted = _wfState && _wfState.projectId === projectId && _wfState._wf && _wfState._wf.workflowId === workflowId;
+  // Asked here, before any window moves: Cancel must leave the screen as it was.
+  if (!mounted && !_wfConfirmDiscardIfDirty(`"${wf.name || 'Untitled workflow'}"`)) return;
+
+  // Not when it is already mounted: a rebuild would drop text still being typed.
+  if (!mounted) _wfRequested[projectId] = workflowId;
+  if (!openModals.has(projectId)) modalActiveTab[projectId] = 'workflows';
+  window.openProjectModal(projectId);
+  try { await window.switchModalTab(projectId, 'workflows'); }
+  finally { delete _wfRequested[projectId]; }
+}
+window.openWorkflowInProject = openWorkflowInProject;
 
 // Re-mount the ALREADY-LOADED state into a freshly (re)built host div -- no
 // network refetch. Used when `_wfSyncTabsForProject` has to rebuild the tabs
@@ -959,7 +1004,9 @@ function _wfSyncTabsForProject(projectId, list) {
   const section = document.getElementById('wfb-clayrune-section-' + projectId);
   if (!section) return;
   const sig = list.map(w => w.id).sort().join(',');
-  if (section.dataset.wfBuilt === '1' && _wfTabsSig[projectId] === sig) return; // nothing changed -- leave the canvas alone
+  const requested = _wfRequested[projectId];
+  delete _wfRequested[projectId];
+  if (!requested && section.dataset.wfBuilt === '1' && _wfTabsSig[projectId] === sig) return; // nothing changed -- leave the canvas alone
   _wfTabsSig[projectId] = sig;
   section.dataset.wfBuilt = '1';
 
@@ -975,8 +1022,9 @@ function _wfSyncTabsForProject(projectId, list) {
   // An unsaved draft counts as "still mounted" on its own; anything with a
   // real id still needs the list lookup (a workflow deleted elsewhere must
   // still fall through to auto-select below).
-  const stillMounted = !!activeEntry && (mountedId === null || list.some(w => w.id === mountedId));
-  const selected = stillMounted ? mountedId : (list[0] ? list[0].id : null);
+  const stillMounted = !!activeEntry && (requested ? mountedId === requested
+    : (mountedId === null || list.some(w => w.id === mountedId)));
+  const selected = stillMounted ? mountedId : (requested || (list[0] ? list[0].id : null));
 
   // "+ New Workflow" is always present, even with zero workflows (UI brief:
   // "zero = the canvas area shows the existing empty-state line plus the
@@ -991,7 +1039,8 @@ function _wfSyncTabsForProject(projectId, list) {
   // must be remounted, not treated as "nothing to show".
   if (!stillMounted && selected == null) return;
   if (stillMounted) _wfRemountDom(projectId);      // already loaded in memory -- just rebuild the DOM around it
-  else openWorkflowBuilder(selected, projectId);   // a different/new workflow -- load it for real
+  // a different/new workflow -- load it for real (a requested one already asked about unsaved changes)
+  else openWorkflowBuilder(selected, projectId, null, !!requested);
 }
 window._wfSyncTabsForProject = _wfSyncTabsForProject;
 window._wfConfirmDiscardIfDirty = _wfConfirmDiscardIfDirty;

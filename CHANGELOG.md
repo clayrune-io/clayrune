@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-30] - Edit works on a schedule that runs a workflow
+
+- **Edit** on a scheduled workflow opens it in its project's Workflows tab. Unless that tab was already open, the button did nothing.
+- If the workflow was deleted, or none of its projects are on the dashboard, a message says so.
+
 ## [2026-12-30] - Clayrune starts when a package is missing
 
 - The server starts without `psutil` again, so an install whose package update failed can boot and retry it. Since December 29 it stopped with an error instead.

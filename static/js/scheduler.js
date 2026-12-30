@@ -745,7 +745,7 @@ async function editSchedule(id) {
     // (spec Q4: "one store, two views"). Editing it here would either show a
     // blank task form or let someone type a task that never runs.
     if (sched.workflow_id) {
-      if (typeof window.openWorkflowBuilder === 'function') window.openWorkflowBuilder(sched.workflow_id);
+      await window.openWorkflowInProject(sched.workflow_id);
       return;
     }
     showScheduleForm(sched);
