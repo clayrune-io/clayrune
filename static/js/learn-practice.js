@@ -33,6 +33,8 @@ import { practiceNeedsYou } from './learn-practice-needs-you.js';
 import { practiceBacklog } from './learn-practice-backlog.js';
 import { practiceTimer } from './learn-practice-timer.js';
 import { practiceWorkflowRun } from './learn-practice-workflow-run.js';
+import { practiceTimeline, resetPracticeTimeline } from './learn-practice-timeline.js';
+import { forgetTimeline } from './agent-timeline.js';
 import { RESEARCHER, RESEARCHER_REF, currentPracticeRef } from './learn-practice-researcher.js';
 
 const PRACTICE_PID = 'learn_practice';
@@ -41,11 +43,13 @@ const PRACTICE_CSID = 'learn-pip-transcript';
 const LS_ROSTER = 'learn.practice.roster';
 const LS_WORKFLOWS = 'learn.practice.workflows';
 const PRACTICE_TRANSCRIPT = 'This is a practice conversation. No agent is running.';
+const PIP_IDENTITY = { key: 'project:pip', name: 'Pip', avatar: '🐣' };
 const PRACTICE_REFUSAL = 'Practice only. This would reach your real projects, so it was not sent.';
 
 let _active = false;
 let _gen = 0;            // bumped on enter and leave; a stale response is dropped
 let _runId = '';
+let _enteredAt = '';
 let _seq = 0;            // monotonic id for committed practice writes
 const _refused = [];     // [{method, path}] — what was refused, for the smoke
 const _unhandled = [];   // practice-project reads nobody answered
@@ -147,9 +151,9 @@ function projectRecord() {
 
 function _sessionRecord() {
   return {
-    session_id: PRACTICE_SID, status: 'idle', task: 'Practice conversation',
-    started_at: new Date().toISOString(), claude_session_id: PRACTICE_CSID,
-    provider_session_id: '', provider: 'claude', character: null, identity: null,
+    session_id: PRACTICE_SID, status: 'completed', task: 'Practice conversation',
+    started_at: _enteredAt, claude_session_id: PRACTICE_CSID,
+    provider_session_id: '', provider: 'claude', character: null, identity: PIP_IDENTITY,
     process_alive: false, log_lines: [PRACTICE_TRANSCRIPT + '\n'], log_line_ts: [null],
     log_epoch: 0, usage: {}, cost_usd: 0, num_turns: 0,
   };
@@ -157,7 +161,7 @@ function _sessionRecord() {
 
 function _conversationRow() {
   return {
-    claude_session_id: PRACTICE_CSID, mc_session_id: PRACTICE_SID, status: 'idle',
+    claude_session_id: PRACTICE_CSID, mc_session_id: PRACTICE_SID, status: 'completed', identity: PIP_IDENTITY,
     label: 'Practice conversation', first_user: 'Practice conversation',
     last_user: '', turns: 0, ts_relative: 'now', live: false, provider: 'claude',
   };
@@ -300,9 +304,19 @@ function _route(method, url, init) {
       // Once a lesson has seeded a chat of its own, the Floor's placeholder
       // chat is left out: it has no messages and no agent to tell apart.
       const pip = !practiceMainAgent.hasSeededChat();
-      if (sub === '/agent/status') return _json({ sessions: [...(pip ? [_sessionRecord()] : []), ...practiceNeedsYou.sessionRecords(practiceHandingOver.sessionRecords(practiceMainAgent.sessionRecords()))] });
+      const records = () => [...(pip ? [_sessionRecord()] : []),
+        ...practiceNeedsYou.sessionRecords(practiceHandingOver.sessionRecords(practiceMainAgent.sessionRecords()))];
+      const rows = () => [...practiceNeedsYou.conversationRows(practiceHandingOver.conversationRows(practiceMainAgent.conversationRows())),
+        ...(pip ? [_conversationRow()] : [])];
+      if (sub === '/agent/status') return _json({ sessions: records() });
       if (sub === '/agent/log') return _json([]);
-      if (sub === '/conversations') return _json([...practiceNeedsYou.conversationRows(practiceHandingOver.conversationRows(practiceMainAgent.conversationRows())), ...(pip ? [_conversationRow()] : [])]);
+      if (sub === '/conversations') return _json(rows());
+      if (sub === '/agent-timeline') {
+        const sessions = practiceMainAgent.sessions();
+        if (pip) sessions.push({ sid: PRACTICE_SID, ref: PIP_IDENTITY.key });
+        const page = practiceTimeline(u.searchParams, records(), rows(), sessions);
+        return _json(page.body, page.status);
+      }
       if (sub === '/backlog' || sub === '/social/queue') return _json([]);
       if (sub === '/workflows') return _json({ workflows: [] });
       if (sub === '/terminal/status') return _json({ sessions: [] });
@@ -409,6 +423,8 @@ window.LearnPractice = {
   // keeps whatever the same run already committed.
   enter(runId, fresh) {
     _gen++; _active = true; _runId = runId;
+    _enteredAt = new Date().toISOString();
+    resetPracticeTimeline();
     if (fresh) _saveRoster({ runId, roster: [] });
     else if (_loadRoster().runId !== runId) _saveRoster({ runId, roster: [] });
     if (fresh || _loadWorkflows().runId !== runId) _saveWorkflows({ runId, workflows: [] });
@@ -422,7 +438,12 @@ window.LearnPractice = {
     practiceWorkflowRun.enter(runId, fresh);
     practicePopout.enter(runId);
   },
-  leave() { _gen++; _active = false; practiceCharacters.leave(); practiceMainAgent.leave(); practicePopout.leave(); },
+  leave() {
+    _gen++; _active = false;
+    forgetTimeline(PRACTICE_PID);
+    resetPracticeTimeline();
+    practiceCharacters.leave(); practiceMainAgent.leave(); practicePopout.leave();
+  },
   mainAgent: practiceMainAgent,
   sideBySide: practiceSideBySide,
   handingOver: practiceHandingOver,
@@ -454,6 +475,7 @@ window.LearnPractice = {
 // before its chat loads. Nothing is reset there; the lesson window owns the run.
 bootPracticePopout(PRACTICE_PID, (runId) => {
   _gen++; _active = true; _runId = runId;
+  _enteredAt = new Date().toISOString();
   if (!runId) return;
   practiceCharacters.enter(runId, false);
   practiceMainAgent.enter(runId, false);

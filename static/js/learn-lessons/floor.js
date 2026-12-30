@@ -11,6 +11,7 @@ import {
   prepareAgentStep, verifyAgentStep, watchAgentStep, hireAgent, cleanupAgentSteps,
 } from './floor-new-agent.js';
 import { RESEARCHER, RESEARCHER_REF } from '../learn-practice-researcher.js';
+import { timelinePane, timelineShows } from './conversation-view.js';
 
 export const FLOOR_ID = 'floor-v1';
 
@@ -155,6 +156,7 @@ function verify(ctx) {
     if (!acted('open-figure')) return null;
     const out = document.getElementById('agent-output-' + P.SID);
     const win = typeof openModals !== 'undefined' ? openModals.get(P.PID) : null;
+    if (timelineShows(win, P.SID)) return { ok: true, evidence: { project: P.PID, session: P.SID } };
     if (!out || !win || win.minimized || !dom.measurable(out)) return null;
     if (!(out.textContent || '').includes(P.TRANSCRIPT)) return null;
     return { ok: true, evidence: { project: P.PID, session: P.SID } };
@@ -175,6 +177,15 @@ function verify(ctx) {
     return hit ? { ok: true, evidence: { type: RESEARCHER_REF, seq: hit.seq } } : null;
   }
   return null;
+}
+
+function keepInView({ P, step }) {
+  if (step.id !== 'open-chat' && step.id !== 'open-type') return null;
+  const win = openModals.get(P.PID);
+  if (!timelineShows(win, P.SID) || win.minimized || !win.element.classList.contains('focused')) return null;
+  const pane = timelinePane(win);
+  const message = pane.node.querySelector('.timeline-message');
+  return message ? { el: message, around: win.element } : null;
 }
 
 // A failed practice hire keeps the step and shows the real error with Retry.
@@ -253,5 +264,5 @@ export const floorLesson = {
     },
     ...agentSteps,
   ],
-  surfaceFront, openSurface, resolveStep, prepare, verify, watchTick, hire, cleanup,
+  surfaceFront, openSurface, resolveStep, prepare, verify, watchTick, hire, cleanup, keepInView,
 };

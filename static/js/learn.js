@@ -662,6 +662,16 @@ async function _enterStep(idx, notice) {
 // Preparation may navigate and load fixtures. It never performs the action.
 async function _prepare() { return _lesson().prepare(_ctx()); }
 
+function _conversationViewChanged() {
+  if (S && ['active', 'preparing', 'unavailable'].includes(S.phase) && _lesson().conversationView) {
+    void _enterStep(S.idx);
+  }
+}
+window.addEventListener('clayrune:conversation-view', _conversationViewChanged);
+window.addEventListener('storage', event => {
+  if (event.key === 'mc_conversation_view') _conversationViewChanged();
+});
+
 function _openSurface() { return S ? _lesson().openSurface(_ctx()) : undefined; }
 // 'back-<surfaceKey>' (mid-lesson) and 'return-<surfaceKey>' (after completion)
 // both reopen the lesson's window.
@@ -693,23 +703,26 @@ function _tick() {
     return;
   }
 
-  const res = front ? _resolveStep() : { error: 'away' };
+  let res = front ? _resolveStep() : { error: 'away' };
   if (res.el && _measurable(res.el) && (_unobscured(res.el) || _underBubble(res.el))) {
     S.unresolvedSince = null;
     if (S.phase === 'unavailable') { S.phase = 'active'; }
     _scrollOnce(res.el);
+    const inBubble = !!res.el.closest?.('.lrn-bubble');
+    _renderBubble();
+    _placeBubble(inBubble ? [] : [_rectOf(res.el), res.dest ? _rectOf(res.dest) : null, res.dest ? _pathRect(res.el, res.dest) : null],
+      !inBubble && res.around ? _rectOf(res.around) : null, res.keep ? _rectOf(res.keep) : null);
+    if (inBubble && !res.el.isConnected) res = _resolveStep();
     _showOutline(res.el);
     _showArrow(res.cue || res.el, res.dest || null, false);
-    _renderBubble();
-    _placeBubble([_rectOf(res.el), res.dest ? _rectOf(res.dest) : null, res.dest ? _pathRect(res.el, res.dest) : null],
-      res.around ? _rectOf(res.around) : null, res.keep ? _rectOf(res.keep) : null);
     _syncHand(res);   // after the bubble is placed: the hand may point at a button inside it
     return;
   }
 
   _hideDecor();
   _renderBubble();
-  _placeBubble([]);
+  const kept = front ? null : L.keepInView?.(_ctx());
+  _placeBubble(kept ? [_rectOf(kept.el)] : [], kept?.around ? _rectOf(kept.around) : null);
   if (!front) {
     // Away from the lesson's window: steps that need it show a way back. Once
     // the user had it in this step and then leaves it, that is a navigation away.
@@ -783,6 +796,8 @@ function _commit(v) {
   }
   S.phase = 'acknowledged';
   _renderBubble(true);
+  const kept = L.keepInView?.(_ctx());
+  if (kept) _placeBubble([_rectOf(kept.el)], kept.around ? _rectOf(kept.around) : null);
   _announce((S.idx + 1) + '/' + L.steps.length);
   const gen = _gen;
   _ackTimer = setTimeout(() => { if (S && gen === _gen && S.phase === 'acknowledged') _enterStep(S.idx + 1); }, ACK_MS);

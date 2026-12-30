@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-30] - Learn follows your conversation view
+
+- Learn uses the conversation view you selected in Appearance. In **Main chat and threads**, start Main, make a separate thread, and use **Show work** for question cards and background jobs. Practice still runs entirely in the tab.
+- Completed practice chats no longer show Stop.
+
 ## [2026-12-30] - Edit works on a schedule that runs a workflow
 
 - **Edit** on a scheduled workflow opens it in its project's Workflows tab. Unless that tab was already open, the button did nothing.

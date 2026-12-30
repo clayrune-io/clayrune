@@ -36,6 +36,7 @@ import { dirname, resolve } from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { chromium } from 'playwright';
 import { loadStaticJsCss } from './_static.mjs';
+import { registerLearnViewMatrix } from './_learn-view-matrix.mjs';
 import { watchPhoneFit, checkPhoneFit } from './_learn-phone-fit.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -116,12 +117,15 @@ async function newPage(browser, { width = 1400, height = 900, touch = false, red
   await watchPhoneFit(page);
   const server = { calls: [], sseAnswer: '' };
   const pageErrors = [];
-  page.on('pageerror', (e) => pageErrors.push(e.message || String(e)));
-  await page.addInitScript(() => {
+  const watchErrors = p => p.on('pageerror', e => pageErrors.push(e.message || String(e)));
+  watchErrors(page);
+  ctx.on('page', watchErrors);
+  await ctx.addInitScript(() => {
+    if (location.protocol !== 'http:') return;
     if (!sessionStorage.getItem('__lrn_seeded')) { sessionStorage.setItem('__lrn_seeded', '1'); localStorage.setItem('walkthrough_done', '1'); }
   });
-  if (storage) await page.addInitScript((s) => { if (!sessionStorage.getItem('__lrn_s2')) { sessionStorage.setItem('__lrn_s2', '1'); for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); } }, storage);
-  await page.route('**/*', (route) => {
+  if (storage) await ctx.addInitScript((s) => { if (location.protocol === 'http:' && !sessionStorage.getItem('__lrn_s2')) { sessionStorage.setItem('__lrn_s2', '1'); for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); } }, storage);
+  await ctx.route('**/*', (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname;
     if (path === '/' || path === '/index.html') return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: INDEX_HTML });
@@ -1671,6 +1675,23 @@ const firstClaudeModel = (page) => page.evaluate(() => {
 
 try {
   const wanted = process.argv.slice(2);
+  if (wanted.some(id => id === 'matrix' || id.startsWith('matrix-'))) {
+    registerLearnViewMatrix(section, {
+      async open(width, storage) {
+        const h = await newPage(browser, { width, height: width === 412 ? 915 : 900,
+          touch: width === 412, reducedMotion: true, storage });
+        await boot(h);
+        return h;
+      },
+      async reload(h) {
+        await h.page.reload({ waitUntil: 'domcontentloaded' });
+        await h.page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row');
+      },
+      errors: realErrors, ok,
+    });
+  }
+  if (wanted.includes('matrix')) wanted.splice(wanted.indexOf('matrix'), 1, ...SECTIONS
+    .filter(s => s.id.startsWith('matrix-')).map(s => s.id));
   const unknown = wanted.filter((id) => !SECTIONS.some((s) => s.id === id));
   if (unknown.length) throw new Error(`unknown section(s) ${unknown.join(', ')}; known: ${SECTIONS.map((s) => s.id).join(' ')}`);
   const queue = SECTIONS.filter((s) => !wanted.length || wanted.includes(s.id));
