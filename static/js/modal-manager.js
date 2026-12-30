@@ -1063,6 +1063,7 @@ function renderCommandResults(query) {
   // Actions group
   const actions = [
     { text: 'New Project', icon: '<svg class="menu-svg"><use href="#ic-plus"/></svg>', action: () => { toggleCommandPalette(); openNewProjectForm(); } },
+    { text: 'Bring in projects', terms: ['Import existing projects'], icon: '<svg class="menu-svg"><use href="#ic-download"/></svg>', action: () => { toggleCommandPalette(); openClaudeImport(); } },
     { text: 'Open Incognito', icon: '<svg class="menu-svg"><use href="#ic-incognito"/></svg>', action: () => { toggleCommandPalette(); openIncognito(); } },
     { text: 'Open Scheduler', icon: '<svg class="menu-svg"><use href="#ic-automation"/></svg>', action: () => { toggleCommandPalette(); openScheduler(); } },
     { text: 'Settings', icon: '<svg class="menu-svg"><use href="#ic-settings"/></svg>', action: () => { toggleCommandPalette(); openSettings(); } },

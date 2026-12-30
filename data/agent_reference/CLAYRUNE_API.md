@@ -25,7 +25,8 @@ When asking a human to unlock the vault, include `http://<dashboard-host>:<port>
 
 `GET /api/claude-import/scan` reads `~/.claude/projects` and Codex rollouts
 (`.jsonl` and `.jsonl.zst`) under `~/.codex/sessions`. It returns
-`{ok, candidates, total, truncated, skipped, errors}` on HTTP 200.
+`{ok, candidates, total, truncated, skipped, errors, app_projects, claude_app}`
+on HTTP 200.
 Each candidate has `path`, `name`, a suggested `id`, UTC `last_activity`,
 `session_count`, and `sources` containing `claude`, `codex`, or both. A folder
 appears once. The latest activity and combined session count are used. The
@@ -46,6 +47,15 @@ under `errors.claude` or `errors.codex` while the other source
 can still return results. If both scans fail, the route returns HTTP 500 with
 `{ok: false, error, errors}`. To add a candidate, the dashboard uses the
 normal project creation endpoint. Imported projects inherit the default engine.
+
+A candidate's `name` is the Codex app's own project name when the app has one for
+that folder, otherwise the folder name. Codex app projects with a usable folder and
+no history are candidates too, with `session_count: 0`. `app_projects` lists the app's
+other projects as `{name, path, reason}`: `reason` is `registered` (with
+`clayrune_name`), a `skipped` key, or `chatgpt_account` for ChatGPT account projects,
+which have no local folder. `claude_app` is true when the Claude desktop app has been
+used on this computer. Its Projects page is kept in the Claude account, so no names
+are available. The Codex app database is copied to a temporary folder before it is read.
 
 ## Project memory (MEMORY.md + archive)
 

@@ -535,7 +535,13 @@ function openNewProjectForm() {
       <h2 style="margin:0;font-size:18px;font-weight:700;color:var(--text)">Create New Project</h2>
     </div>
     <div class="new-project-form">
-      <div class="hint" style="margin:0 0 14px">Already use Claude Code or Codex? <a href="#" style="color:var(--accent)" onclick="event.preventDefault();closeModalById('__new_project');openClaudeImport()">Bring in your existing projects</a></div>
+      <button type="button" class="ci-entry" onclick="closeModalById('__new_project');openClaudeImport()">
+        <svg aria-hidden="true"><use href="#ic-download"/></svg>
+        <span><strong>Bring in your existing projects</strong>
+          <small>Find the folders you already use in Claude Code or Codex.</small></span>
+        <span class="ci-entry-go" aria-hidden="true">&#x203A;</span>
+      </button>
+      <div class="ci-or">or start a new one</div>
       <div class="form-group">
         <label>1. Name</label>
         <input type="text" id="new-proj-name" placeholder="My Project" oninput="autoSlug()">

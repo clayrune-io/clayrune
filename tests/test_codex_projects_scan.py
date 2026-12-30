@@ -190,7 +190,7 @@ def test_helper_and_app_working_folders_are_filtered_from_both_sources(homes, tm
     alternate = tmp_path / 'alternate-clayrune'
     monkeypatch.setenv('CLAYRUNE_HOME', str(alternate))
     monkeypatch.setenv('APPDATA', str(homes.home / 'Roaming'))
-    app = project_import_scan._claude_app_home(homes.home)
+    app = project_import_scan.claude_app_home(homes.home)
     dropped = [
         homes.home / '.clayrune' / 'transform_cwd', alternate / 'worker',
         homes.temp, homes.temp / 'scratch',
@@ -219,7 +219,7 @@ def test_claude_app_home_by_platform(tmp_path, monkeypatch, platform, subpath):
     monkeypatch.setenv('APPDATA', str(tmp_path / 'Roaming'))
     with monkeypatch.context() as context:
         context.setattr(project_import_scan.sys, 'platform', platform)
-        assert project_import_scan._claude_app_home(tmp_path) == tmp_path / subpath
+        assert project_import_scan.claude_app_home(tmp_path) == tmp_path / subpath
 
 
 def test_combines_before_sorting_capping_and_assigning_ids(client, homes, tmp_path, monkeypatch):

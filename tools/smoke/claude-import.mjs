@@ -2,7 +2,7 @@
 /**
  * Bring in projects from Claude Code and Codex.
  *
- * Covers, at 1440 and 390 wide:
+ * Covers, at 1440 and 412 wide:
  *   A. First-run wizard: the 'import' step appears after "Protect your work",
  *      lists newest first, pre-ticks up to 5 with repeat use, the Add button
  *      counts the ticks, Add POSTs /api/project/<id> once per ticked project
@@ -12,6 +12,11 @@
  *      sideways.
  *   B. Nothing to import  -> the step is left out of the wizard.
  *   C. Failed histories are named while available projects can still be added.
+ *   E. The entry points: dashboard toolbar (desktop), side menu / drawer, and
+ *      the Create Project card.
+ *   F. A moving spinner while scanning; search and source filter; the caret
+ *      stays while typing; hidden picks are counted; app projects that are not
+ *      in the list are explained, by panel and by search.
  *   D. Create Project form -> "Bring in your existing projects" opens the same
  *      importer as a content-sized modal with a resizable, scrolling list.
  *
@@ -66,6 +71,12 @@ const CANDIDATES = NAMES.map((name, i) => ({
 const SCAN_OK = { ok: true, candidates: CANDIDATES, total: CANDIDATES.length, truncated: false,
   skipped: { missing: 3, registered: 1, worktree: 2, install_dir: 0, home_or_root: 1, no_cwd: 0,
     clayrune_data: 1, temp: 2, claude_working: 1, system_dir: 1, codex_empty_chat: 19 } };
+const APPS = { ...SCAN_OK, claude_app: true, app_projects: [
+  { name: 'Orchard', path: '/home/smoke/work/orchard-app', reason: 'registered', clayrune_name: 'Orchard Club' },
+  { name: 'smoke', path: '/home/smoke', reason: 'home_or_root' },
+  { name: 'Garden planner', path: '', reason: 'chatgpt_account' },
+  { name: 'Tax <2026>', path: '', reason: 'chatgpt_account' },
+] };
 const EMPTY = { ...SCAN_OK, candidates: [], total: 0, skipped: {} };
 const SINGLE = { ...SCAN_OK, candidates: [CANDIDATES[1]], total: 1 };
 const MANY = { ...SCAN_OK, total: 25, candidates: Array.from({ length: 25 }, (_, i) => ({
@@ -169,7 +180,7 @@ const MODAL = '[data-modal-id="__claude_import"]';
 async function openImporter(page) {
   await page.waitForFunction(() => typeof window.openNewProjectForm === 'function');
   await page.evaluate(() => window.openNewProjectForm());
-  await page.click('[data-modal-id="__new_project"] a:has-text("Bring in your existing projects")');
+  await page.click('[data-modal-id="__new_project"] button:has-text("Bring in your existing projects")');
 }
 
 const dialogGeometry = (page) => page.locator(`${MODAL} .ci-dialog`).evaluate(dialog => {
@@ -187,7 +198,7 @@ const dialogGeometry = (page) => page.locator(`${MODAL} .ci-dialog`).evaluate(di
 });
 
 function checkDialogFit(state, g, width) {
-  const expectedGap = width === 390 ? 20 : 24;
+  const expectedGap = width === 412 ? 20 : 24;
   check(Math.abs(g.bottomGap - expectedGap) <= 2 && Math.abs(g.widthGap) <= 1
     && g.bottom <= g.viewport + 1 && g.y >= -1
     && g.height <= g.maxHeight + 1 && (!g.addBottom || g.addBottom < g.bottom),
@@ -211,7 +222,7 @@ async function dragSouth(page, delta) {
 try {
   browser = await chromium.launch();
 
-  for (const width of [1440, 390]) {
+  for (const width of [1440, 412]) {
     const tag = width === 1440 ? 'desktop' : 'phone';
 
     await scenario('wizard: import step lists, ticks 5, adds through /api/project/<id>', { width, scan: SCAN_OK,
@@ -282,7 +293,7 @@ try {
       check(await title(page) === 'Take the tour?', 'goes straight to the tour offer', `title: ${await title(page)}`);
     });
 
-    if (width === 390) {
+    if (width === 412) {
       await scenario('wizard: both history scans fail', {
         width, scan: { ok: false, errors: { claude: 'denied', codex: 'denied' } },
       }, async (page) => {
@@ -295,7 +306,7 @@ try {
       });
     }
 
-    const failed = width === 390 ? 'claude' : 'codex';
+    const failed = width === 412 ? 'claude' : 'codex';
     const good = failed === 'claude' ? CANDIDATES[3] : CANDIDATES[1];
     const label = failed === 'claude' ? 'Claude Code' : 'Codex';
     await scenario(`wizard: ${label} scan fails and the other project can be added`, {
@@ -324,6 +335,86 @@ try {
       check(await page.locator('[data-modal-id^="__human-proof-"]').count() === 0,
         'standalone imports without a passcode prompt', 'standalone import prompted for proof');
       check(created.length === 5, 'modal Add creates the 5 ticked projects through the same endpoint', `POSTs: ${created.length}`);
+    });
+
+    await scenario('entry points open the importer', { width, scan: SCAN_OK, setupDone: true }, async (page) => {
+      const entries = width === 1440
+        ? ['.toolbar .btn-import-projects', '#sidebar [data-nav="import"]'] : ['#mobile-drawer [data-nav="import"]'];
+      await page.waitForFunction(() => typeof window.openClaudeImport === 'function');
+      await page.waitForTimeout(300);
+      if (width === 1440) await shot(page, 'mc1319-entry-desktop-1440.png');
+      for (const entry of entries) {
+        if (width !== 1440) { await page.click('#mc-hamburger-btn'); await page.waitForTimeout(350); await shot(page, 'mc1319-entry-phone-412.png'); }
+        await page.click(entry);
+        await page.waitForSelector(`${MODAL} .ci-row`);
+        ok(`${entry} opens the list`);
+        await page.click(`${MODAL} .modal-close`);
+        await page.waitForSelector(MODAL, { state: 'detached' });
+      }
+      await page.evaluate(() => window.openNewProjectForm());
+      const card = page.locator('[data-modal-id="__new_project"] .ci-entry');
+      await card.waitFor();
+      await page.waitForTimeout(400); // the phone drawer slides away
+      await shot(page, `mc1319-create-form-${tag}-${width}.png`);
+      const box = await card.boundingBox();
+      check(box.height >= 44 && box.width > 250, 'Create Project has a full-width import card', `card box ${JSON.stringify(box)}`);
+    });
+
+    await scenario('spinner, search, filter and explanations', { width, scan: APPS, setupDone: true, holdScan: true }, async (page, created, releaseScan) => {
+      await openImporter(page);
+      const spinner = page.locator(`${MODAL} .ci-loading .ci-spinner`);
+      await spinner.waitFor();
+      const angle = () => spinner.evaluate(el => getComputedStyle(el).transform);
+      const first = await angle();
+      await page.waitForTimeout(150);
+      check(await angle() !== first, 'the spinner moves while scanning', `transform stayed ${first}`);
+      await shot(page, `mc1319-loading-${tag}-${width}.png`);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      check(await spinner.evaluate(el => getComputedStyle(el).animationName) === 'ci-breathe', 'reduced motion fades instead of spinning', 'no reduced-motion animation');
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      releaseScan();
+      await page.waitForSelector(`${MODAL} .ci-row`);
+
+      const names = async () => (await modalRows(page)).map(row => row.name).join();
+      const count = () => page.locator(`${MODAL} .ci-count`).textContent();
+      const search = page.locator('#ci-search');
+      const height = (await dialogGeometry(page)).height;
+      await search.click();
+      await page.keyboard.type('RESUME work', { delay: 15 });
+      check(await names() === 'resume-site', 'search takes several words, any case, over name and folder', `rows: ${await names()}`);
+      check(await page.evaluate(() => document.activeElement?.id === 'ci-search' && document.activeElement.selectionStart === 11),
+        'the caret stays in the box while typing', 'search lost focus or caret');
+      check(await count() === '5 of 8 selected (4 hidden by the filter)', 'picks hidden by the filter are counted', `count: ${await count()}`);
+      check(Math.abs((await dialogGeometry(page)).height - height) <= 60, 'the window keeps its height while filtering',
+        `height ${height} -> ${(await dialogGeometry(page)).height}`);
+      await search.fill('garden');
+      const answer = await page.locator(`${MODAL} .ci-matches`).textContent();
+      check(await names() === '' && /Garden planner: in your ChatGPT account, with no folder/.test(answer.replace(/\s+/g, ' ')),
+        'searching an account-only project says why it is missing', `answer: ${answer}`);
+      await shot(page, `mc1319-search-missing-${tag}-${width}.png`);
+      await search.fill('');
+      check((await modalRows(page)).length === 8 && await page.locator(`${MODAL} .ci-matches`).count() === 0, 'clearing the search restores the list', `rows: ${await names()}`);
+
+      await page.click(`${MODAL} .ci-source-filter button:has-text("Codex")`);
+      check(await names() === 'mission-control,resume-site', 'source filter keeps folders used in Codex', `rows: ${await names()}`);
+      await page.click(`${MODAL} .ci-link:has-text("Clear shown")`);
+      await page.click(`${MODAL} .ci-source-filter button:has-text("All")`);
+      check((await modalRows(page)).filter(row => row.on).length === 3, 'Clear shown leaves hidden picks alone', `rows: ${JSON.stringify(await modalRows(page))}`);
+
+      await page.click(`${MODAL} .ci-explain summary`);
+      const why = (await page.locator(`${MODAL} .ci-explain`).innerText()).replace(/\s+/g, ' ');
+      check(['4 from your apps are not listed', 'Orchard: already in Clayrune as Orchard Club', 'smoke: it is your whole home folder',
+        'Garden planner, Tax <2026>', 'kept in your Claude account', 'Also left out of the folder history'].every(text => why.includes(text)),
+      'the panel explains registered, home, ChatGPT and Claude account projects', `panel: ${why}`);
+      const listHeight = (await dialogGeometry(page)).listHeight;
+      check(listHeight >= 119, 'the list stays usable with the panel open', `list height ${listHeight}`);
+      await shot(page, `mc1319-explain-${tag}-${width}.png`);
+      await page.click(`${MODAL} .ci-row:nth-child(2) input`);
+      check(await page.locator(`${MODAL} .ci-explain[open]`).count() === 1, 'ticking a row leaves the panel open', 'panel closed');
+      check(await overflowX(page, `${MODAL} .modal-content`) <= 1, `no sideways scroll at ${width}`, 'modal overflows sideways');
+      await page.click(`${MODAL} .ci-actions button`);
+      await page.waitForSelector(`${MODAL} .ci-results`);
+      check(created.length === 4, 'Add uses the picks from before and after filtering', `POSTs: ${created.map(c => c.id)}`);
     });
 
     for (const [state, scan, text] of [

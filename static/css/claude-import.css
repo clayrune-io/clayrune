@@ -46,3 +46,50 @@
   .ci-main { flex-basis: calc(100% - 30px); }
   .ci-meta { flex-basis: 100%; flex-direction: row; flex-wrap: wrap; gap: 2px 10px; padding-left: 25px; padding-top: 0; }
 }
+
+/* While the history is read. */
+.ci-loading { display: flex; align-items: center; gap: 14px; padding: 22px 0; font-size: 14px; color: var(--text); }
+.ci-loading small { display: block; margin-top: 3px; font-size: 12px; color: var(--text-dim); }
+.ci-spinner { flex: none; width: 26px; height: 26px; box-sizing: border-box; border: 3px solid var(--border2); border-top-color: var(--accent); border-radius: 50%; animation: ci-spin .8s linear infinite; }
+.ci-actions .ci-spinner { display: inline-block; width: 12px; height: 12px; border-width: 2px; vertical-align: -1px; margin-right: 4px; }
+@keyframes ci-spin { to { transform: rotate(360deg); } }
+@keyframes ci-breathe { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .ci-spinner { animation: ci-breathe 1.6s ease-in-out infinite; } }
+
+/* Search and source filter (project-import-search.js). */
+.ci-search { display: flex; align-items: center; gap: 8px; padding: 0 10px; margin-bottom: 8px; border: 1px solid var(--border2); border-radius: 6px; background: var(--bg); }
+.ci-search:focus-within { border-color: var(--accent); }
+.ci-search svg { flex: none; width: 15px; height: 15px; fill: none; stroke: var(--text-dim); stroke-width: 2; }
+.ci-search input { flex: 1; min-width: 0; padding: 9px 0; border: 0; outline: 0; background: none; color: var(--text); font: inherit; font-size: 13px; }
+.ci-filter-row { margin-bottom: 10px; }
+.ci-source-filter button { white-space: nowrap; }
+.ci-tally { opacity: .7; font-variant-numeric: tabular-nums; }
+.ci-none { padding: 18px 12px; font-size: 13px; color: var(--text-dim); text-align: center; }
+.ci-modal .ci-list { min-height: 120px; }
+
+/* Why a project is not in the list (project-import-explain.js). */
+.ci-matches, .ci-explain { margin-top: 10px; font-size: 12px; line-height: 1.5; color: var(--text-dim); }
+.ci-matches ul, .ci-explain ul { margin: 2px 0 0; padding-left: 18px; }
+.ci-matches { max-height: 110px; overflow-y: auto; }
+.ci-matches strong, .ci-explain strong { color: var(--text); }
+.ci-explain summary { cursor: pointer; padding: 4px 0; }
+.ci-why { color: var(--accent); text-decoration: underline; }
+.ci-explain-body { max-height: 190px; overflow-y: auto; padding: 2px 12px 10px; border: 1px solid var(--border); border-radius: 6px; }
+.ci-explain h4 { margin: 10px 0 2px; font-size: 12px; color: var(--text); }
+.ci-explain p { margin: 0; }
+.ci-explain p.ci-skipped { margin-top: 10px; }
+
+/* The ways in: the dashboard toolbar and Create Project. */
+.btn-import-projects { color: var(--text); border-color: var(--accent); }
+.ci-entry { display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; padding: 12px 14px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent-dim); color: var(--text); font-family: 'Inter', sans-serif; text-align: left; cursor: pointer; }
+.ci-entry:hover { background: var(--surface2); }
+.ci-entry svg { flex: none; width: 20px; height: 20px; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ci-entry > span:not(.ci-entry-go) { flex: 1; min-width: 0; }
+.ci-entry strong { display: block; font-size: 14px; }
+.ci-entry small { font-size: 12px; color: var(--text-dim); }
+.ci-entry-go { font-size: 20px; color: var(--accent); }
+.ci-or { margin: 12px 0 16px; font-size: 12px; color: var(--text-dim); text-align: center; }
+@media (max-width: 600px) {
+  .ci-search input { font-size: 16px; } /* smaller text makes iPhone zoom the page */
+  .ci-source-filter button { min-height: 36px; }
+}

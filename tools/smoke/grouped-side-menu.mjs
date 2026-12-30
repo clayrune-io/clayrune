@@ -14,7 +14,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const staticFiles = loadStaticJsCss(root, { lazyDesk: true });
 staticFiles['/'] = ['text/html; charset=utf-8', readFileSync(resolve(root, 'static/index.html'))];
 staticFiles['/assets/claydo-idle.webp'] = ['image/webp', readFileSync(resolve(root, 'assets/claydo-idle.webp'))];
-const classic = ['dashboard', 'inbox', 'floor', 'incognito', 'new', 'backlog', 'social', 'scheduler', 'calendar', 'history', 'learn',
+const classic = ['dashboard', 'inbox', 'floor', 'incognito', 'new', 'import', 'backlog', 'social', 'scheduler', 'calendar', 'history', 'learn',
   'hivemind', 'skills', 'secrets', 'backup', 'usage-report', 'personas', 'media', 'shared-rules', 'processes', 'settings', 'power', 'feedback'];
 const approvedMenu = ['dashboard', 'inbox', 'floor', 'work', 'social', 'tools', 'learn', 'settings'];
 const projects = [
@@ -512,6 +512,10 @@ async function exercise(width) {
     await shown(modal('__new_project'), 'existing New project button');
     await close('__new_project');
     reached.add('new');
+    await (phone ? page.locator('#grouped-dashboard-links [data-destination="import"]') : page.locator('.toolbar .btn-import-projects')).click();
+    await shown(modal('__claude_import'), 'Bring in projects from the dashboard');
+    await close('__claude_import');
+    reached.add('import');
     await page.locator('#grouped-dashboard-links [data-destination="incognito"]').click();
     await shown(modal('_incognito'), 'dashboard Incognito chat');
     await close('_incognito');
@@ -579,7 +583,7 @@ async function exercise(width) {
     assert.equal(await menu.isVisible(), false);
     assert.equal(await page.locator('body.side-menu-collapsed').count(), 0, 'Classic has no grouped collapse state');
     assert.deepEqual(errors, [], `${width}px uncaught browser errors: ${errors.join('; ')}`);
-    console.log(`PASS ${width}px: all 23 paths, registry, Classic, and live preference switching`);
+    console.log(`PASS ${width}px: all ${classic.length} paths, registry, Classic, and live preference switching`);
   } finally { await context.close(); }
 }
 

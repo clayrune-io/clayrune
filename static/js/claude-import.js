@@ -4,32 +4,23 @@
 // the install-dir refusal and the fence install all apply unchanged.
 //
 // One renderer, two hosts: the first-run setup step (first-run.js mounts it into
-// its card) and a standalone modal (openClaudeImport, linked from the Create
-// Project form). State lives here, so a re-render of the host keeps the ticks.
+// its card) and a standalone modal (openClaudeImport, opened from the
+// dashboard, the menus and the Create Project form). State lives here, so a
+// re-render of the host keeps the ticks. Search is in project-import-search.js,
+// and what is missing from the list is in project-import-explain.js.
+import { freshFilter, isFiltering, isShown, searchBox, sourceFilter } from './project-import-search.js';
+import { explainMatches, explainPanel } from './project-import-explain.js';
 
 const CI_DEFAULT_TICKED = 5;   // "nothing pre-ticked beyond the 5 most recent"
 const CI_SOURCE_LABEL = { claude: 'Claude Code', codex: 'Codex' };
-const CI_SKIP_LABEL = {
-  missing: ['folder that no longer exists', 'folders that no longer exist'],
-  registered: ['already in Clayrune', 'already in Clayrune'],
-  worktree: ['Clayrune agent worktree', 'Clayrune agent worktrees'],
-  install_dir: ['Clayrune install folder', 'Clayrune install folders'],
-  home_or_root: ['home or root folder', 'home or root folders'],
-  no_cwd: ['unreadable history entry', 'unreadable history entries'],
-  clayrune_data: ['Clayrune data folder', 'Clayrune data folders'],
-  temp: ['temporary folder', 'temporary folders'],
-  claude_working: ['Claude app working folder', 'Claude app working folders'],
-  system_dir: ['Windows system folder', 'Windows system folders'],
-  codex_exec: ['folder with only scripted Codex runs', 'folders with only scripted Codex runs'],
-  codex_empty_chat: ['empty Codex chat folder', 'empty Codex chat folders'],
-};
 
 let _ci = _ciFresh();
 let _ciRoot = null;       // the element currently showing the importer
 let _ciVariant = 'modal'; // 'setup' (inside the first-run card) | 'modal'
 
 function _ciFresh() {
-  return { phase: 'idle', data: null, ticked: new Set(), results: [], error: '', scanErrors: {} };
+  return { phase: 'idle', data: null, ticked: new Set(), results: [], error: '', scanErrors: {},
+    filter: freshFilter(), explain: false, listHeight: 0 };
 }
 
 function _ciEsc(s) { return (typeof esc === 'function') ? esc(s) : String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -42,6 +33,13 @@ function _ciAgo(iso) {
   if (d < 86400) return Math.round(d / 3600) + ' h ago';
   if (d < 86400 * 60) return Math.round(d / 86400) + ' d ago';
   return new Date(t).toISOString().slice(0, 10);
+}
+
+// A project named by the Codex app can have a folder and no chats yet.
+function _ciActivity(c) {
+  const count = c.session_count ? `${c.session_count} session${c.session_count === 1 ? '' : 's'}` : 'No chats yet';
+  const ago = Date.parse(c.last_activity) > 0 ? _ciAgo(c.last_activity) : '';
+  return _ciEsc([count, ago].filter(Boolean).join(' \u00b7 '));
 }
 
 // Start (or restart) the scan. `force` drops what a previous run left behind —
@@ -84,13 +82,6 @@ function claudeImportMount(el, opts) {
   else _ciRender();
 }
 
-function _ciSkippedLine() {
-  const sk = (_ci.data && _ci.data.skipped) || {};
-  const parts = Object.keys(CI_SKIP_LABEL).filter(k => sk[k] > 0)
-    .map(k => `${sk[k]} ${CI_SKIP_LABEL[k][sk[k] === 1 ? 0 : 1]}`);
-  return parts.length ? `<div class="ci-skipped">Left out: ${_ciEsc(parts.join(', '))}.</div>` : '';
-}
-
 function _ciResultsHTML() {
   if (!_ci.results.length) return '';
   const ok = _ci.results.filter(r => r.ok), bad = _ci.results.filter(r => !r.ok);
@@ -111,7 +102,9 @@ function _ciScanWarning() {
 
 function _ciBodyHTML() {
   if (_ci.phase === 'idle' || _ci.phase === 'loading') {
-    return `<div class="ci-status">Looking through your Claude Code and Codex history&hellip;</div>`;
+    return `<div class="ci-loading" role="status"><span class="ci-spinner" aria-hidden="true"></span>
+      <span>Looking through your Claude Code and Codex history&hellip;
+        <small>This can take a few seconds.</small></span></div>`;
   }
   const scanWarning = _ciScanWarning();
   if (_ci.phase === 'error') {
@@ -123,36 +116,66 @@ function _ciBodyHTML() {
   if (!list.length) {
     const empty = _ci.results.length ? 'Nothing else to bring in.'
       : scanWarning ? 'No projects found in the available history.' : 'No projects to bring in.';
-    return scanWarning + _ciResultsHTML() + `<div class="ci-status">${empty}</div>` + _ciSkippedLine();
+    return scanWarning + _ciResultsHTML() + `<div class="ci-status">${empty}</div>` + explainPanel(_ci.data, true);
   }
   const n = list.filter(c => _ci.ticked.has(c.path)).length;
-  const rows = list.map((c, i) => `
+  const { filter } = _ci;
+  const shown = list.filter(c => isShown(c, filter));
+  const hidden = list.filter(c => _ci.ticked.has(c.path) && !isShown(c, filter)).length;
+  const rows = list.map((c, i) => !isShown(c, filter) ? '' : `
     <label class="ci-row${_ci.ticked.has(c.path) ? ' on' : ''}">
-      <input type="checkbox" ${_ci.ticked.has(c.path) ? 'checked' : ''} ${adding ? 'disabled' : ''} onchange="claudeImportToggle(${i},this.checked)">
+      <input type="checkbox" ${_ci.ticked.has(c.path) ? 'checked' : ''} ${adding ? 'disabled' : ''} data-ci-focus="row:${i}" onchange="claudeImportToggle(${i},this.checked)">
       <span class="ci-main">
         <span class="ci-name">${_ciEsc(c.name)}</span>
         <span class="ci-path" title="${_ciEsc(c.path)}">${_ciEsc(c.path)}</span>
       </span>
       <span class="ci-meta">
         <span class="ci-sources">${(c.sources || ['claude']).map(source => CI_SOURCE_LABEL[source]).filter(Boolean).join(' · ')}</span>
-        <span>${c.session_count} session${c.session_count === 1 ? '' : 's'} &middot; ${_ciEsc(_ciAgo(c.last_activity))}</span>
+        <span>${_ciActivity(c)}</span>
       </span>
     </label>`).join('');
+  // Keep the window the same height while results come and go.
+  const height = isFiltering(filter) && _ci.listHeight
+    ? ` style="${_ciVariant === 'setup' ? 'min-height' : 'flex-basis'}:${_ci.listHeight}px"` : '';
+  const all = isFiltering(filter) ? 'Select shown' : 'Select all';
+  const none = isFiltering(filter) ? 'Clear shown' : 'Select none';
   const addCls = _ciVariant === 'setup' ? 'ci-btn' : 'btn-add ci-add';
-  return scanWarning + _ciResultsHTML() + `
+  return scanWarning + _ciResultsHTML() + searchBox(filter) + `
+    <div class="ci-filter-row">${sourceFilter(list, filter)}</div>
     <div class="ci-bar">
-      <span class="ci-count">${n} of ${list.length} selected</span>
+      <span class="ci-count" role="status">${n} of ${list.length} selected${hidden ? ` (${hidden} hidden by the filter)` : ''}</span>
       <span class="ci-bar-links">
-        <button type="button" class="ci-link" onclick="claudeImportAll(true)" ${adding ? 'disabled' : ''}>Select all</button>
-        <button type="button" class="ci-link" onclick="claudeImportAll(false)" ${adding ? 'disabled' : ''}>Select none</button>
+        <button type="button" class="ci-link" onclick="claudeImportAll(true)" ${adding ? 'disabled' : ''}>${all}</button>
+        <button type="button" class="ci-link" onclick="claudeImportAll(false)" ${adding ? 'disabled' : ''}>${none}</button>
       </span>
     </div>
-    <div class="ci-list" id="ci-list">${rows}</div>
+    <div class="ci-list" id="ci-list"${height}>${shown.length ? rows : '<div class="ci-none">No folder in this list matches.</div>'}</div>
+    ${explainMatches(_ci.data, filter.text)}
     ${_ci.data.truncated ? `<div class="ci-skipped">Showing the ${list.length} most recent of ${_ci.data.total}.</div>` : ''}
-    ${_ciSkippedLine()}
+    ${explainPanel(_ci.data, _ci.explain)}
     <div class="ci-actions">
-      <button type="button" class="${addCls}" onclick="claudeImportAdd()" ${(n === 0 || adding) ? 'disabled' : ''}>${adding ? 'Adding&hellip;' : `Add ${n} project${n === 1 ? '' : 's'}`}</button>
+      <button type="button" class="${addCls}" onclick="claudeImportAdd()" ${(n === 0 || adding) ? 'disabled' : ''}>${adding ? '<span class="ci-spinner" aria-hidden="true"></span> Adding&hellip;' : `Add ${n} project${n === 1 ? '' : 's'}`}</button>
     </div>`;
+}
+
+// Replace everything except a search box the user may be typing in. Swapping that
+// one would drop the caret, close the phone keyboard and break composed input.
+function _ciPaint(html) {
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  const typing = _ciRoot.querySelector('.ci-search');
+  const next = template.content.querySelector('.ci-search');
+  if (!typing || !next || !typing.contains(document.activeElement)) {
+    _ciRoot.replaceChildren(template.content);
+    return;
+  }
+  const before = [], after = [];
+  let side = before;
+  for (const node of [...next.parentNode.childNodes]) node === next ? side = after : side.push(node);
+  while (typing.previousSibling) typing.previousSibling.remove();
+  while (typing.nextSibling) typing.nextSibling.remove();
+  typing.before(...before);
+  typing.after(...after);
 }
 
 function _ciRender({ recenter = false } = {}) {
@@ -161,8 +184,10 @@ function _ciRender({ recenter = false } = {}) {
   const previousHeight = dialog?.offsetHeight;
   const list = _ciRoot.querySelector('#ci-list');
   const keep = list ? list.scrollTop : 0;
-  _ciRoot.innerHTML = `<div class="ci-root ci-${_ciVariant}">${_ciBodyHTML()}
-    <div class="ci-note">Clayrune reads project history in <code>~/.claude</code> and <code>~/.codex</code> without changing it.</div></div>`;
+  const focusKey = document.activeElement?.dataset?.ciFocus;
+  _ciPaint(`<div class="ci-root ci-${_ciVariant}">${_ciBodyHTML()}
+    <div class="ci-note">Clayrune reads project history in <code>~/.claude</code> and <code>~/.codex</code> without changing it.</div></div>`);
+  if (focusKey) _ciRoot.querySelector(`[data-ci-focus="${focusKey}"]`)?.focus({ preventScroll: true });
   const again = _ciRoot.querySelector('#ci-list');
   if (again && keep) again.scrollTop = keep;
   if (dialog && !dialog.style.height && dialog.offsetHeight && dialog.offsetHeight !== previousHeight) {
@@ -179,9 +204,23 @@ function claudeImportToggle(i, on) {
 
 function claudeImportAll(on) {
   if (!_ci.data) return;
-  _ci.ticked = on ? new Set(_ci.data.candidates.map(c => c.path)) : new Set();
+  for (const c of _ci.data.candidates) {
+    if (!isShown(c, _ci.filter)) continue;
+    if (on) _ci.ticked.add(c.path); else _ci.ticked.delete(c.path);
+  }
   _ciRender();
 }
+
+function _ciFilter(change) {
+  if (!isFiltering(_ci.filter)) _ci.listHeight = _ciRoot?.querySelector('#ci-list')?.offsetHeight || 0;
+  Object.assign(_ci.filter, change);
+  _ciRender();
+}
+
+const claudeImportSearch = (text) => _ciFilter({ text });
+const claudeImportSource = (source) => _ciFilter({ source });
+// Remembered so that ticking a row does not close the explanation.
+function claudeImportExplain(open) { _ci.explain = open; }
 
 function claudeImportRetry() { claudeImportPrefetch({ force: true }); }
 
@@ -224,7 +263,7 @@ async function claudeImportAdd() {
   try { if (typeof refreshSilent === 'function') await refreshSilent(); } catch (_) { /* grid refresh is cosmetic */ }
 }
 
-// Standalone surface, reachable any time (Create Project form links here).
+// Standalone surface, reachable any time (dashboard, menus, Create Project form).
 function openClaudeImport() {
   const modalId = '__claude_import';
   if (openModals.has(modalId)) {
@@ -247,7 +286,7 @@ function openClaudeImport() {
       <h2 style="margin:0;font-size:18px;font-weight:700;color:var(--text)">Bring in your existing projects</h2>
     </div>
     <div class="ci-modal-body">
-      <div class="ci-lead">Select the folders from Claude Code and Codex that you want on your dashboard.</div>
+      <div class="ci-lead">Select the folders from Claude Code and Codex that you want on your dashboard. Adding one does not move or change it.</div>
       <div id="claude-import-root"></div>
     </div>`;
   win.appendChild(content);
@@ -268,8 +307,11 @@ function openClaudeImport() {
 window.claudeImportPrefetch = claudeImportPrefetch;   // interop: first-run.js startFirstRun
 window.claudeImportKnownEmpty = claudeImportKnownEmpty; // interop: first-run.js step skip()
 window.claudeImportMount = claudeImportMount;         // interop: first-run.js step onEnter
-window.openClaudeImport = openClaudeImport;           // interop: Create Project form link
+window.openClaudeImport = openClaudeImport;           // interop: dashboard button, menus, Create Project form
 window.claudeImportToggle = claudeImportToggle;       // interop: generated onchange
 window.claudeImportAll = claudeImportAll;             // interop: generated onclick
 window.claudeImportAdd = claudeImportAdd;             // interop: generated onclick
 window.claudeImportRetry = claudeImportRetry;         // interop: generated onclick
+window.claudeImportSearch = claudeImportSearch;       // interop: generated oninput
+window.claudeImportSource = claudeImportSource;       // interop: generated onclick
+window.claudeImportExplain = claudeImportExplain;     // interop: generated ontoggle

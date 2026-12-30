@@ -27,6 +27,7 @@ export const destinations = [
 
   { id: 'incognito', parent: 'dashboard', label: 'Incognito chat', aliases: ['Open Incognito', 'Scratch chat'], icon: 'incognito', opener: 'openIncognito' },
   { id: 'new', parent: 'dashboard', label: 'New project', aliases: ['Create project'], icon: 'plus', opener: 'openNewProjectForm', modal: '__new_project' },
+  { id: 'import', parent: 'dashboard', label: 'Bring in projects', aliases: ['Import existing projects'], icon: 'download', opener: 'openClaudeImport', modal: '__claude_import', visibility: 'phone' },
   { id: 'usage', parent: 'dashboard', label: 'Usage & limits', aliases: ['System status', 'Subscription usage'], icon: 'usage', opener: 'openSystemUsage', modal: '__usage', visibility: 'phone' },
   { id: 'hivemind', parent: 'floor', label: 'Agent teams', aliases: ['Hivemind'], icon: 'hivemind', opener: 'openAllHiveminds', modal: '__all_hivemind' },
   { id: 'agent-defaults', parent: 'floor', label: 'Agent defaults', aliases: ['Floor defaults'], icon: 'settings', opener: 'openFloorPreferences', modal: '__floor_preferences' },
