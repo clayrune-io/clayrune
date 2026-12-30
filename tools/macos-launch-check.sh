@@ -8,7 +8,8 @@ PORT="${LAUNCH_CHECK_PORT:-5299}"
 T="$(mktemp -d /tmp/clayrune-launch-XXXXXX)"
 if nc -z 127.0.0.1 "$PORT" 2>/dev/null; then echo "FAIL: port $PORT is in use"; exit 2; fi
 mkdir "$T/home" "$T/data"
-HOME="$T/home" MC_DATA_DIR="$T/data" MC_PORT="$PORT" MC_BIND_LOOPBACK=1 \
+printf '{"port": %s}' "$PORT" > "$T/data/config.json"   # the app reads its port from here
+HOME="$T/home" MC_DATA_DIR="$T/data" MC_BIND_LOOPBACK=1 \
   "$APP/Contents/MacOS/Clayrune" > "$T/out.log" 2>&1 < /dev/null &
 APP_PID=$!
 bad=0

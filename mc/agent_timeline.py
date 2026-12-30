@@ -162,7 +162,8 @@ def project_topic(sid, topic, read_source):
                 latest_prompt = turn.text
                 prompts.setdefault(turn.text, []).append(turn.time)
             turns.append(turn)
-    if not turns:
+    stand_in = not turns  # replaced under new ids once a transcript can be read
+    if stand_in:
         at = epoch(rows[0].get('started_at') or rows[0].get('ts'))
         task = topic['task']
         if task and at and not hidden(task):
@@ -197,6 +198,8 @@ def project_topic(sid, topic, read_source):
                             text=turn.text, needs_reply=False))
         if sent_at is not None:
             display[-1]['timeline_send_at'] = sent_at
+        if stand_in:
+            display[-1]['stand_in'] = True
     label = ' '.join((title or first_user or (topic['task'] if topic['run'] or not topic['automatic'] else '')).split())
     label = label[:60].rstrip() + ('…' if len(label) > 60 else '') if label else 'Conversation'
     for item in display:
