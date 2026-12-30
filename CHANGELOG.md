@@ -23,6 +23,7 @@
 - On a wide window, the chat list beside this view is shorter: one line per thread, with the same name as its card and Main chat first. A row's buttons appear when you point at it or reach it with the keyboard. Classic is unchanged.
 - Scheduled runs and chats other agents started, unless you replied in them, are listed only in **Chats**, with scheduled runs folded at the end. They open in the same layout as a thread and show their task under **Instructions**. A run that has just started is named after its task instead of "(empty conversation)".
 - This view has no **Topics** tab, because threads cover it. Classic keeps the tab.
+- **Browser** is in the project title bar on every tab. Its badge counts the running browser sessions for that project.
 
 ## [2026-12-29] - One timeline per agent (MC-1327)
 

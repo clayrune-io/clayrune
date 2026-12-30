@@ -11,6 +11,7 @@
 // Stop, Back and Close behave exactly as in the full layout.
 
 import { paintProjectAccent } from './project-chat-identity.js';
+import { projectBrowserButtonHTML } from './project-browser-button.js';
 
 const PHONE = window.matchMedia('(max-width: 960px)');
 const KEY = 'mc_chat_header';
@@ -96,7 +97,9 @@ function build(win) {
   const stop = button('mch-stop', 'Stop the agent', '■');
   const back = button('mch-back', 'Back', '←');
   const close = button('mch-close', 'Close', '✕');
-  bar.append(open, stop, back, close);
+  bar.append(open, stop);
+  bar.insertAdjacentHTML('beforeend', projectBrowserButtonHTML(win.dataset.modalId));
+  bar.append(back, close);
   open.addEventListener('click', () => setExpanded(true));
   stop.addEventListener('click', () => {
     const out = chatOutput(win);

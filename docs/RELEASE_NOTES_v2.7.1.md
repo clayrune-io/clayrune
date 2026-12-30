@@ -45,6 +45,7 @@ After updating, restart Clayrune and reload any open dashboard tab.
 
 ## Browser pane
 
+- **Browser** is in the project title bar on every tab. The badge shows how many browser sessions are running in that project.
 - Website dropdown menus, date and time pickers, and HTTP sign-in prompts now appear in the pane.
 - **Print to PDF** saves a page through a download link. Fullscreen fits the pane.
 - Upload links work in every tab you open.

@@ -3,7 +3,8 @@
   position: relative; display: flex; align-items: center; justify-content: center; gap: 6px;
   height: 32px; padding: 0 10px; border-radius: 6px;
   background: var(--surface3); border: 1px solid var(--border);
-  color: var(--text-dim); font: 600 12.5px/1 inherit; font-family: inherit; cursor: pointer;
+  color: var(--text-dim); font-family: inherit; font-size: 12.5px; font-weight: 600;
+  line-height: 1; flex-shrink: 0; cursor: pointer;
 }
 .project-browser-btn:hover { background: var(--accent-dim); color: var(--accent); border-color: var(--accent); }
 .project-browser-btn svg {
@@ -19,8 +20,13 @@
 @media (max-width: 960px) {
   .project-browser-btn { width: 32px; padding: 0; }
   .project-browser-label { display: none; }
-  .project-browser-count { position: absolute; top: -5px; right: -5px; }
+  .project-browser-count { position: absolute; top: -5px; right: -2px; }
+  /* Browser already separates Stop from the navigation buttons in this row. */
+  .mch-bar:has(.project-browser-btn) .mch-stop { margin-inline-end: 0; }
+  .mch-bar:has(.project-browser-btn) .mch-expand { gap: 4px; }
+  .mch-bar:has(.project-browser-btn) .mch-title { min-width: 40px; }
+  .mch-bar:has(.project-browser-btn) .mch-model { min-width: 0; flex-shrink: 1; }
   /* The buttons float over the title row: keep a long project name clear of them. */
   .modal-header:has(.project-browser-btn) .card-title-row { padding-inline-end: 136px; }
-  .modal-header:has(.mch-collapse) .card-title-row { padding-inline-end: 172px; }
+  .modal-header:has(.project-browser-btn):has(.mch-collapse) .card-title-row { padding-inline-end: 172px; }
 }

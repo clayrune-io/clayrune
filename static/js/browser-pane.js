@@ -360,6 +360,7 @@ async function openBrowserPane(url, projectId, sessionId, profile) {
   const win = document.createElement('div');
   win.id = 'mc-browser-pane';
   win.dataset.mobile = mobile ? '1' : '0';
+  win.dataset.project = pid;
   if (mobile) {
     win.style.cssText =
       // var(--mc-app-vh, 100dvh): same convention .mc-settings-modal uses
@@ -1980,18 +1981,28 @@ function _bpPaintSessionMenu(menu, pid, sessions, profiles) {
 // keep the Browser-button badge current and toast genuinely new sessions.
 async function _bpPollStatus() {
   // The project window in front, or the last one that was.
-  const front = typeof focusedModalId !== 'undefined' && focusedModalId ? openModals.get(focusedModalId)?.projectId : '';
+  const front = typeof focusedModalId !== 'undefined' && focusedModalId
+    ? openModals.get(focusedModalId)?.element.querySelector('.project-browser-btn')?.dataset.project : '';
   const pid = front || _bpPollPid || _bpActivePid();
   // Switching projects re-baselines silently so we don't toast the new
   // project's pre-existing sessions as if they just opened.
   if (pid !== _bpPollPid) { _bpKnownSids = null; _bpPollPid = pid; }
-  const sessions = await _bpFetchSessions(pid);
-  window.paintBrowserCount?.(pid, sessions.length);
-  const win = document.getElementById('mc-browser-pane');
-  if (win) {
-    const c = win.querySelector('[data-bp="sesscount"]');
-    if (c) { if (sessions.length > 1) { c.textContent = sessions.length; c.style.display = ''; } else c.style.display = 'none'; }
-  }
+  const paneProject = document.getElementById('mc-browser-pane')?.dataset.project;
+  const projects = new Set([pid, ...[...document.querySelectorAll('.project-browser-btn')].map(button => button.dataset.project)]);
+  if (paneProject) projects.add(paneProject);
+  await Promise.all([...projects].map(async project => {
+    const sessions = await _bpFetchSessions(project);
+    window.paintBrowserCount?.(project, sessions.length);
+    const win = document.getElementById('mc-browser-pane');
+    if (win?.dataset.project === project) {
+      const c = win.querySelector('[data-bp="sesscount"]');
+      if (c) { if (sessions.length > 1) { c.textContent = sessions.length; c.style.display = ''; } else c.style.display = 'none'; }
+    }
+    if (project === _bpPollPid && project === pid) _bpNoticeSessions(sessions, project);
+  }));
+}
+
+function _bpNoticeSessions(sessions, pid) {
   const cur = new Set(sessions.map(s => s.session_id));
   if (_bpKnownSids !== null) {
     const fresh = sessions.filter(s => !_bpKnownSids.has(s.session_id) && s.session_id !== _bpSession);

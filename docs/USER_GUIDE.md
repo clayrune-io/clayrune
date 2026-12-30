@@ -2358,6 +2358,12 @@ Update if on an old version.
 Was a real `sizeAgentChat` measurement loop. Fixed in `[2026-05-06]`.
 Update.
 
+### Open a project's browser pane
+
+Select **Browser** in the project title bar. On a phone, select the globe in
+the header. The badge counts that project's running browser sessions. The
+button opens a running session if one exists or starts a new browser pane.
+
 ### Choose an option on a website
 
 Tap or click a website dropdown to open its options in the pane. Scroll to see the rest of a long list, choose an available option, or select **Cancel**. On a keyboard, use the arrow keys and Enter or press Escape to close the list. Multiple-selection lists that show their options on the page still use the site's controls.

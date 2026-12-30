@@ -100,6 +100,7 @@ try {
     const reload = () => panel.evaluate(el => el.main.reload());
     const snap = async label => {
       if (!shotDir) return;
+      await page.locator('.project-browser-count:visible').filter({ hasText: /^1$/ }).waitFor();
       await page.screenshot({ path: join(shotDir, `${label}-${width}.png`), scale: 'css' });
     };
     await main.getByText('Review the release notes and check the installer.').waitFor();
@@ -118,8 +119,9 @@ try {
     await mainBox.fill('Main draft');
     await main.getByRole('button', { name: /Release checklist/ }).click();
     await stop(detail).waitFor();
-    await snap('thread-working');
+    await detail.getByText('Check the Windows installer before the release.', { exact: true }).waitFor();
     await threadBox.fill('Thread draft');
+    await snap('thread-working');
     await interrupt(detail).click();
     await detail.getByText('Interrupt was refused').waitFor();
     assert.equal(await threadBox.inputValue(), 'Thread draft');
