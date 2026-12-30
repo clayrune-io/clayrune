@@ -562,7 +562,7 @@ def test_real_claude_bridge_keeps_one_tree_prompt_identity_and_launch_hooks(
     monkeypatch.setattr(ar, '_build_claude_flags', lambda *a, **kw: flags.append(kw) or real_flags(*a, **kw))
     monkeypatch.setattr(ar, '_register_process', lambda *a, **kw: registrations.append(a))
     monkeypatch.setattr(ar._launch_marker, 'launch_cmd',
-                        lambda cmd, *a, session=None: guards.append(a) or cmd)
+                        lambda cmd, *a, **k: guards.append(a) or cmd)
     prompts = []
     real_prompt = ar._sysprompt_file_args
     monkeypatch.setattr(ar, '_sysprompt_file_args', lambda text: prompts.append(text) or real_prompt(text))

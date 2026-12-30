@@ -137,6 +137,7 @@ _ALLOWED = {
     "mc/documents_presented.py": (".clayrune", ".clayrune"),
     "mc/hivemind_integration.py": (".clayrune",),
     "mc/memory.py": (".clayrune",),
+    "mc/project_import_media.py": (".clayrune",),
     "mc/project_import_scan.py": (".clayrune",),
     "mc/project_sync.py": (".clayrune/", ".clayrune"),
     "mc/resume_cwd.py": (".clayrune", ".clayrune"),

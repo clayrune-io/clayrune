@@ -13,7 +13,7 @@ import socket
 import time
 from typing import Any
 
-from mc import codex_text_transform as transport, run_ledger
+from mc import codex_text_transform as transport, locations, run_ledger
 from mc.agent_log_file import transaction
 from mc.atomic_json import write_json_atomic
 
@@ -25,7 +25,7 @@ _RECHECK_COMMAND = 'python -m mc.codex_transform_self_check --model MODEL --effo
 
 def _record_path(settings: dict[str, Any]) -> Path:
     digest = hashlib.sha256(json.dumps([_CHECK_VERSION, settings], sort_keys=True).encode()).hexdigest()
-    return Path.home() / '.clayrune' / 'codex-transform-checks' / f'{digest}.json'
+    return locations.legacy_clayrune_home() / 'codex-transform-checks' / f'{digest}.json'
 
 
 def _read(path: Path, settings: dict[str, Any]) -> dict[str, Any] | None:

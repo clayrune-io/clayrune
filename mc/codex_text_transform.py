@@ -19,7 +19,7 @@ import time
 import tomllib
 from typing import Any, Callable
 
-from mc import proc_kill, windows_process_job
+from mc import locations, proc_kill, windows_process_job
 from mc.atomic_json import write_json_atomic
 from mc.core import _log
 
@@ -366,7 +366,7 @@ async def _exchange(proc: asyncio.subprocess.Process, target: Target, prompt: st
 
 def _owned_parent() -> Path:
     user = Path.home().resolve(strict=True)
-    parent = user / 'AppData' / 'Local' if sys.platform == 'win32' else user / '.clayrune'
+    parent = user / 'AppData' / 'Local' if sys.platform == 'win32' else locations.legacy_clayrune_home(user)
     if sys.platform != 'win32':
         parent.mkdir(mode=0o700, exist_ok=True)
     if parent.resolve(strict=True) != parent or not _plain(parent, stat.S_ISDIR):
