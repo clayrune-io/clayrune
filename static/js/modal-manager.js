@@ -976,7 +976,7 @@ async function deleteProject(projectId) {
   document.querySelectorAll('.modal-menu-dropdown.open').forEach(d => d.classList.remove('open'));
   const p = allProjects.find(x => x.id === projectId);
   const name = p ? (p.name || p.id) : projectId;
-  if (!confirm(`Delete project "${name}"?\n\nThis will permanently remove the project and all its data.`)) return;
+  if (!confirm(`Delete project "${name}"?\n\nThis permanently removes it from Clayrune, with its backlog, settings and run history.\n\nIts folder and its Claude and Codex chats stay on this computer.`)) return;
   try {
     const r = await fetch(API_BASE + `/api/project/${projectId}`, { method: 'DELETE' });
     if (r.ok) {
