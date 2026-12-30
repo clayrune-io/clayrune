@@ -46,7 +46,8 @@ const responses = new Map([
   ['/api/system/usage/background', { unexplained: [], groups: [], recent: [] }],
 ]);
 const disallowed = [];
-const expectedPosts = new Set(['/api/diag/viewport', '/api/project-open-timing', '/api/notifications/read',
+// The dashboard pings /api/presence every 15 s while a chat is open; it changes no saved data.
+const expectedPosts = new Set(['/api/presence', '/api/diag/viewport', '/api/project-open-timing', '/api/notifications/read',
   '/api/project/orchard/agent/split-send/harvest-chat/read', '/api/walkthrough/sample-project']);
 const server = createServer((req, res) => {
   const { pathname } = new URL(req.url, 'http://fixture');
