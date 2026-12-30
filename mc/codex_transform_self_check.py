@@ -181,7 +181,7 @@ def _canary(target: transport.Target, deadline: float, *, history: bool) -> None
 
 
 def main() -> None:
-    from mc.agent_runtime import CodexRuntime
+    from mc.agent_runtime import check_codex_text_transform
 
     parser = argparse.ArgumentParser(description='Check a local Codex text-transform configuration.')
     parser.add_argument('--model', required=True)
@@ -189,8 +189,7 @@ def main() -> None:
     parser.add_argument('--retry', action='store_true', help='Recheck a previously refused configuration.')
     args = parser.parse_args()
     try:
-        target = CodexRuntime()._transform_target(args.model, args.effort)
-        check(target, retry=args.retry)
+        check_codex_text_transform(args.model, args.effort, retry=args.retry)
     except transport.Refused as exc:
         parser.exit(1, f'Refused. {exc}\n')
     except (TimeoutError, transport.AllowanceUnavailable) as exc:

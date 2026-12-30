@@ -1533,6 +1533,12 @@ def get_runtime(name: str) -> AgentRuntime:
     return _RUNTIMES[name]
 
 
+def check_codex_text_transform(model: str, effort: str, *, retry: bool = False) -> str:
+    """Run the operator's local qualification without processing caller text."""
+    runtime = cast(CodexRuntime, get_runtime('codex'))
+    return _codex_transform_check.check(runtime._transform_target(model, effort), retry=retry)
+
+
 def _argv_contains(argv: List[str], run: Tuple[str, ...]) -> bool:
     """True if `run` appears in `argv` as one contiguous, in-order slice."""
     n = len(run)
