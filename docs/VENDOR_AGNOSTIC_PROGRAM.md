@@ -190,10 +190,13 @@ newer locally. Two synthetic turns check reads inside and outside the
 workspace, a write, command execution, a loopback listener, and injected
 instructions in fictional chat history. Clayrune saves the verdict under
 `~/.clayrune/codex-transform-checks/`, keyed by the executable, CLI version,
-model, effort, platform, and transport policy. A timeout or allowance error
-leaves no new verdict. An explicit recheck or a changed configuration can
-retry a refusal. The isolated thread and its per-turn checks still apply to
-every text call.
+model, effort, platform, and transport policy. A failed call, timeout, or empty
+answer leaves the saved verdict unchanged. A retry notice lets the turn
+continue with the same isolation checks. Expired sign-in fails the call and
+directs the user back to Codex for sign-in. Evidence of an isolation violation
+or an unclear synthetic answer saves a refusal. An explicit recheck or a
+changed configuration can retry a refusal. The isolated thread and its
+per-turn checks still apply to every text call.
 
 Windows owns app-server in a job. macOS and Linux start it in its own process
 group. A later call sweeps marked temporary homes only after their owners

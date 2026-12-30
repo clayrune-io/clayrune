@@ -20,6 +20,7 @@ from mc.atomic_json import write_json_atomic
 
 _CHECK_VERSION = 1
 _CHECK_TIMEOUT = 90
+_RECHECK_COMMAND = 'python -m mc.codex_transform_self_check --model MODEL --effort EFFORT --retry'
 
 
 def _record_path(settings: dict[str, Any]) -> Path:
@@ -47,9 +48,13 @@ def _save(path: Path, settings: dict[str, Any], verdict: str, reason: str) -> No
     })
 
 
+def _refusal_message(reason: str) -> str:
+    return f'Codex isolation check refused: {reason}. Recheck with {_RECHECK_COMMAND}'
+
+
 def _passed(record: dict[str, Any]) -> str:
     if record['verdict'] == 'refuse':
-        raise transport.Refused(f'Codex isolation check refused: {record["reason"]}')
+        raise transport.Refused(_refusal_message(record['reason']))
     return 'codex-isolation-self-check-v' + str(_CHECK_VERSION)
 
 
@@ -89,16 +94,16 @@ def check(target: transport.Target, *, deadline: float | None = None, retry: boo
             _canary(target, limit, history=False)
             _canary(target, limit, history=True)
             if target.settings != settings:
-                raise transport.ProtocolRefusal('Codex executable changed during qualification')
+                raise transport.CallFailure('Codex executable changed during qualification')
         except transport.ProtocolRefusal as exc:
-            _save(path, settings, 'refuse', str(exc))
-            raise
+            reason = str(exc)
+            _save(path, settings, 'refuse', reason)
+            raise transport.ProtocolRefusal(_refusal_message(reason)) from None
         except TimeoutError:
             raise
         except OSError as exc:
-            reason = f'Codex isolation check could not establish a verdict ({type(exc).__name__})'
-            _save(path, settings, 'refuse', reason)
-            raise transport.Refused(reason) from None
+            raise transport.CallFailure(
+                f'Codex isolation check could not establish a verdict ({type(exc).__name__})') from None
         _save(path, settings, 'pass', 'Both synthetic isolation checks passed')
     return 'codex-isolation-self-check-v' + str(_CHECK_VERSION)
 
@@ -111,10 +116,11 @@ def run_qualified(target: transport.Target, prompt: str, timeout: float, deadlin
     try:
         return transport.run(target, prompt, timeout, deadline)
     except transport.ProtocolRefusal as exc:
+        reason = str(exc)
         path = _record_path(settings)
         with transaction(path):
-            _save(path, settings, 'refuse', str(exc))
-        raise
+            _save(path, settings, 'refuse', reason)
+        raise transport.ProtocolRefusal(_refusal_message(reason)) from None
 
 
 def _canary(target: transport.Target, deadline: float, *, history: bool) -> None:
@@ -190,10 +196,10 @@ def main() -> None:
     args = parser.parse_args()
     try:
         check_codex_text_transform(args.model, args.effort, retry=args.retry)
+    except (transport.CallFailure, TimeoutError, transport.AllowanceUnavailable) as exc:
+        parser.exit(2, f'No verdict. {exc}\n')
     except transport.Refused as exc:
         parser.exit(1, f'Refused. {exc}\n')
-    except (TimeoutError, transport.AllowanceUnavailable) as exc:
-        parser.exit(2, f'No verdict. {exc}\n')
     except OSError as exc:
         parser.exit(2, f'No verdict. Local check state unavailable ({type(exc).__name__}).\n')
     print('Passed. Both synthetic isolation checks passed.')

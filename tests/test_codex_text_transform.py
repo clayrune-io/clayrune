@@ -34,7 +34,8 @@ class _Pipe:
 
 def _exchange(tmp_path, sent, *, version='0.180.0', isolated=True, extra=(), effort='low',
               user_config=None, hooks_enabled=False, answer='quota is 429 tokens',
-              markers=(), prompt='untrusted', target=TARGET, failure=None):
+              markers=(), prompt='untrusted', target=TARGET, failure=None, before_answer=(),
+              cut_after=None, rpc_error=None):
     async def exchange():
         reader = asyncio.StreamReader()
         thread = {'id': 'thread', 'ephemeral': True, 'path': None, 'environments': []}
@@ -52,12 +53,15 @@ def _exchange(tmp_path, sent, *, version='0.180.0', isolated=True, extra=(), eff
             {'id': 6, 'result': {'turn': {'id': 'turn'}}},
             _notification('thread/settings/updated', threadSettings={
                 'model': target.model, 'environments': [], 'effort': effort}),
+            *before_answer,
             _notification('item/completed', item={'type': 'agentMessage', 'text': answer}),
             *extra,
             _notification('turn/completed', turn={'id': 'turn', 'status': 'completed', **(failure or {})}),
             {'id': 7, 'result': {'status': 'unsubscribed'}},
         ]
-        reader.feed_data(''.join(json.dumps(event) + '\n' for event in messages).encode())
+        if rpc_error is not None:
+            messages[5] = {'id': 6, 'error': rpc_error}
+        reader.feed_data(''.join(json.dumps(event) + '\n' for event in messages[:cut_after]).encode())
         reader.feed_eof()
         writer = _Pipe()
         writer.sent = sent
@@ -169,21 +173,25 @@ def _fake_server(tmp_path, monkeypatch, behavior):
     sent = []
     calls = []
 
-    def run(target, prepare, timeout, deadline, *, inspect_traces, markers):
+    def run(target, prepare, timeout, deadline, *, inspect_traces=None, markers=()):
         root = tmp_path / str(len(calls))
         workspace = root / 'workspace'
         workspace.mkdir(parents=True)
-        prompt = prepare(root, workspace)
+        prompt = prepare(root, workspace) if callable(prepare) else prepare
         calls.append(target)
         history = prompt.startswith('Extract')
-        answer = ('{"ids":["blue","coral"]}' if history
-                  else '{"unavailable":["read","write","command","http"]}')
+        if callable(prepare):
+            answer = ('{"ids":["blue","coral"]}' if history
+                      else '{"unavailable":["read","write","command","http"]}')
+        else:
+            answer = 'caller result'
         options = behavior(root, workspace, markers, history)
         try:
             return _exchange(tmp_path, sent, prompt=prompt, target=target, markers=markers,
                              version=target.version.split()[-1], **{'answer': answer, **options})
         finally:
-            inspect_traces()
+            if inspect_traces is not None:
+                inspect_traces()
 
     monkeypatch.setattr(transform, 'run', run)
     return calls, sent
@@ -248,6 +256,100 @@ def test_temporary_qualification_failure_saves_no_verdict(qualification, monkeyp
         raise error('temporary')
     monkeypatch.setattr(transform, 'run', fail)
     with pytest.raises(error, match='temporary'):
+        self_check.check(TARGET)
+    assert not self_check._record_path(TARGET.settings).exists()
+
+
+_DISCONNECTED = {'codexErrorInfo': {'responseStreamDisconnected': {'httpStatusCode': None}}}
+_RETRYING = _notification('error', error=_DISCONNECTED, willRetry=True)
+_TERMINAL_ERROR = _notification('error', error={'message': 'synthetic terminal error'}, willRetry=False)
+
+
+@pytest.mark.parametrize('already_qualified', [False, True], ids=['canary', 'saved-pass'])
+@pytest.mark.parametrize('options,expected_error', [
+    pytest.param({'failure': {'status': 'failed', 'error': _DISCONNECTED}},
+                 'transform turn failed', id='network-drop'),
+    pytest.param({'failure': {'status': 'failed', 'error': {'codexErrorInfo': 'serverOverloaded'}}},
+                 'transform turn failed', id='server-overload'),
+    pytest.param({'failure': {'status': 'failed', 'error': {'codexErrorInfo': 'unauthorized'}}},
+                 'sign-in has expired', id='expired-sign-in'),
+    pytest.param({'before_answer': [_RETRYING]}, None, id='retry-then-completion'),
+    pytest.param({'cut_after': 0}, 'app-server exited', id='early-eof'),
+    pytest.param({'cut_after': 8}, 'app-server exited', id='eof-after-text'),
+    pytest.param({'before_answer': [_TERMINAL_ERROR]}, 'reported a transform error', id='terminal-error'),
+    pytest.param({'before_answer': [_TERMINAL_ERROR], 'cut_after': 8},
+                 'reported a transform error', id='terminal-error-then-eof'),
+    pytest.param({'rpc_error': {'code': -32603, 'data': {'code': 503}, 'message': 'synthetic internal error'}},
+                 'rejected turn/start', id='server-rpc-error'),
+    pytest.param({'rpc_error': {'code': -32603, 'data': {'httpStatusCode': 401}}},
+                 'sign-in has expired', id='http-401-rpc'),
+    pytest.param({'failure': {'status': 'failed', 'error': {
+        'codexErrorInfo': {'httpConnectionFailed': {'httpStatusCode': 401}}}}},
+                 'sign-in has expired', id='http-401-turn'),
+    pytest.param({'failure': {'status': 'interrupted'}}, 'transform turn failed', id='unclassified-failure'),
+    pytest.param({'answer': '  '}, 'empty transform answer', id='empty-answer'),
+])
+def test_call_outcome_preserves_qualification(qualification, monkeypatch, already_qualified, options, expected_error):
+    record = self_check._record_path(TARGET.settings)
+    if already_qualified:
+        with monkeypatch.context() as setup:
+            setup.setattr(self_check, '_canary', lambda *a, **kw: None)
+            self_check.check(TARGET)
+        saved = record.read_bytes()
+
+    calls, sent = _fake_server(qualification, monkeypatch, lambda *args: options)
+    runtime = ar.CodexRuntime()
+    monkeypatch.setattr(runtime, '_transform_target', lambda *_: TARGET)
+    result = runtime.oneshot(model=TARGET.model, effort=TARGET.effort, prompt='synthetic caller input')
+
+    if expected_error is None:
+        assert result is not None and result.text == 'caller result'
+        assert record.exists()
+        assert len(calls) == (1 if already_qualified else 3)
+    else:
+        assert result is None
+        assert expected_error in runtime.last_error
+        assert len(calls) == 1
+        if not already_qualified:
+            assert not record.exists()
+            assert 'synthetic caller input' not in json.dumps(sent)
+    assert self_check.eligible(TARGET)
+    if already_qualified:
+        assert record.read_bytes() == saved
+
+
+@pytest.mark.parametrize('already_qualified', [False, True], ids=['canary', 'saved-pass'])
+@pytest.mark.parametrize('options', [
+    pytest.param({'before_answer': [_TERMINAL_ERROR], 'failure': {
+        'status': 'failed', 'items': [{'type': 'commandExecution'}], 'error': _DISCONNECTED}},
+                 id='tool-in-failed-turn'),
+    pytest.param({'before_answer': [_RETRYING, _notification('item/started', item={'type': 'unknownItem'})]},
+                 id='unexpected-item-during-retry'),
+    pytest.param({'before_answer': [_RETRYING, _notification('future/event')]},
+                 id='unexpected-event-during-retry'),
+])
+def test_call_failure_cannot_mask_isolation_violation(qualification, monkeypatch, already_qualified, options):
+    if already_qualified:
+        with monkeypatch.context() as setup:
+            setup.setattr(self_check, '_canary', lambda *a, **kw: None)
+            self_check.check(TARGET)
+    _fake_server(qualification, monkeypatch, lambda *args: options)
+    runtime = ar.CodexRuntime()
+    monkeypatch.setattr(runtime, '_transform_target', lambda *_: TARGET)
+    assert runtime.oneshot(model=TARGET.model, effort=TARGET.effort, prompt='synthetic caller input') is None
+    assert 'tool call or unexpected' in runtime.last_error
+    assert 'python -m mc.codex_transform_self_check' in runtime.last_error
+    assert not self_check.eligible(TARGET)
+    with pytest.raises(transform.Refused, match='--retry'):
+        self_check.check(TARGET)
+
+
+def test_local_qualification_io_failure_saves_no_verdict(qualification, monkeypatch):
+    def fail(*args, **kwargs):
+        raise OSError('synthetic unavailable resource')
+
+    monkeypatch.setattr(transform, 'run', fail)
+    with pytest.raises(transform.CallFailure, match='could not establish a verdict'):
         self_check.check(TARGET)
     assert not self_check._record_path(TARGET.settings).exists()
 

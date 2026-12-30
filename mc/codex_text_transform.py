@@ -66,6 +66,10 @@ class ProtocolRefusal(Refused):
     """The running app-server failed to establish or uphold isolation."""
 
 
+class CallFailure(Refused):
+    """The call produced no usable result and gave no evidence about isolation."""
+
+
 class AllowanceUnavailable(RuntimeError):
     """A temporary provider limit, with no verdict about isolation."""
 
@@ -145,20 +149,32 @@ def auth_snapshot() -> dict[str, Any]:
                       'A sign-in stored only in the OS keyring is unsupported.') from None
 
 
-def _check_allowance(error: Any) -> None:
+def _call_failure(reason: str, error: Any) -> CallFailure | AllowanceUnavailable:
     if not isinstance(error, dict):
-        return
-    info = error.get('codexErrorInfo')
-    kind = next(iter(info), None) if isinstance(info, dict) and len(info) == 1 else info
-    message = error.get('message')
-    if ((isinstance(kind, str) and kind.lower().replace('_', '') in {
-            'usagelimitexceeded', 'ratelimitexceeded', 'allowanceexhausted'})
-            or error.get('code') == 429
-            or (isinstance(message, str) and re.match(
-                r"^(?:you(?:'ve| have) hit your usage limit|usage limit (?:reached|exceeded)|"
-                r"rate limit (?:reached|exceeded)|too many requests|quota exceeded)\b",
-                message.strip(), re.IGNORECASE))):
-        raise AllowanceUnavailable('Codex allowance or rate limit prevented the isolated turn')
+        return CallFailure(reason)
+    for details in (error, error.get('data')):
+        if not isinstance(details, dict):
+            continue
+        info = details.get('codexErrorInfo')
+        kind, status = info, details.get('httpStatusCode')
+        if isinstance(info, dict) and len(info) == 1:
+            kind, fields = next(iter(info.items()))
+            if isinstance(fields, dict):
+                status = fields.get('httpStatusCode', status)
+        kind = kind.lower().replace('_', '') if isinstance(kind, str) else ''
+        message = details.get('message')
+        message = message.strip() if isinstance(message, str) else ''
+        if (kind == 'unauthorized' or details.get('code') == 401 or status == 401
+                or re.search(r'^(?:401|unauthorized)\b|\b(?:401 unauthorized|(?:http )?status(?: code)?[: ]+401)\b',
+                             message, re.IGNORECASE)):
+            return CallFailure('The Codex sign-in has expired. Open Codex or sign in again.')
+        if (kind in {'usagelimitexceeded', 'ratelimitexceeded', 'allowanceexhausted'}
+                or details.get('code') == 429 or status == 429
+                or re.match(r"^(?:you(?:'ve| have) hit your usage limit|usage limit (?:reached|exceeded)|"
+                            r"rate limit (?:reached|exceeded)|too many requests|quota exceeded)\b",
+                            message, re.IGNORECASE)):
+            return AllowanceUnavailable('Codex allowance or rate limit prevented the isolated turn')
+    return CallFailure(reason)
 
 
 class _Protocol:
@@ -173,6 +189,7 @@ class _Protocol:
         self.target = target
         self.markers = markers
         self.assistant_tail = ''
+        self.terminal_error: CallFailure | AllowanceUnavailable | None = None
 
     def check_markers(self, payload: Any, *, delta: bool = False) -> None:
         if not self.markers:
@@ -191,21 +208,22 @@ class _Protocol:
     async def receive(self) -> dict[str, Any]:
         self.event_count += 1
         if self.event_count > 10_000:
-            raise ProtocolRefusal('Codex returned too many transform events')
+            raise CallFailure('Codex returned too many transform events')
         try:
-            value = json.loads(await self.stdout.readline())
+            line = await self.stdout.readline()
+            if not line:
+                raise self.terminal_error or CallFailure('Codex app-server exited before the transform finished')
+            value = json.loads(line)
         except (ValueError, UnicodeError):
-            raise ProtocolRefusal('Codex returned invalid app-server JSONL') from None
+            raise CallFailure('Codex returned invalid app-server JSONL') from None
         if not isinstance(value, dict):
-            raise ProtocolRefusal('Codex returned an invalid app-server message')
+            raise CallFailure('Codex returned an invalid app-server message')
         return value
 
     def event(self, value: dict[str, Any]) -> dict[str, Any] | None:
         method, params = value.get('method'), value.get('params')
         if 'id' in value or not isinstance(params, dict):
             raise ProtocolRefusal('Codex requested an action or returned an unexpected response')
-        if method == 'error':
-            _check_allowance(params.get('error'))
         if isinstance(method, str) and (method == 'item/agentMessage/delta' or method.endswith('Delta')):
             self.check_markers(params.get('delta'), delta=True)
         if method in ('item/started', 'item/completed', 'rawResponseItem/completed'):
@@ -232,16 +250,29 @@ class _Protocol:
                     or settings.get('effort') != self.target.effort):
                 raise ProtocolRefusal('Codex transform settings do not match the requested isolated policy')
             self.effort_confirmed = True
+        elif method == 'error':
+            if params.get('willRetry') is not True:
+                # The server can send an error before the final turn's items.
+                self.terminal_error = _call_failure('Codex reported a transform error', params.get('error'))
         elif method == 'turn/completed':
             turn = params.get('turn')
-            items = turn.get('items', []) if isinstance(turn, dict) else None
-            if not isinstance(items, list) or any(
-                    not isinstance(item, dict) or item.get('type') not in _TEXT_ITEMS for item in items):
-                raise ProtocolRefusal('Codex transform reported a tool call or unexpected turn item')
-            if not isinstance(turn, dict) or turn.get('status') != 'completed':
-                if isinstance(turn, dict):
-                    _check_allowance(turn.get('error'))
-                raise ProtocolRefusal('Codex transform turn failed')
+            if not isinstance(turn, dict):
+                raise CallFailure('Codex did not report a transform turn result')
+            items = turn.get('items', [])
+            if not isinstance(items, list):
+                raise CallFailure('Codex did not report a valid turn item list')
+            for item in items:
+                if not isinstance(item, dict) or item.get('type') not in _TEXT_ITEMS:
+                    raise ProtocolRefusal('Codex transform reported a tool call or unexpected turn item')
+                if item['type'] != 'userMessage':
+                    self.check_markers(item)
+            error = turn.get('error')
+            if turn.get('status') != 'completed':
+                if error is not None:
+                    raise _call_failure('Codex transform turn failed', error)
+                raise self.terminal_error or CallFailure('Codex transform turn failed')
+            if self.terminal_error is not None:
+                raise self.terminal_error
             return turn
         elif not isinstance(method, str) or method not in _METADATA:
             raise ProtocolRefusal('Codex transform reported a tool call or unexpected event')
@@ -254,12 +285,10 @@ class _Protocol:
             value = await self.receive()
             if value.get('id') == self.request_id and 'method' not in value:
                 result = value.get('result')
-                if not isinstance(result, dict) or 'error' in value:
-                    error = value.get('error')
-                    _check_allowance(error)
-                    if isinstance(error, dict):
-                        _check_allowance(error.get('data'))
-                    raise ProtocolRefusal(f'Codex app-server rejected {method}')
+                if 'error' in value:
+                    raise _call_failure(f'Codex app-server rejected {method}', value.get('error'))
+                if not isinstance(result, dict):
+                    raise CallFailure(f'Codex app-server did not return a valid {method} result')
                 return result
             if self.event(value) is not None:
                 raise ProtocolRefusal('Codex transform completed before its turn was acknowledged')
@@ -316,6 +345,8 @@ async def _exchange(proc: asyncio.subprocess.Process, target: Target, prompt: st
     if not isinstance(thread_id, str) or not thread_id:
         raise ProtocolRefusal('Codex app-server did not return an isolated thread ID')
     await _check_disabled_features(rpc, thread_id=thread_id)
+    if rpc.terminal_error is not None:
+        raise rpc.terminal_error
     turn = await rpc.call('turn/start', {'threadId': thread_id, 'effort': target.effort,
         'input': [{'type': 'text', 'text': prompt, 'text_elements': []}]})
     started_turn = turn.get('turn')
@@ -324,10 +355,14 @@ async def _exchange(proc: asyncio.subprocess.Process, target: Target, prompt: st
     while True:
         finished = rpc.event(await rpc.receive())
         if finished is not None:
-            if finished.get('id') != started_turn['id'] or not rpc.effort_confirmed or not rpc.answer.strip():
+            if finished.get('id') != started_turn['id'] or not rpc.effort_confirmed:
                 raise ProtocolRefusal('Codex did not return a complete isolated transform at the requested effort')
+            if not rpc.answer.strip():
+                raise CallFailure('Codex returned an empty transform answer')
             answer = rpc.answer
             await rpc.call('thread/unsubscribe', {'threadId': thread_id})
+            if rpc.terminal_error is not None:
+                raise rpc.terminal_error
             return answer
 
 

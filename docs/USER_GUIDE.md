@@ -546,9 +546,11 @@ sends any chat text. GPT-5.6 Luna and GPT-6 Luna passed at Low effort on
 Windows. On macOS and Linux, the check runs on your machine.
 
 Codex sign-ins stored only in the OS keyring and API-key billing are
-unsupported for these calls. A check that fails isolation is saved with its
-reason. Timeouts and allowance errors can be retried. To explicitly recheck
-a refused configuration, use the project Python from the Clayrune terminal:
+unsupported for these calls. Clayrune saves isolation refusals with their
+reason. A network, server, or allowance error leaves the isolation verdict
+unchanged. If the Codex sign-in expires, open Codex or sign in again before
+retrying the call. To explicitly recheck a refused configuration, use the
+project Python from the Clayrune terminal.
 `python -m mc.codex_transform_self_check --model gpt-6-luna --effort low --retry`.
 
 **Conversation continuity:** changing the project/global default does not change
