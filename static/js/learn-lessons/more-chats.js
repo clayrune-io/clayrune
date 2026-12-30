@@ -215,7 +215,10 @@ export const moreChatsLesson = {
   },
   meta: '3 actions · Practice only',
   chip: 'Start more chats practice',
-  offer: 'Run two chats side by side, each with its own agent, all in practice. Want to try?',
+  get offer() {
+    return viewCopy('Run two chats side by side, each with its own agent, all in practice. Want to try?',
+      'Keep a Main chat and a separate thread going with one agent, all in practice. Want to try?');
+  },
   get done() {
     return viewCopy('One project, two chats, each with its own agent and messages. ',
       'Robin has one Main chat and a separate thread. ')
