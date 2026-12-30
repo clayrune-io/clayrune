@@ -19,8 +19,6 @@ import time
 import tomllib
 from typing import Any, Callable
 
-import psutil
-
 from mc import proc_kill, windows_process_job
 from mc.atomic_json import write_json_atomic
 from mc.core import _log
@@ -390,6 +388,13 @@ def _record_owner(root: Path, child_pid: int = 0) -> None:
 
 
 def _sweep(parent: Path) -> None:
+    # Imported here, not at the top: the server imports this module at startup, and
+    # a missing package there stops the boot that would have installed it.
+    try:
+        import psutil
+    except ImportError as exc:
+        _log(f'[codex-transform] leftover folders not swept, psutil is missing: {exc}', flush=True)
+        return
     for root in parent.glob(f'{_PREFIX}*'):
         try:
             if not _plain(root, stat.S_ISDIR) or not _plain(root / _OWNER, stat.S_ISREG):

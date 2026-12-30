@@ -19,6 +19,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 from PyInstaller.utils.hooks import collect_submodules, collect_data_files
@@ -212,6 +213,11 @@ datas.append((_build_info_path, '.'))
 # Include any extra Python modules the app loads from the repo root.
 # server.py is implicitly bundled because app.py imports it.
 datas += collect_data_files('webview')
+
+# PyInstaller only bundles what this environment has and does not fail on the rest.
+sys.path.insert(0, SPECPATH)  # noqa: F821
+from build_requirements import check as _check_requirements
+_check_requirements(REPO_ROOT)
 
 a = Analysis(
     [R('app.py')],

@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-30] - Clayrune starts when a package is missing
+
+- The server starts without `psutil` again, so an install whose package update failed can boot and retry it. Since December 29 it stopped with an error instead.
+- The Mac build stops when its environment lacks a package from `requirements.txt`. Earlier Mac apps shipped without `psutil` and `zstandard`, so they could not check which process sent a request or read compressed Codex chats.
+- `tools/macos-launch-check.sh` starts a built Mac app once on a spare port before it is released.
+
 ## [2026-12-30] - Main chat and threads (MC-1327)
 
 - The optional **Main chat and threads** view gives each agent one ongoing Main chat. Other chats appear as cards that move to the newest position when they get a message. Cards show who spoke last, message counts, and whether a thread needs you, is working, or has unread messages.

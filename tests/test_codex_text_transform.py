@@ -401,7 +401,7 @@ def test_transform_sweep_removes_only_owned_orphan(tmp_path, monkeypatch):
     live_child = make(prefix + 'live-child', (100, 201))
     unowned = make(prefix + 'unowned')
     elsewhere = make('different-prefix', (100, 200))
-    monkeypatch.setattr(transform.psutil, 'pid_exists', lambda pid: pid in {101, 201, os.getpid()})
+    monkeypatch.setattr('psutil.pid_exists', lambda pid: pid in {101, 201, os.getpid()})
     transform._sweep(tmp_path)
     assert not stale.exists()
     assert all(root.is_dir() for root in (live_caller, live_child, unowned, elsewhere))

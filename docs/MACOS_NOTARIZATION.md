@@ -21,6 +21,15 @@ select built-in skill files for the app bundle.
 ```bash
 pyinstaller installer/build-macos.spec --noconfirm     # builds dist/Clayrune.app
 tools/notarize-macos.sh                        # -> Clayrune-macOS.zip + .build.json
+tools/macos-launch-check.sh                    # starts it once on a spare port; must say PASS
+```
+
+The build stops if the environment lacks a package in `requirements.txt`. Update it
+first (leave out `pythonnet`, which is Windows only):
+
+```bash
+grep -v '^pythonnet' requirements.txt > /tmp/requirements-macos.txt
+uv pip install --python .venv-build/bin/python -r /tmp/requirements-macos.txt -r requirements-passkeys.txt
 ```
 
 Then **upload BOTH files to the GitHub release.** This is not optional
