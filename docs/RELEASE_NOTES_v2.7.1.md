@@ -1,6 +1,6 @@
 # Clayrune v2.7.1
 
-Everything since v2.7.0, December 23 to December 29, 2026. Full detail is in `CHANGELOG.md`.
+Everything since v2.7.0, December 23 to December 30, 2026. Full detail is in `CHANGELOG.md`.
 
 After updating, restart Clayrune and reload any open dashboard tab.
 
@@ -10,6 +10,18 @@ After updating, restart Clayrune and reload any open dashboard tab.
 - A line that opens with an English word, such as "SPF" or "Reply-To", now reads right to left. Headings, documents, plans and tables follow the same rule.
 - Code next to an English word keeps its place in the sentence.
 
+## Main chat and threads (optional)
+
+- Each agent gets one ongoing Main chat. Their other chats show in it as cards that move to the newest position when a message arrives, and say when a thread needs you.
+- A thread opens full screen on a phone and beside Main in a wide window. Each box keeps its own draft and sends to its own chat.
+- In a wide window the chat list has one line per thread, and automatic runs are folded away.
+- Turn it on in **Settings > Appearance > Interface > Conversation view**. **Classic** stays the default.
+
+## Bring in projects
+
+- Find projects from Claude Code and Codex in one list, search them, and see why one is missing. It opens from the toolbar, the menus and **New Project**.
+- Files, images and diagrams from those earlier chats come along. For a project you already have, use **Bring in media from earlier chats** in **Media**.
+
 ## Before you update
 
 - New browser panes use Google Chrome when it is installed. To keep the bundled browser, set `"browser_pane_prefer_chrome": false` in `config.json`.
@@ -18,10 +30,12 @@ After updating, restart Clayrune and reload any open dashboard tab.
 
 ## Chats
 
-- **Send a waiting message to a new chat.** Its attachments go with it, and the answer comes back to the first chat.
+- **Send a waiting message to a new chat.** Its attachments go with it, and the answer comes back to the first chat. The new chat shows in the list right away.
+- Claude chats can use the connectors in your Claude account. Turn each one on or off per project under **From your Claude account** in the MCP panel.
 - Waiting messages no longer show twice after the server rebuilds a chat, and an open chat keeps updating after you switch its engine.
 - **Load earlier conversation** no longer moves the text you are reading, and skips parts already on screen.
 - A command an agent started in the background keeps running when the chat's context rolls over. Not tested on macOS or Linux.
+- An optional **Grouped** side menu sorts screens into Work and Tools. Turn it on in **Settings > Appearance > Interface > Side menu**.
 - Typing no longer lags with several projects open.
 - The Floor and agent status refresh faster, and a running test suite no longer slows the dashboard on Windows.
 - The Floor says when a chat was moved to another agent, and why.
