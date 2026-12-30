@@ -172,6 +172,10 @@ def test_storage_root_literals_have_one_owner(repo_root):
         for directory, subdirs, filenames in os.walk(repo_root / root):
             subdirs[:] = [name for name in subdirs
                           if not name.startswith(".") and name not in {"node_modules", "__pycache__"}]
+            if Path(directory) == repo_root / "tools":
+                # tools/_* is gitignored scratch that exists on one machine only.
+                subdirs[:] = [name for name in subdirs if not name.startswith("_")]
+                filenames = [name for name in filenames if not name.startswith("_")]
             sources.extend(Path(directory) / name for name in filenames if name.endswith(".py"))
 
     unexpected = []

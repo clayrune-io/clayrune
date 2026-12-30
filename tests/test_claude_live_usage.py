@@ -1,4 +1,5 @@
 """An idle Claude's percentage comes from the CLI's own `/usage` command."""
+import subprocess
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -72,11 +73,24 @@ def test_a_recent_chat_reading_needs_no_command(monkeypatch):
     assert calls == []
 
 
-def test_a_failure_waits_like_a_success(monkeypatch):
+def test_a_failure_is_retried_sooner_and_backs_off(monkeypatch):
+    now = 1_000_000.0
+    monkeypatch.setattr(live.time, 'time', lambda: now)
+    calls = _count(monkeypatch, subprocess.TimeoutExpired('claude', 60))
+    for wait in (2, 4, 8, 10, 10):
+        _finish(live.refresh_if_stale())
+        now += wait * 60 - 1
+        assert live.refresh_if_stale() is None
+        now += 1
+    assert len(calls) == 5
+
+
+def test_a_success_after_failures_restores_the_normal_wait(monkeypatch):
     _count(monkeypatch, OSError('gone'))
     _finish(live.refresh_if_stale())
-    assert source.read_usage_limits() is None
-    assert live.refresh_if_stale() is None
+    _count(monkeypatch, _answer())
+    _finish(live.refresh_if_stale(force=True))
+    assert live._wait_s() == live.STALE_AFTER_S
 
 
 def test_an_answer_that_spent_a_turn_stops_all_further_runs(monkeypatch):

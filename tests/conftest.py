@@ -98,8 +98,10 @@ Path(os.environ["CLAYRUNE_HOME"]).mkdir(parents=True, exist_ok=True)
 
 # Set the workspace fallback before collection. It stays in effect after a
 # server reload or CONFIG replacement, and is inherited by test subprocesses.
-_test_projects = tempfile.TemporaryDirectory(prefix="clayrune-test-projects-")
-os.environ["MC_TEST_PROJECTS_DIR"] = _test_projects.name
+# `from conftest import ...` runs this file a second time; keep the first folder.
+if not os.path.isdir(os.environ.get("MC_TEST_PROJECTS_DIR", "")):
+    _test_projects = tempfile.TemporaryDirectory(prefix="clayrune-test-projects-")
+    os.environ["MC_TEST_PROJECTS_DIR"] = _test_projects.name
 
 # ── the whole session runs against a THROWAWAY data root (MC-965) ───────────
 # `server.py` binds CONFIG_PATH, DATA_DIR, SCHEDULES_PATH, the delegation

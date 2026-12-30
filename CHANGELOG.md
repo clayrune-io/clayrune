@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-29] - Usage number and chat lookup recover sooner
+
+- The Claude usage number at the bottom retries after 2 minutes when a read fails, then 4, 8 and at most 10. One failed read used to leave it unchanged for another 10 minutes.
+- An agent chat file whose folder appears within a few milliseconds of a folder scan is found on the next look. It could stay missing for up to 30 seconds.
+
 ## [2026-12-29] - Find Codex folders in project import
 
 - First-run setup and **Create Project** list folders from Claude Code and Codex together. A shared folder appears once with both source labels.

@@ -1,6 +1,7 @@
 """Claude transcript lookup on the hot Floor and agent status paths."""
 
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Barrier
@@ -30,6 +31,12 @@ def _write(home, directory, session_id="chat"):
     return path
 
 
+def _age(home, seconds=60):
+    """Date the last folder change in the past, so a listing can be reused."""
+    then = time.time_ns() - seconds * 1_000_000_000
+    os.utime(home, ns=(then, then))
+
+
 @pytest.fixture
 def listings(lookup, monkeypatch):
     _, home, _ = lookup
@@ -52,6 +59,7 @@ def test_repeat_lookup_does_not_list_projects(lookup, listings, exists):
     folder = f"{encoding}--clayrune-agents-helper"
     (home / folder).mkdir()
     expected = _write(home, folder) if exists else None
+    _age(home)
 
     assert rt.transcript_path(str(project), "chat") == expected
     assert listings, "first lookup must exercise folder discovery"
@@ -74,8 +82,19 @@ def test_new_worktree_folder_is_visible_on_next_lookup(lookup):
     assert rt.transcript_path(str(project), "chat") == expected
 
 
+def test_folder_added_in_the_same_clock_tick_as_the_scan_is_found(lookup, monkeypatch):
+    rt, home, project = lookup
+    before = home.stat()
+    monkeypatch.setattr(transcript_lookup, "time_ns", lambda: before.st_mtime_ns + 1_000_000)
+    assert rt.transcript_path(str(project), "chat") is None
+    expected = _write(home, f"{rt._encoded_dir_candidates(str(project))[0]}--clayrune-agents-new")
+    os.utime(home, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert rt.transcript_path(str(project), "chat") == expected
+
+
 def test_unreported_directory_change_is_found_at_refresh_deadline(lookup, listings, monkeypatch):
     rt, home, project = lookup
+    _age(home)
     root_stat = home.stat()
     original_stat = Path.stat
     now = 0.0
@@ -117,11 +136,13 @@ def test_project_worktree_and_transform_precedence(lookup, listings):
     transform = _write(home, rt._transform_dirs()[0].name)
     worktree = _write(home, f"{first}--clayrune-agents-removed")
     assert not (project / ".clayrune" / "agents" / "removed").exists()
+    _age(home)
     assert rt.transcript_path(str(project), "chat") == worktree
     listings.clear()
 
     # A higher-priority file can appear even while the old answer still exists.
     project_path = _write(home, last)
+    _age(home, 30)
     assert rt.transcript_path(str(project), "chat") == project_path
     project_path.unlink()
     assert rt.transcript_path(str(project), "chat") == worktree
@@ -159,6 +180,7 @@ def test_same_session_id_is_scoped_to_project_and_home(lookup, listings, monkeyp
     other = project.with_name("other")
     suffix = "--clayrune-agents-helper"
     first = _write(home, rt._encoded_dir_candidates(str(project))[0] + suffix)
+    _age(home)
     assert rt.transcript_path(str(project), "chat") == first
     listings.clear()
     assert rt.transcript_path(str(other), "chat") is None
@@ -175,6 +197,7 @@ def test_concurrent_lookups_share_the_same_listing(lookup, listings):
     rt, home, project = lookup
     encoding = rt._encoded_dir_candidates(str(project))[0]
     path = _write(home, f"{encoding}--clayrune-agents-helper")
+    _age(home)
     ready = Barrier(8)
 
     def read():
@@ -213,6 +236,7 @@ def test_repeat_poll_disk_checks_do_not_grow_with_worktrees(lookup, monkeypatch,
         if exists:
             last = list(home.glob(prefix + "*"))[-1]
             _write(home, last.name, f"chat-{size}")
+        _age(home, size)
         rt.list_running_subagents(str(project), f"chat-{size}")
         checks.clear()
         assert rt.list_running_subagents(str(project), f"chat-{size}") == []
@@ -226,6 +250,7 @@ def test_poll_miss_expires_and_does_not_leak_into_open(lookup, monkeypatch):
     rt, home, project = lookup
     prefix = f"{rt._encoded_dir_candidates(str(project))[0]}--clayrune-agents-"
     (home / (prefix + "existing")).mkdir()
+    _age(home)
     now = 0.0
     monkeypatch.setattr(transcript_lookup, "monotonic", lambda: now)
     monkeypatch.setattr(transcript_lookup, "_queue_miss", lambda *_: None)
@@ -256,6 +281,7 @@ def test_poll_hit_rechecks_direct_files_deletion_and_earlier_worktrees(lookup, m
     late_path = _write(home, last + "--clayrune-agents-later")
     # Keep the direct directory present so adding a file does not reset the index.
     (home / first).mkdir()
+    _age(home)
     now = 0.0
     monkeypatch.setattr(transcript_lookup, "monotonic", lambda: now)
     assert rt.transcript_path(str(project), "chat", polling=True) == late_path
@@ -276,6 +302,7 @@ def test_miss_refresh_keeps_five_second_polls_off_the_scan_path(lookup, monkeypa
     rt, home, project = lookup
     directory = f"{rt._encoded_dir_candidates(str(project))[0]}--clayrune-agents-helper"
     (home / directory).mkdir()
+    _age(home)
     now = 0.0
     jobs = []
     searches = []

@@ -8,7 +8,8 @@ This module owns only when to ask, like `codex_live_usage`:
 
   * asked for by a dashboard reading the usage route, never by a timer;
   * nothing runs while a reading younger than `STALE_AFTER_S` exists;
-  * one run at a time and at most one per `STALE_AFTER_S`, failures included;
+  * one run at a time and at most one per `STALE_AFTER_S`. After a failed run
+    the next may start sooner: `RETRY_AFTER_S`, doubling up to `STALE_AFTER_S`;
   * in the background, because a run takes seconds and the route must not wait.
 
 A CLI that treated `/usage` as a prompt would spend tokens on every run, so one
@@ -29,6 +30,7 @@ from mc import claude_usage_source, state
 from mc.core import _log
 
 STALE_AFTER_S = 10 * 60   # inside claude_usage_source's 15 minutes, so no gap
+RETRY_AFTER_S = 2 * 60    # a busy machine can time one run out
 _TIMEOUT_S = 60
 
 _WEEK = re.compile(
@@ -38,6 +40,7 @@ _WEEK = re.compile(
 
 _run_lock = threading.Lock()
 _last_run = 0.0
+_failures = 0
 _disabled = False
 
 
@@ -82,30 +85,39 @@ def parse_week(text: str, now: datetime) -> tuple[float, float] | None:
     return float(m['pct']), reset.timestamp()
 
 
-def _read_once() -> None:
+def _read_once() -> bool:
+    """True when a reading was stored."""
     global _disabled
     try:
         answer = _run_usage_command()
         if answer is None:
-            return
+            return False
         if answer.get('num_turns') != 0:
             _disabled = True
             _log('[claude-live-usage] /usage ran as a model turn; not asking again '
                  'until restart', flush=True)
-            return
+            return False
         week = parse_week(str(answer.get('result') or ''), datetime.now(timezone.utc))
         if week is None:
             _log('[claude-live-usage] no weekly percentage in the /usage answer', flush=True)
-            return
+            return False
         claude_usage_source.observe_usage_command(*week)
+        return True
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         _log(f'[claude-live-usage] /usage failed: {type(e).__name__}: {e}', flush=True)
+        return False
 
 
 def _has_recent_reading() -> bool:
     week = (claude_usage_source.read_usage_limits() or {}).get('seven_day')
     return bool(week) and (time.time() - datetime.fromisoformat(week['sampled_at']).timestamp()
                            < STALE_AFTER_S)
+
+
+def _wait_s() -> int:
+    if not _failures:
+        return STALE_AFTER_S
+    return min(RETRY_AFTER_S * 2 ** min(_failures - 1, 8), STALE_AFTER_S)
 
 
 def refresh_if_stale(*, force: bool = False) -> threading.Thread | None:
@@ -115,16 +127,19 @@ def refresh_if_stale(*, force: bool = False) -> threading.Thread | None:
     source = str(state.CONFIG.get('claude_usage_source') or 'local').strip().lower()
     if _disabled or source != 'local':
         return None
-    if not force and (time.time() - _last_run < STALE_AFTER_S or _has_recent_reading()):
+    if not force and (time.time() - _last_run < _wait_s() or _has_recent_reading()):
         return None
     if not _run_lock.acquire(blocking=False):
         return None
     _last_run = time.time()
 
     def run():
+        global _failures
+        stored = False
         try:
-            _read_once()
+            stored = _read_once()
         finally:
+            _failures = 0 if stored else _failures + 1
             _run_lock.release()
 
     thread = threading.Thread(target=run, name='claude-live-usage', daemon=True)
@@ -133,5 +148,5 @@ def refresh_if_stale(*, force: bool = False) -> threading.Thread | None:
 
 
 def reset_for_tests() -> None:
-    global _last_run, _disabled
-    _last_run, _disabled = 0.0, False
+    global _last_run, _failures, _disabled
+    _last_run, _failures, _disabled = 0.0, 0, False

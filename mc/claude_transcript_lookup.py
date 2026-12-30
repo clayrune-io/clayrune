@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import re
 from threading import Condition, Event, Thread
-from time import monotonic
+from time import monotonic, time_ns
 
 from mc.core import _log
 
@@ -17,6 +17,10 @@ _WORKTREE_SEPARATOR = '--clayrune-agents-'
 _MAX_INDEX_ENTRIES = 32_768
 # Backstop for a directory whose timestamp did not reflect a membership change.
 _REFRESH_SECONDS = 30
+# A folder added within the same file-clock tick as a scan leaves the parent's
+# timestamp unchanged (measured on NTFS: up to 10 ms later). A listing taken this
+# close to the last change is therefore not reused.
+_TICK_NS = 100_000_000
 _MISS_SECONDS = 5
 _MISS_REFRESH_SECONDS = 4
 _MAX_POLL_RESULTS = 4096
@@ -27,6 +31,7 @@ class _WorktreeIndex:
     stamp: tuple[int, int, int, int]
     expires_at: float
     folders: dict[str, list[Path]] | None
+    settled: bool
 
 
 @dataclass(frozen=True)
@@ -66,13 +71,16 @@ def _scan_worktree_folders(home: Path) -> dict[str, list[Path]] | None:
 def _worktree_index(home: Path) -> _WorktreeIndex | None:
     with _index_lock:
         try:
+            wall = time_ns()
             stat = home.stat()
             stamp = (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns)
             now = monotonic()
             index = _index_cache.get(home)
-            if index is None or index.stamp != stamp or now >= index.expires_at:
+            if (index is None or not index.settled or index.stamp != stamp
+                    or now >= index.expires_at):
                 index = _WorktreeIndex(stamp, now + _REFRESH_SECONDS,
-                                       _scan_worktree_folders(home))
+                                       _scan_worktree_folders(home),
+                                       abs(wall - stat.st_mtime_ns) > _TICK_NS)
                 _index_cache.clear()
                 _index_cache[home] = index
                 _poll_results.clear()
