@@ -3,11 +3,12 @@
 The Android app re-issues every GET natively and forwards neither `Origin` nor
 `Sec-Fetch-Site`, so `refuse_non_human_reader` takes a person on the phone for
 an agent and "Send to new chat" never appears. A POST from the app carries
-`Origin`, which `refuse_non_human` reads. Same answer as the GET; writes nothing.
+`Origin`, which `refuse_non_human` reads. The hybrid view can also request
+the waiting text for bubbles it did not render from the live chat stream.
 """
 from typing import Callable
 
-from flask import Blueprint
+from flask import Blueprint, request
 
 from mc.human_only_gate import refuse_non_human
 
@@ -18,4 +19,6 @@ def register(bp: Blueprint, answer: Callable) -> None:
         refusal = refuse_non_human('view waiting message handoffs')
         if refusal is not None:
             return refusal
-        return answer(project, parent)
+        data = request.get_json(silent=True)
+        include_waiting_text = isinstance(data, dict) and data.get('include_waiting_text') is True
+        return answer(project, parent, include_waiting_text=include_waiting_text)

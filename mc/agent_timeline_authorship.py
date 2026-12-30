@@ -10,7 +10,7 @@ import time
 
 from flask import g, make_response, request
 
-from mc import caller_attribution, off_record
+from mc import caller_attribution, lead_conversation, off_record
 from mc.core import _log
 from mc.project_ledger import Ledger
 
@@ -55,6 +55,10 @@ def track_accepted(field: str):
             response = handler(project_id, *args, **kwargs)
             if not isinstance(data := request.get_json(silent=True), dict) or data.get('incognito'):
                 return response
+            if field == 'task' and data.get('conversation') == 'main' and request.environ.get(lead_conversation.REOPENING):
+                # The Main dispatcher passed this request to the regular send
+                # route, which already owns the receipt for that message.
+                return response
             message = data.get(field)
             if not isinstance(message, str) or not message.strip():
                 return response
@@ -76,7 +80,7 @@ def track_accepted(field: str):
                             request, routes.agent_sessions, routes.tracked_processes)[0]
                         human = trigger == 'manual'
                     Authorship(Path(routes.DATA_DIR), project_id).record(sid, message, 'human' if human else 'agent', start)
-                    if human and field == 'message':
+                    if human and (field == 'message' or data.get('conversation') in ('main', 'thread')):
                         body['timeline_send_at'] = start
                         result.set_data(result.json_module.dumps(body))
             except (OSError, sqlite3.Error) as exc:

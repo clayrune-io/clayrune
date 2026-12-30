@@ -13,6 +13,7 @@
 import * as _qrData from './quick-replies-data.js';
 import { openQuickRepliesDialog as _qrOpenEditor, openSaveChooser as _qrSaveChooser } from './quick-replies-edit.js';
 import { clearTierFallback as _qrClearTierFallback } from './tier-fallback-card.js';
+import { timelineComposerFor } from './agent-timeline-composer.js';
 
 const _qrMAX_IN_ROW = 6;
 const _qrHOLD_MS = 500;
@@ -140,7 +141,7 @@ async function _qrSend(textarea, text) {
   const key = `${textarea.id}\u0000${text}`;
   if (_qrLastSend.key === key && Date.now() - _qrLastSend.at < _qrREPEAT_MS) return;
   _qrLastSend = { key, at: Date.now() };
-  const timeline = textarea.closest('mc-agent-timeline');
+  const timeline = timelineComposerFor(textarea);
   if (timeline) return timeline.send(text);
   const pid = textarea.dataset.project;
   if (textarea.id.startsWith('agent-followup-')) {

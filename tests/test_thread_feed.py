@@ -49,6 +49,9 @@ def test_rollover_rows_join_only_with_recorded_predecessors(tmp_path, monkeypatc
     assert [r['text'] for r in data['items'] if r['topic_id'] == 'main'] == ['Follow-up', 'Shared subject']
     assert data['threads'][0]['topic_id'] == separate
     assert timeline.page(**{**args, 'registry': {first: 'forgotten'}})['main_id'] == ''
+    rows[1]['trigger_type'] = 'schedule'
+    assert {t['id'] for t in timeline.page(**{**args, 'main_id': ''})['topics']} == {separate}
+    assert {t['id'] for t in timeline.page(**{**args, 'main_id': '', 'confirmed': {'main'}})['topics']} == {'main', separate}
 
 
 def test_opening_a_thread_bypasses_main_and_reading_never_creates_a_link(tmp_path, monkeypatch):

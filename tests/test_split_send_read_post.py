@@ -1,7 +1,7 @@
 """`POST .../agent/split-send/<parent>/read`: "Send to new chat" on the phone, whose GETs lose the browser headers."""
 from __future__ import annotations
 
-from mc import human_only_gate
+from mc import human_only_gate, off_record
 from tests import managed_caller
 from tests.test_caller_attribution import PEER
 from tests.test_conversation_forget import UI
@@ -38,4 +38,18 @@ def test_caller_with_no_origin_is_refused(harness):  # noqa: F811
 def test_managed_agent_is_refused_even_with_an_origin(harness, monkeypatch):  # noqa: F811
     waiting(harness)
     managed_caller.install(monkeypatch, trigger_type='manual', from_session=True)
-    _refused(harness.app.test_client().post(harness.url + '/read', json={}, headers=UI, environ_overrides=PEER))
+    _refused(harness.app.test_client().post(harness.url + '/read', json={'include_waiting_text': True},
+                                          headers=UI, environ_overrides=PEER))
+
+
+def test_main_can_render_earlier_waiting_messages_without_reading_private_chats(harness, monkeypatch):  # noqa: F811
+    message = waiting(harness)
+    client = harness.app.test_client()
+    monkeypatch.setattr(off_record, 'snapshot', lambda: {})
+    req = {'json': {'include_waiting_text': True}, 'headers': UI}
+    posted = client.post(harness.url + '/read', **req)
+    assert posted.get_json()['items'] == [{'id': message.message_id, 'phase': 'waiting', 'text': str(message)}]
+    parent = harness.url.rsplit('/', 1)[-1]
+    monkeypatch.setattr(off_record, 'snapshot', lambda: {parent: 'forgotten'})
+    assert client.post(harness.url + '/read', **req).get_json()['items'] == []
+    assert not harness.launched

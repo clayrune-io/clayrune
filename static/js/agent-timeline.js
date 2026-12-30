@@ -1,22 +1,21 @@
-import { timelineReplyHTML } from './agent-timeline-reply.js';
-import { dateKeyLocal, formatDateDivider } from './chat-date.js';
+import { newFeed } from './agent-timeline-feed.js';
+import { listThreads } from './agent-timeline-cards.js';
+import { TimelinePane } from './agent-timeline-thread.js';
 
 const preference = 'mc_conversation_view';
+const recent = 'mc_timeline_seen:';
 const visits = new Map();
 const active = new Map();
-const openers = new Map();
-const recent = 'mc_timeline_seen:';
-const growsWithText = CSS.supports('field-sizing', 'content');
+const mobile = () => window.innerWidth <= 960;
 
 export const timelineEnabled = () => localStorage.getItem(preference) === 'timeline';
 
 export function timelineSettingHTML() {
-  const selected = timelineEnabled() ? 'timeline' : 'classic';
   return `<div class="settings-row">
     <label class="settings-label" for="mc-conversation-view">Conversation view</label>
     <select id="mc-conversation-view" class="settings-select" onchange="setConversationView(this.value)">
-      <option value="classic" ${selected === 'classic' ? 'selected' : ''}>Classic</option>
-      <option value="timeline" ${selected === 'timeline' ? 'selected' : ''}>One timeline</option>
+      <option value="classic" ${timelineEnabled() ? '' : 'selected'}>Classic</option>
+      <option value="timeline" ${timelineEnabled() ? 'selected' : ''}>Main chat and threads</option>
     </select>
   </div>`;
 }
@@ -28,422 +27,218 @@ function refresh(project) {
 
 window.setConversationView = value => {
   localStorage.setItem(preference, value === 'timeline' ? 'timeline' : 'classic');
-  if (!timelineEnabled()) {
-    for (const project of active.keys()) closeTimeline(project);
-  }
+  if (!timelineEnabled()) for (const project of active.keys()) closeTimeline(project);
   window.refreshModal?.();
 };
 
+function current(project) {
+  return visits.get(active.get(project));
+}
+
+function remember(state) {
+  if (state.main.lastSeen) localStorage.setItem(recent + state.key, String(state.main.lastSeen));
+}
+
+function navHistory(state, method, depth) {
+  if (!mobile()) return;
+  history[method]({ ...history.state, hybrid: { key: state.key, detail: state.detail, work: state.work, depth } }, '');
+}
+
 export function openTimeline(project, agent, name, openChat) {
-  if (!timelineEnabled() || !agent) return false;
+  if (!timelineEnabled() || !agent || agent === 'unnamed:') return false;
   const key = JSON.stringify([project, agent]);
   if (active.get(project) === key) return true;
   closeTimeline(project);
   const state = visits.get(key) || {
-    key, project, agent, name, target: '', picked: '', draft: '', topics: [], items: [], pending: [],
+    key, project, agent, main: newFeed(), threads: new Map(), topics: [], cards: [], mainId: '',
   };
   Object.assign(state, {
+    name: name || 'Agent', openChat, detail: '', work: false,
     threshold: Number(localStorage.getItem(recent + key)) || 0,
-    filter: '', items: [], cursor: null, loaded: false, lastSeen: 0, reading: null,
   });
+  state.main.reading = null;
   visits.set(key, state);
   active.set(project, key);
-  openers.set(key, openChat);
-  window.mcPushConvHistory?.();   // the phone's Back returns to the chat list
+  window.mcPushConvHistory?.();
+  if (history.state?.mc === 'conv') navHistory(state, 'replaceState', 0);
   refresh(project);
   return true;
 }
 
 export function closeTimeline(project) {
-  const key = active.get(project);
-  if (!key) return;
-  const state = visits.get(key);
-  if (state.lastSeen) localStorage.setItem(recent + key, String(state.lastSeen));
+  const state = current(project);
+  if (!state) return;
+  remember(state);
   active.delete(project);
-  openers.delete(key);
 }
 
 window.isTimelineOpen = project => active.has(project);
+window.timelineWorkOpen = project => !!current(project)?.work;
+
+window.restoreTimelineHistory = () => {
+  const nav = history.state?.hybrid;
+  if (!nav || !timelineEnabled()) return false;
+  const state = visits.get(nav.key);
+  if (!state || active.get(state.project) !== nav.key || !openModals.has(state.project)) return false;
+  if (nav.work) return false;
+  if (state.work) window.clearTimelineWorkView?.(state.project);
+  state.detail = nav.detail;
+  state.work = false;
+  refresh(state.project);
+  return true;
+};
+
+window.backFromTimelineWork = project => {
+  const state = current(project);
+  if (!state?.work) return false;
+  if (mobile() && history.state?.hybrid?.work) history.back();
+  else {
+    window.clearTimelineWorkView?.(project);
+    state.work = false;
+    refresh(project);
+  }
+  return true;
+};
 
 export function timelinePanelHTML(project) {
-  const key = timelineEnabled() && active.get(project);
-  return key ? `<div class="agent-panel agent-timeline-panel"><mc-agent-timeline data-key="${esc(key)}"></mc-agent-timeline></div>` : '';
-}
-
-function esc(value) {
-  return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-}
-
-const score = (a, b) => a.time - b.time || compare(a.session, b.session) || compare(a.id, b.id);
-const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
-const itemKey = item => JSON.stringify([item.session, item.id]);
-const tone = topic => topic.waiting ? 'waiting' : topic.working ? 'working' : 'recent';
-
-function choice(state) {
-  const latestWaiting = state.topics.filter(t => t.waiting).sort((a, b) => b.time - a.time)[0];
-  const newest = [...state.topics].sort((a, b) => b.time - a.time)[0];
-  return latestWaiting?.id || newest?.id || '';
-}
-
-function topicButton(topic, selected) {
-  return `<button type="button" data-filter="${esc(topic.id)}" aria-pressed="${selected}"
-    class="timeline-chip" title="${topic.waiting ? 'Waiting for you' : topic.working ? 'Working' : 'Recent'}">
-    <span class="timeline-dot ${tone(topic)}" aria-hidden="true"></span><span class="timeline-chip-title">${esc(topic.title)}</span></button>`;
-}
-
-function messageHTML(item) {
-  const date = new Date(item.time * 1000);
-  const time = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  const unknown = item.who === 'unknown';
-  const agent = item.who === 'agent';
-  return `<article data-item="${esc(itemKey(item))}" class="timeline-message${agent ? '' : ' is-human'}${unknown ? ' is-unknown' : ''}"
-    ${unknown ? 'title="Sender unconfirmed"' : ''}>
-    <div class="timeline-message-meta">
-      <button type="button" data-open="${esc(item.topic_id)}">${esc(item.topic_title)}</button>
-      <time datetime="${date.toISOString()}">${esc(time)}</time>
-      ${item.delivery ? `<span class="timeline-delivery">${esc(item.delivery)}</span>` : ''}
-    </div>
-    <div class="timeline-message-text is-rich">${agent
-      ? timelineReplyHTML(item.text, item.topic_id) : window.escPromptWithImages(item.text, false)}</div>
-  </article>`;
-}
-
-function workingHTML(state) {
-  return state.topics.filter(t => t.working && !t.waiting && (!state.filter || t.id === state.filter))
-    .map(t => `<div class="timeline-working" role="status" aria-label="${esc(state.name || 'Agent')} is working in ${esc(t.title)}">
-      <div class="typing-indicator" aria-hidden="true">${'<span class="act-dot"></span>'.repeat(3)}</div>
-      <button type="button" data-open="${esc(t.id)}">${esc(t.title)}</button></div>`).join('');
-}
-
-function messagesHTML(items, threshold) {
-  const now = new Date();
-  let lastDay;
-  let markUnread = threshold > 0;
-  return items.map(item => {
-    const date = new Date(item.time * 1000);
-    const day = dateKeyLocal(date);
-    let html = '';
-    if (day !== lastDay) {
-      html += `<div class="timeline-day">${formatDateDivider(date, now)}</div>`;
-      lastDay = day;
-    }
-    if (markUnread && !item.delivery && item.time > threshold) {
-      html += '<div class="timeline-unread">New since you left</div>';
-      markUnread = false;
-    }
-    return html + messageHTML(item);
-  }).join('');
-}
-
-function reconcileSends(state) {
-  const used = new Set();
-  state.pending = state.pending.filter(send => {
-    const item = state.items.find(candidate => candidate.who !== 'agent' && !used.has(itemKey(candidate))
-      && (candidate.session === send.session || candidate.topic_id === send.topic_id)
-      && (send.timeline_send_at != null ? candidate.timeline_send_at === send.timeline_send_at
-        : candidate.timeline_send_at == null && candidate.time >= send.time && candidate.text === send.text));
-    if (item) used.add(itemKey(item));
-    return !item;
-  });
+  const state = timelineEnabled() && current(project);
+  return state && !state.work
+    ? `<div class="agent-panel agent-timeline-panel"><mc-agent-timeline data-key="${esc(state.key)}"></mc-agent-timeline></div>` : '';
 }
 
 class AgentTimeline extends HTMLElement {
   connectedCallback() {
-    const state = visits.get(this.dataset.key);
-    if (!state) return;
-    this.state = state;
-    this.chips = this.options = this.messageMarkup = this.workingMarkup = null;
-    this.innerHTML = `<header class="timeline-header">
-        <button type="button" data-back aria-label="Back to chats">‹</button>
-        <div><strong>${esc(state.name || 'Agent')}</strong><div data-waiting></div></div>
-      </header>
-      <nav class="timeline-topics" aria-label="Topics" data-topics></nav>
-      <section class="timeline-scroll" aria-label="Conversation timeline" tabindex="0">
-        <div class="timeline-messages" data-messages></div>
-        <div data-working></div>
-      </section>
-      <form class="timeline-composer">
-        <div class="timeline-target"><span>Replying in <strong data-target></strong></span>
-          <button type="button" data-change aria-expanded="false">Change</button>
-        </div>
-        <select data-pick aria-label="Reply topic" hidden></select>
-        <div class="timeline-input">
-          <textarea rows="1" aria-label="Message" placeholder="Message ${esc(state.name || 'agent')}"></textarea>
-          <button type="submit" aria-label="Send message">↑</button>
-        </div>
-        <p data-error role="status" hidden></p>
-      </form>`;
-    this.scroll = this.querySelector('.timeline-scroll');
-    this.messages = this.querySelector('[data-messages]');
-    this.input = this.querySelector('textarea');
-    this.picker = this.querySelector('[data-pick]');
-    this.change = this.querySelector('[data-change]');
-    // One id per agent: the page keeps unsent words by box id across a refresh.
-    this.input.id = `timeline-draft-${state.project}-${state.agent}`;
-    this.input.dataset.project = state.project;
-    this.input.value = state.draft;
-    this.input.addEventListener('input', () => {
-      state.draft = this.input.value;
-      if (!state.draft && !state.sending) state.target = state.picked || choice(state);
-      this.paintComposer();
-    });
-    this.input.addEventListener('keydown', event => {
-      if (event.key !== 'Enter' || event.isComposing || event.shiftKey) return;
-      const enterSends = (localStorage.getItem('enter_mode') || 'enter') === 'enter';
-      if (event.ctrlKey || event.metaKey || enterSends) {
-        event.preventDefault();
-        this.querySelector('form').requestSubmit();
-      }
-    });
+    this.state = visits.get(this.dataset.key);
+    if (!this.state) return;
     this.addEventListener('click', this.clickTimeline);
-    this.picker.addEventListener('change', () => {
-      if (!this.picker.value) return;
-      state.target = state.picked = this.picker.value;
-      this.picker.hidden = true;
-      this.change.setAttribute('aria-expanded', 'false');
-      this.paintComposer();
-    });
-    this.querySelector('form').addEventListener('submit', event => {
-      event.preventDefault();
-      void this.send();
-    });
-    this.paint();
-    // Saved while scrolling: a modal refresh removes this element first, and a
-    // removed scroller always reports 0.
-    this.scroll.addEventListener('scroll', () => {
-      // Our own scroll reports late, after a picture may have grown the page.
-      if (!this.scroll.clientHeight || this.scroll.scrollTop === this.placed) return;
-      this.placed = null;
-      state.reading = this.reading();
-    }, { passive: true });
-    this.resized = new ResizeObserver(() => this.place());
-    this.resized.observe(this.scroll);
-    this.resized.observe(this.messages);
-    void this.load();
+    this.main = new TimelinePane(this, this.state, this.state.main, this.options(true));
+    this.showDetail();
+    void this.main.load();
     this.interval = setInterval(() => {
-      if (!document.hidden && this.getClientRects().length) void this.load();
-      else if (state.lastSeen) localStorage.setItem(recent + state.key, String(state.lastSeen));
+      if (!document.hidden && this.getClientRects().length) {
+        void this.main.load();
+        void this.thread?.load();
+      } else remember(this.state);
     }, 2500);
   }
 
   disconnectedCallback() {
     clearInterval(this.interval);
-    this.abort?.abort();
     this.removeEventListener('click', this.clickTimeline);
-    this.resized?.disconnect();
-    if (this.state?.lastSeen) localStorage.setItem(recent + this.state.key, String(this.state.lastSeen));
+    this.main?.disconnect();
+    this.thread?.disconnect();
+    this.directory?.remove();
+    if (this.state) remember(this.state);
   }
 
-  // The message at the top of the screen, or null at the newest message.
-  reading() {
-    const { scrollHeight, scrollTop, clientHeight } = this.scroll;
-    if (scrollHeight - scrollTop - clientHeight < 48) return null;
-    const top = this.scroll.getBoundingClientRect().top;
-    const item = [...this.messages.querySelectorAll('article')].find(el => el.getBoundingClientRect().bottom > top);
-    return item ? { key: item.dataset.item, offset: item.getBoundingClientRect().top - top } : null;
+  options(main) {
+    return { main, open: sid => this.navigate(sid), changed: () => this.paint(),
+      sent: result => this.sent(main, result) };
   }
 
-  // Hold that message still while pictures load and messages arrive.
-  place() {
-    if (!this.scroll.clientHeight) return;
-    const reading = this.state.reading;
-    if (!reading) this.scroll.scrollTop = this.scroll.scrollHeight;
+  paint() {
+    this.main.paint();
+    this.thread?.paint();
+    if (this.directory) listThreads(this.directory, this.state);
+  }
+
+  showDetail() {
+    const { state } = this;
+    this.thread?.disconnect();
+    this.directory?.remove();
+    this.thread = this.directory = null;
+    this.classList.toggle('has-detail', !!state.detail);
+    if (state.detail === 'directory') {
+      this.insertAdjacentHTML('beforeend', `<section class="timeline-pane timeline-side timeline-directory" aria-label="Threads">
+        <header class="timeline-header"><button type="button" class="timeline-back" data-back aria-label="Back to Main">‹</button><strong>Threads</strong></header>
+        <input type="search" aria-label="Filter threads by name" placeholder="Find a thread">
+        <div class="timeline-scroll" data-thread-list></div></section>`);
+      this.directory = this.lastElementChild;
+      this.directory.querySelector('input').addEventListener('input', () => listThreads(this.directory, state));
+    } else if (state.detail) {
+      let view = state.threads.get(state.detail);
+      if (!view) {
+        view = { ...newFeed(), sid: state.detail === 'new' ? '' : state.detail };
+        state.threads.set(state.detail, view);
+      }
+      this.thread = new TimelinePane(this, state, view, this.options(false));
+      void this.thread.load();
+    }
+    this.paint();
+  }
+
+  navigate(detail) {
+    const { state } = this;
+    if (!detail || detail === state.detail) return;
+    const method = state.detail && history.state?.hybrid?.depth ? 'replaceState' : 'pushState';
+    state.detail = detail;
+    if (mobile() && history.state?.mc === 'conv') navHistory(state, method, 1);
+    this.showDetail();
+  }
+
+  back(fromMain) {
+    const { state } = this;
+    if (fromMain) {
+      if (mobile()) window.mcBackFromConv(state.project);
+      else window.backToConvList(state.project);
+    } else if (mobile() && history.state?.hybrid?.depth) history.back();
     else {
-      const item = [...this.messages.querySelectorAll('article')].find(el => el.dataset.item === reading.key);
-      if (item) {
-        this.scroll.scrollTop += item.getBoundingClientRect().top - this.scroll.getBoundingClientRect().top - reading.offset;
+      state.detail = '';
+      this.showDetail();
+    }
+  }
+
+  showWork(sid) {
+    const { state } = this;
+    const topic = state.topics.find(topic => topic.id === sid);
+    if (!topic) return;
+    state.work = true;
+    if (mobile() && history.state?.mc === 'conv') navHistory(state, 'pushState', state.detail ? 2 : 1);
+    state.openChat(topic);
+    refresh(state.project);
+  }
+
+  sent(main, { session, fresh, message, at }) {
+    const { state } = this;
+    if (main) state.mainId = session;
+    if (fresh) {
+      const view = state.threads.get('new');
+      view.sid = session;
+      state.threads.set(session, view);
+      state.threads.delete('new');
+      const title = message.trim().replace(/\s+/g, ' ').slice(0, 60);
+      const topic = { id: session, session, title, time: at, working: true, waiting: false, live: true, native_id: '' };
+      state.topics.push(topic);
+      const card = { ...topic, id: `thread:${session}`, kind: 'thread', topic_id: session, message_count: 1,
+        latest_line: title, who: 'human' };
+      state.cards.unshift(card);
+      state.main.items.push(card);
+      if (state.detail === 'new') {
+        state.detail = session;
+        if (history.state?.hybrid?.depth === 1) navHistory(state, 'replaceState', 1);
       }
     }
-    this.placed = this.scroll.scrollTop;
+    const mounted = [...document.querySelectorAll('mc-agent-timeline')].find(el => el.state === state);
+    if (!mounted) return;
+    if (fresh && state.detail === session) mounted.showDetail();
+    else mounted.paint();
+    mounted.main.reload();
+    if (!fresh) mounted.thread?.reload();
   }
 
   clickTimeline = event => {
-    const btn = event.target.closest('button');
-    if (!btn || !this.contains(btn)) return;
-    const state = this.state;
-    if (btn.hasAttribute('data-back')) {
-      if (window.innerWidth <= 960) window.mcBackFromConv(state.project);
-      else {
-        closeTimeline(state.project);
-        refresh(state.project);
-      }
-    } else if (btn.hasAttribute('data-filter') && state.filter !== btn.dataset.filter) {
-      this.setFilter(btn.dataset.filter);
-      this.paint(true);
-      void this.load();
-    } else if (btn.hasAttribute('data-older')) {
-      void this.load(true);
-    } else if (btn.hasAttribute('data-change')) {
-      this.picker.hidden = !this.picker.hidden;
-      this.change.setAttribute('aria-expanded', String(!this.picker.hidden));
-      if (!this.picker.hidden) this.picker.focus();
-    } else if (btn.dataset.open) {
-      const topic = state.topics.find(item => item.id === btn.dataset.open);
-      if (!topic) return;
-      const openChat = openers.get(state.key);
-      closeTimeline(state.project);
-      openChat?.(topic);
-      refresh(state.project);
-    }
+    const button = event.target.closest('button');
+    if (!button || !this.contains(button)) return;
+    const main = !!button.closest('.timeline-main');
+    if (button.hasAttribute('data-back')) this.back(main);
+    else if (button.hasAttribute('data-new')) this.navigate('new');
+    else if (button.hasAttribute('data-directory')) this.navigate('directory');
+    else if (button.dataset.thread) this.navigate(button.dataset.thread);
+    else if (button.dataset.open) this.showWork(button.dataset.open);
+    else if (button.hasAttribute('data-work')) this.showWork(main ? this.state.mainId : this.state.detail);
+    else if (button.hasAttribute('data-older')) void (main ? this.main : this.thread)?.load(true);
+    else if (button.hasAttribute('data-waiting')) this.navigate(this.state.cards.find(card => card.waiting)?.topic_id);
   };
-
-  setFilter(filter) {
-    Object.assign(this.state, { filter, items: [], loaded: false, cursor: null });
-    this.abort?.abort();
-  }
-
-  async load(older = false) {
-    if (this.abort && !this.abort.signal.aborted) return;
-    const s = this.state;
-    if (older && !s.cursor) return;
-    const params = new URLSearchParams({ agent: s.agent });
-    if (s.filter) params.set('topic', s.filter);
-    if (older) params.set('before', JSON.stringify(s.cursor));
-    const abort = this.abort = new AbortController();
-    try {
-      const res = await fetch(`${window.API_BASE || ''}/api/project/${encodeURIComponent(s.project)}/agent-timeline?${params}`,
-        { signal: abort.signal });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Conversation history is unavailable.');
-      if (abort.signal.aborted || !this.isConnected) return;
-      const retained = new Map(s.items.filter(item => data.topics.some(t => t.id === item.topic_id))
-        .map(item => [itemKey(item), item]));
-      for (const item of data.items) retained.set(itemKey(item), item);
-      const updated = [...retained.values()].sort(score);
-      const changed = JSON.stringify([updated, data.topics]) !== JSON.stringify([s.items, s.topics]);
-      if (!s.loaded || older) s.cursor = data.next_cursor;
-      const first = !s.loaded;
-      s.items = updated;
-      s.topics = data.topics;
-      s.loaded = true;
-      const pendingCount = s.pending.length;
-      reconcileSends(s);
-      if (!s.draft && !s.sending) s.target = s.picked || choice(s);
-      if (!s.filter) s.lastSeen = s.items.at(-1)?.time || s.lastSeen;
-      if (first || changed || older || s.pending.length !== pendingCount) this.paint(first);
-      if (!s.sendError) this.error('');
-    } catch (error) {
-      if (!abort.signal.aborted && this.isConnected) this.error(error.message);
-    } finally {
-      if (this.abort === abort) this.abort = null;
-    }
-  }
-
-  paint(first = false) {
-    const s = this.state;
-    const waiting = s.topics.filter(topic => topic.waiting).length;
-    this.querySelector('[data-waiting]').textContent = waiting ? `${waiting} waiting for you` : '';
-    const nav = this.querySelector('[data-topics]');
-    const chips = `<button type="button" class="timeline-chip" data-filter="" aria-pressed="${!s.filter}">All</button>`
-      + s.topics.map(topic => topicButton(topic, topic.id === s.filter)).join('');
-    if (this.chips !== chips) {
-      const scrollLeft = nav.scrollLeft;
-      nav.innerHTML = chips;
-      nav.scrollLeft = scrollLeft;
-      this.chips = chips;
-    }
-    const items = [...s.items];
-    for (const pending of s.pending) {
-      const topic = s.topics.find(t => t.id === pending.topic_id || t.session === pending.session);
-      if (topic && (!s.filter || topic.id === s.filter)) {
-        items.push({ ...pending, topic_id: topic.id, topic_title: topic.title });
-      }
-    }
-    const html = (s.cursor ? '<button type="button" class="timeline-older" data-older>Load older messages</button>' : '')
-      + (items.length ? messagesHTML(items, s.threshold)
-        : `<p class="timeline-empty">${s.loaded ? 'No messages in this timeline.' : 'Loading conversation…'}</p>`);
-    if (this.messageMarkup !== html) {
-      this.messages.innerHTML = html;
-      this.messageMarkup = html;
-      if (this.messages.querySelector('.mermaid-block')) window._renderAllMermaidPlaceholders?.(this.messages);
-    }
-    const working = workingHTML(s);
-    if (this.workingMarkup !== working) {
-      this.querySelector('[data-working]').innerHTML = this.workingMarkup = working;
-    }
-    if (first) s.reading = null;
-    this.place();
-    this.paintComposer();
-  }
-
-  paintComposer() {
-    const s = this.state;
-    const target = s.topics.find(t => t.id === s.target);
-    this.querySelector('[data-target]').textContent = target?.title || (s.target ? 'Unavailable topic' : 'No topic');
-    this.change.disabled = !s.topics.length || !!s.sending;
-    const options = s.topics.map(t => `<option value="${esc(t.id)}">${esc(t.title)}</option>`).join('');
-    if (this.options !== options) {
-      this.picker.innerHTML = '<option value="">Choose a topic</option>' + options;
-      this.options = options;
-    }
-    this.picker.value = target?.id || '';
-    this.querySelector('[type="submit"]').disabled = !target || !s.draft.trim() || !!s.sending;
-    this.input.readOnly = !!s.sending;
-    if (!growsWithText) {
-      this.input.style.height = 'auto';
-      this.input.style.height = `${this.input.scrollHeight + 2}px`;
-    }
-    if (s.sendError) this.error(s.sendError);
-  }
-
-  error(message) {
-    const el = this.querySelector('[data-error]');
-    el.textContent = message;
-    el.hidden = !message;
-  }
-
-  // A quick reply passes its own text and leaves the typed draft alone.
-  async send(quickReply = '') {
-    const s = this.state;
-    const topic = s.topics.find(t => t.id === s.target);
-    const message = (quickReply || s.draft).trim();
-    if (!topic || !message || s.sending) return;
-    const body = { message, session_id: topic.session, require_existing: true, send_mode: 'queue' };
-    if (topic.provider === 'codex' && topic.native_id && topic.session === topic.native_id) {
-      Object.assign(body, { provider: topic.provider, provider_session_id: topic.native_id });
-    }
-    s.sending = true;
-    const sentAt = Date.now() / 1000;
-    s.sendError = '';
-    this.error('');
-    this.paintComposer();
-    try {
-      const res = await fetch(`${window.API_BASE || ''}/api/project/${encodeURIComponent(s.project)}/agent/send`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-      });
-      const data = await res.json();
-      if (!res.ok || data.delivered === false || (!data.ok && !data.queued)) {
-        throw new Error(data.error || 'This conversation could not accept the reply.');
-      }
-      s.pending.push({
-        session: data.session_id || topic.session, topic_id: topic.id, topic_title: topic.title,
-        text: body.message.replace(/\r\n/g, '\n'), time: sentAt, who: 'human',
-        timeline_send_at: data.timeline_send_at,
-        delivery: data.queued || data.route === 'queue' ? 'Waiting for its turn' : 'Sent',
-      });
-      reconcileSends(s);
-      if (!quickReply) {
-        s.draft = '';
-        // Or the next page refresh puts the sent words back in the box.
-        delete textareaValues[`timeline-draft-${s.project}-${s.agent}`];
-      }
-      s.reading = null;
-    } catch (error) {
-      s.sendError = error.message;
-    } finally {
-      s.sending = false;
-      const mounted = [...document.querySelectorAll('mc-agent-timeline')].find(el => el.state === s);
-      if (mounted) {
-        mounted.input.value = s.draft;
-        if (s.sendError) mounted.paintComposer();
-        else {
-          if (s.filter && s.filter !== topic.id) mounted.setFilter('');
-          mounted.paint(true);
-          void mounted.load();
-        }
-      }
-    }
-  }
 }
 
 customElements.define('mc-agent-timeline', AgentTimeline);

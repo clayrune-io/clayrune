@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-30] - Main chat and threads (MC-1327)
+
+- The optional **Main chat and threads** view gives each agent one ongoing Main chat. Other chats appear as cards that move to the newest position when they get a message. Cards show who spoke last, message counts, and whether a thread needs you, is working, or has unread messages.
+- Open a thread full screen on a phone or beside Main on a wider screen. Each composer keeps its own draft and sends to its own chat. **Threads** opens a searchable list, **New thread** starts a separate chat on the first send, and **Show work** opens the full chat and question forms.
+- Main offers **Move to its own thread** on eligible waiting messages. Back returns from work to the conversation you left, then from a thread to Main and from Main to the chat list.
+
 ## [2026-12-29] - One timeline per agent (MC-1327)
 
 - **Settings → Appearance → Interface → Conversation view** offers **One timeline**. Open an agent to see recent messages across their chats, filter by topic, or tap a topic label to open its working notes. Classic remains the default for each browser.

@@ -63,7 +63,8 @@ def select(path: Path, project: dict[str, Any], rows: list[dict[str, Any]], *,
         if (sid and sid not in hidden and matching
                 and row.get('trigger_id') != THREAD_TRIGGER
                 and (row.get('trigger_type') in (None, '', 'manual') or is_checkin(row))
-                and row.get('source') not in ('agent', 'split-send') and not row.get('housekeeping')
+                and row.get('source') != 'agent' and not row.get('housekeeping')
+                and (agent is None or row.get('source') != 'split-send')
                 and not row.get('hivemind_ws_id') and not row.get('spawned_by_session_id')
                 and not row.get('_notify_session') and not row.get('_notify_workflow')
                 and (row.get('claude_session_id') or row.get('provider_session_id')

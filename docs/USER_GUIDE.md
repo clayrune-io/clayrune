@@ -623,24 +623,26 @@ the asset cache. No Windows registry change or provider re-login is needed.
   - On desktop and phones, **Chats** puts the lead's newest visible conversation
     first. **Channel** shows the lead above both activity groups, including before
     the lead has a conversation. Select the lead's name to expand their chats.
-- **One timeline**: turn it on in **Settings → Appearance → Interface → Conversation view**.
-  The choice is saved in this browser, and **Classic** is the default. Open an agent
-  from **Channel** or one of their chats from **Chats**. The newest messages are at
-  the bottom, and **New since you left** marks messages since your last visit.
-  Choose a topic to filter the timeline. Tap the topic label above a message to
-  open its original chat and working notes.
-  - Dates separate groups of messages. Replies show formatted text, tables, code,
-    images, file links and diagrams. Use **Answer in chat** to open a question's
-    original chat and select an answer.
-  - Three moving dots below the newest message mean the agent is working, with the
-    topic beside them. Your quick replies sit above the message box and go to the
-    topic shown in **Replying in**.
-  - **Replying in** shows where your message goes. Use **Change** to choose a topic.
-    When you start typing, the destination stays fixed as new messages arrive.
-    An accepted reply appears at the bottom as **Sent** or **Waiting for its turn**
-    until it appears in the chat history. A failed reply leaves your draft in the box.
-    Older prompts with uncertain authorship appear on the user side in a muted style.
-    Off-the-record and incognito chats are excluded.
+- Turn on **Main chat and threads** in **Settings → Appearance → Interface →
+  Conversation view**. The choice is saved in this browser. **Classic** is the default.
+  Open an agent from **Channel** or one of their chats from **Chats**.
+  - Main is the agent's ongoing chat. Its messages share the feed with one card per
+    other thread. Thread cards move to the bottom when they get a new message.
+    **New since you left** marks new activity in Main. Cards show the latest speaker
+    and message, and mark threads waiting for you, working or unread in this browser.
+  - Tap a card to open the thread full screen on a phone or beside Main on desktop.
+    **Threads** opens a searchable list, with threads waiting for you first. Tap the
+    waiting count to open the newest thread that needs an answer. **New thread**
+    creates a separate chat when you send its first message.
+  - Main and each thread have separate drafts and quick replies. An accepted message
+    appears as **Sent** or **Waiting for its turn** until it shows in chat history.
+    A failed send keeps the draft. A waiting message in Main can offer **Move to its
+    own thread** when the agent supports moving a queued message.
+  - **Show work** and **Answer in chat** open the original chat with tools and
+    question forms. Back returns to the view you left. Back from a thread returns
+    to Main, and Back from Main opens the chat list.
+  - Messages keep their formatted text, images, files and diagrams. Uncertain older
+    prompts appear muted on the user side. Off-the-record and incognito chats are excluded.
 - **Reopening a project on a phone**: your recent chats can appear immediately
   when you return in the same browser tab. Cached rows become selectable as
   Clayrune refreshes them. Off-the-record chats appear when the fresh list arrives.

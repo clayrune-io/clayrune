@@ -55,7 +55,7 @@ function button(label, run) {
   return control;
 }
 
-function actionRow(record, move, open) {
+function actionRow(record, move, open, moveLabel) {
   const actions = document.createElement('div');
   actions.className = 'mc-split-actions';
   const tell = text => {
@@ -67,7 +67,7 @@ function actionRow(record, move, open) {
   const add = (label, action) => actions.append(button(label, () => move(record.id, action)));
   switch (record.phase) {
     case 'waiting':
-      add('Send to new chat', 'move');
+      add(moveLabel, 'move');
       break;
     case 'withdrawing':
       tell('Taking back this message…');
@@ -125,14 +125,15 @@ async function addChatRow(project, parent, record) {
   add();
 }
 
-export function mountSplitSend(project, session, output, render) {
+export function mountSplitSend(project, session, output, render, options = {}) {
   if (!project || !session || !output) return;
   const cached = outputs.get(output);
-  if (cached) {
+  if (cached?.session === session) {
     cached.repaint();
     if (!cached.active) cached.schedule(0);
     return;
   }
+  cached?.stop();
   const endpoint = `/api/project/${encodeURIComponent(project)}/agent/split-send/${encodeURIComponent(session)}`;
   let records = [];
   let parent = '';
@@ -142,13 +143,15 @@ export function mountSplitSend(project, session, output, render) {
   let timer;
   let moveVersion = 0;
   const unmoved = new Set();
-  const open = (sid, live) => window.openConversation(project, '', sid, !!live);
+  let stopped = false;
+  const open = options.open || ((sid, live) => window.openConversation(project, '', sid, !!live));
   const schedule = delay => {
     clearTimeout(timer);
+    if (stopped) return;
     view.active = true;
     timer = setTimeout(refresh, delay);
   };
-  const view = { active: false, repaint, schedule };
+  const view = { active: false, session, repaint, schedule, stop() { stopped = true; clearTimeout(timer); } };
   outputs.set(output, view);
 
   async function move(id, action) {
@@ -168,6 +171,7 @@ export function mountSplitSend(project, session, output, render) {
       if (!response.ok) throw new Error(result.message || result.error);
       records = records.filter(record => record.id !== id).concat(result);
       listMoved();
+      options.changed?.(result);
     } catch (error) {
       window.showToast?.(error.message || 'Could not move this message', 4000);
     } finally {
@@ -178,7 +182,7 @@ export function mountSplitSend(project, session, output, render) {
   }
 
   function repaint() {
-    if (parent && !output.querySelector('.mc-split-parent')) {
+    if (parent && !options.hideParent && !output.querySelector('.mc-split-parent')) {
       const backlink = button('Back to original chat', () => open(parent, parentLive));
       backlink.classList.add('mc-split-parent');
       output.prepend(backlink);
@@ -212,7 +216,7 @@ export function mountSplitSend(project, session, output, render) {
       if (bubble.dataset.splitState === state) continue;
       bubble.dataset.splitState = state;
       bubble.querySelector('.mc-split-actions')?.remove();
-      bubble.append(actionRow({ ...record, phase }, move, open));
+      bubble.append(actionRow({ ...record, phase }, move, open, options.moveLabel || 'Send to new chat'));
     }
   }
 
@@ -224,7 +228,7 @@ export function mountSplitSend(project, session, output, render) {
   }
 
   async function refresh() {
-    if (!output.isConnected || busy) {
+    if (stopped || !output.isConnected || busy) {
       view.active = false;
       return;
     }
@@ -233,11 +237,12 @@ export function mountSplitSend(project, session, output, render) {
       // POST, not GET: the phone app strips a GET's browser headers, and the
       // server then refuses the page as if it were an agent.
       const response = await fetch(`${endpoint}/read`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: options.includeWaitingText ? '{"include_waiting_text":true}' : '{}',
       });
       if (response.ok) {
         const data = await response.json();
-        if (version === moveVersion) {
+        if (!stopped && version === moveVersion) {
           records = data.items || [];
           parent = data.parent;
           parentLive = data.parent_live;

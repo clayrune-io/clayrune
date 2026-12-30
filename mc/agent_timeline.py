@@ -86,7 +86,7 @@ def inventory(rows, live, records, registry, confirmed, sends, agent, read_sourc
                                            latest.get('source') or '')
         if person['key'] != agent:
             continue
-        opening = entries[0]
+        opening = identified[0]
         raw_task = str(opening.get('task') or '')
         task = cleaned(raw_task, latest.get('provider') or 'claude',
                        clipped=bool(opening.get('synthesized')) and len(raw_task) == 300)

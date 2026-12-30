@@ -466,6 +466,7 @@ function closeModalById(modalId) {
     const n = (_mcConvHistoryActive ? 1 : 0) + (_mcModalHistoryActive ? 1 : 0)
             + _mcSettingsNavDepth + (_mcSettingsHistoryActive ? 1 : 0)
             + (_dropInbox ? 1 : 0) + (_dropSurface ? 1 : 0)
+            + (history.state?.hybrid?.depth || 0)
             + (window.DeskV1PhoneBack?.drain() || 0);   // the Desk's page entries
     _mcConvHistoryActive = false;
     _mcModalHistoryActive = false;

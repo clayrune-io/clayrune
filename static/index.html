@@ -1626,6 +1626,7 @@ window.addEventListener('popstate', () => {
     return;
   }
   // Then: drilled-in conversation → conversations list.
+  if (window.restoreTimelineHistory?.()) return;
   if (_mcConvHistoryActive) {
     _mcConvHistoryActive = false;                // L2 entry consumed by back
     const id = Array.from(openModals.keys()).find(k =>

@@ -157,14 +157,18 @@ def _reserve_launch(store: split.Store, project: str, record: dict) -> None:
     store.save(project, record)
 
 
-def _view(project: str, parent: str) -> dict:
+def _view(project: str, parent: str, *, include_waiting_text: bool = False) -> dict:
     ar = _agent()
     session = ar.agent_sessions.get(parent) or {}
-    if session.get('incognito'):
+    if session.get('incognito') or (
+            include_waiting_text and off_record.is_off_record({**session, 'session_id': parent})):
         return {'items': [], 'parent': ''}
     items = ({key: {'id': key, 'phase': 'waiting'} for key, item in
               (session.get('_split_waiting') or {}).items() if split.waiting(session, item)}
              if session.get('project_id') == project else {})
+    if include_waiting_text:
+        for key, visible in items.items():
+            visible['text'] = session['_split_waiting'][key]['text']
     from_parent = ''
     for record in _store().records(project):
         if record['parent'] == parent:
@@ -197,9 +201,9 @@ def split_state(project: str, parent: str):
     return _state_response(project, parent)
 
 
-def _state_response(project: str, parent: str):
+def _state_response(project: str, parent: str, *, include_waiting_text: bool = False):
     with _agent().get_manager(project).lock:
-        return jsonify(_view(project, parent))
+        return jsonify(_view(project, parent, include_waiting_text=include_waiting_text))
 
 
 split_send_read_routes.register(bp, _state_response)

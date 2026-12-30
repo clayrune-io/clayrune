@@ -959,6 +959,8 @@ function _agentSurfacesHTML(p) {
 function agentPanelHTML(p) {
   const timeline = timelinePanelHTML(p.id);
   if (timeline) return timeline;
+  const workBack = window.timelineWorkOpen?.(p.id)
+    ? `<button type="button" class="timeline-work-back" onclick="backFromTimelineWork('${window.jsAttr(p.id)}')">‹ Back to conversation</button>` : '';
   const pp = p.project_path || '';
   if (!pp) {
     return `<div class="agent-panel">
@@ -1948,6 +1950,7 @@ function agentPanelHTML(p) {
       </div>
       <div class="agent-rail-resizer" onmousedown="startRailResize(event)" title="Drag to resize"></div>
       <div class="agent-main${_splitActive ? ' split' : ''}">
+        ${workBack}
         ${_mainInner}
       </div>
       ${_agentSurfacesHTML(p)}
@@ -1959,6 +1962,7 @@ function agentPanelHTML(p) {
       <div class="section-title" style="margin-bottom:0">Agent</div>
     </div>
     ${tabBar}
+    ${workBack}
     ${convBackBar}
     ${convListHTML}
     ${tabContent}
@@ -3723,7 +3727,7 @@ async function openConversation(projectId, csid, mcSessionId, isLive, exactChat 
     if (row && !row.off_record && !row.incognito && !_isNoiseConvoRow(row)
         && openPersonTimeline(projectId, _convCharKey(row), row)) return;
   }
-  closeTimeline(projectId);
+  if (!exactChat || !window.timelineWorkOpen?.(projectId)) closeTimeline(projectId);
   // Latest call per project wins: every switch that follows an await below
   // checks this, so a slow reply cannot pull the pane back from a chat the
   // user opened after it.
@@ -4027,12 +4031,20 @@ function backToConvList(projectId) {
 // also synthetically pops the L2 sentinel so the hardware-back stack stays
 // in sync (next hardware back then closes the modal, not double-back).
 function mcBackFromConv(projectId) {
+  if (window.backFromTimelineWork?.(projectId)) return;
   if (_mcConvHistoryActive) {
     _mcConvHistoryActive = false;
     _mcUnwindHistory(1);
   }
   backToConvList(projectId);
 }
+
+window.clearTimelineWorkView = projectId => {
+  _openConvSeq[projectId] = (_openConvSeq[projectId] || 0) + 1;
+  delete pendingResumeId[projectId];
+  delete pendingResumeProvider[projectId];
+  delete pendingResumeMcSessionId[projectId];
+};
 
 function switchAgentTab(projectId, sessionId, keepComposer = false) {
   // Drilling into a conversation exits "New" mode.
@@ -4461,7 +4473,7 @@ function selectResumeSession(projectId, resumeSessionId, provider, mcSessionId) 
   // hardware-back returns to the picker; the UI "clear" unwinds it to stay in
   // sync (Issue B). Mobile only — mcPushResumeHistory no-ops on desktop.
   if (resumeSessionId && !was) {
-    if (typeof mcPushResumeHistory === 'function') mcPushResumeHistory();
+    if (!window.timelineWorkOpen?.(projectId) && typeof mcPushResumeHistory === 'function') mcPushResumeHistory();
   } else if (!resumeSessionId && was) {
     if (typeof _mcResumeHistoryActive !== 'undefined' && _mcResumeHistoryActive) {
       _mcResumeHistoryActive = false;
