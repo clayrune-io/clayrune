@@ -2,7 +2,7 @@ import { destinations } from './side-menu-destinations.js';
 import { destinationIcon, destinationRow, openSideMenuDirectory } from './side-menu-directory.js';
 import { backFromPhoneChild, closePhoneChild, openedPhoneChild, openOverPhoneCaller, phoneChildIsProject, popPhoneChild, pushPhoneProject } from './side-menu-phone-back.js';
 import { activeSubmenu, detachSubmenuScreen, openSubmenu, openSubmenuItem, resetSubmenu, showTourSubmenu,
-  submenuEscape, submenuScreenClosed, updateSubmenuTab } from './side-menu-submenu.js';
+  submenuEscape, submenuScreenClosed, submenuTextSaved, updateSubmenuTab } from './side-menu-submenu.js';
 
 const modeKey = 'mc_side_menu';
 const collapseKey = 'mc_side_menu_collapsed';
@@ -46,6 +46,12 @@ function renderDashboardLinks() {
     return `<button type="button" class="side-menu-text-link${entry.visibility === 'phone' ? ' side-menu-phone-only' : ''}"
       data-destination="${id}" onclick="GroupedSideMenu.open('${id}', this)">${destinationIcon(entry.icon)}${esc(entry.label)}</button>`;
   }).join('');
+}
+
+// How much of the viewport's left the sidebar covers for a floating window.
+function pagesEdge() {
+  return enabled() && !phone() && document.body.classList.contains('surface-pages')
+    ? document.getElementById('sidebar').offsetWidth : 0;
 }
 
 function setMode(mode, refreshSettings = true) {
@@ -170,6 +176,7 @@ function open(id, source) {
   const launch = () => window[opener](...(entry.args || []));
   if (!phone() && source?.closest('#side-menu-submenu')) return openSubmenuItem(entry, source, launch);
   if (!phone() && opener === 'openSideMenuDirectory') return openSubmenu(entry, source);
+  resetSubmenu();
   return openOverPhoneCaller(entry.modal, source, launch);
 }
 
@@ -222,10 +229,10 @@ function target(id) {
 
 window.openSideMenuDirectory = id => phone() ? openSideMenuDirectory(id) : openSubmenu(byId.get(id));
 window.GroupedSideMenu = {
-  enabled, setMode, toggleCollapsed, open, openProject, syncProjects, syncUnread, syncActive,
+  enabled, pagesEdge, setMode, toggleCollapsed, open, openProject, syncProjects, syncUnread, syncActive,
   actionButton, actionRow, backupRow, appearanceRow, paletteActions, target, drawerOpened, drawerClosed,
   openedPhoneChild, closePhoneChild, popPhoneChild, backFromPhoneChild, phoneChildIsProject, pushPhoneProject,
-  detachSubmenuScreen, submenuEscape, submenuScreenClosed, updateSubmenuTab,
+  detachSubmenuScreen, leaveSubmenu: resetSubmenu, submenuEscape, submenuScreenClosed, submenuTextSaved, updateSubmenuTab,
   showTourWork: () => showTourSubmenu(byId.get('work')),
 };
 if (localStorage.getItem(modeKey) === 'grouped') setMode('grouped', false);

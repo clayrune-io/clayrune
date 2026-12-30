@@ -262,6 +262,33 @@ async function exercise(width) {
     await Promise.all([accept, subrow('skills').click()]);
     await modal('__shared_rules').waitFor({ state: 'hidden' });
 
+    // Typed text outlives every way of replacing a screen from the menu.
+    const rules = modal('__shared_rules').locator('textarea');
+    const chip = page.locator('#chip-__shared_rules');
+    const draft = 'Water the seedlings before noon';
+    await subrow('shared-rules').click();
+    await assertAttached('__shared_rules');
+    await rules.click();
+    await page.keyboard.type(draft);
+    for (const leave of [() => subrow('skills').click(), () => go('work'), () => go('tools')]) {
+      await leave();
+      await shown(chip, 'a screen with unsaved text waits in the tray');
+      if (!await submenu.isVisible() || await submenu.locator('h2').textContent() !== 'Tools') await go('tools');
+      await chip.click({ trial: true }); // The column must not cover the chip.
+      await subrow('shared-rules').click();
+      await assertAttached('__shared_rules');
+      assert.equal(await rules.inputValue(), draft, 'the unsaved text is still there');
+    }
+    await page.evaluate(text => GroupedSideMenu.submenuTextSaved(document.getElementById('shared-rules-global'), text), draft);
+    await rules.fill('');
+    await subrow('skills').click();
+    await shown(chip, 'deleting saved text is an unsaved edit too');
+    await subrow('shared-rules').click();
+    await rules.fill(draft);
+    await subrow('skills').click();
+    await modal('__shared_rules').waitFor({ state: 'detached' });
+    assert.equal(await chip.count(), 0, 'saved text does not hold the screen open');
+
     const header = await attached('__extensions').locator('.modal-header').boundingBox();
     await page.mouse.move(header.x + 60, header.y + 14);
     await page.mouse.down();
@@ -299,6 +326,24 @@ async function exercise(width) {
     await assertColumn();
     await assertAttached('__scheduler', true);
     await page.getByRole('button', { name: 'Expand side menu' }).click();
+
+    // In Pages the column would cover the left of whatever opens next.
+    const orchardRow = page.locator('#sidebar .sidebar-project').getByText('Orchard Club', { exact: true });
+    for (const [id, choose] of [['__floor', () => go('floor')], ['orchard', () => orchardRow.click()]]) {
+      await choose();
+      await shown(modal(id), `${id} opens from the side menu`);
+      await submenu.waitFor({ state: 'detached' });
+      await snap(`leave-submenu-${id.replace(/^_+/, '')}-1440`);
+      const box = await modal(id).boundingBox();
+      assert.ok(box.x + box.width <= width, `${id} fits beside the menu`);
+      assert.ok(await modal(id).evaluate((win, [x, y]) => win.contains(document.elementFromPoint(x, y)), [box.x + 20, box.y + 300]),
+        `${id} is not covered at its left edge`);
+      await close(id);
+      await shown(modal('__scheduler'), 'the earlier screen is still open behind it');
+      await go('work');
+      await subrow('scheduler').click();
+      await assertAttached('__scheduler', true);
+    }
     await page.keyboard.press('Control+k');
     await page.locator('#cmd-input').fill('Automation');
     await page.locator('#cmd-results').getByText('Schedules', { exact: true }).click();

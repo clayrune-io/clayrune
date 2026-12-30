@@ -6,8 +6,44 @@ let trigger;
 let attached;
 let openedAtZ;
 
+// Each edited field's text before the user changed it, by window. Editors load
+// their text through `.value`, so defaultValue cannot tell what is unsaved.
+const editedFields = new WeakMap();
+const passing = 'select, [type=search], [type=checkbox], [type=radio], [type=range], [type=password], [data-mc-masked], [placeholder^="Search" i]';
+const textOf = field => field.value ?? field.textContent;
+function noteEdit(event) {
+  const field = event.target;
+  const win = field.closest?.('.modal-window');
+  if (!win || field.matches(passing)) return;
+  if (!editedFields.has(win)) editedFields.set(win, new Map());
+  const fields = editedFields.get(win);
+  // Date and time pickers change without a beforeinput event.
+  if (!fields.has(field)) fields.set(field, event.type === 'beforeinput' ? textOf(field) : field.defaultValue);
+}
+document.addEventListener('beforeinput', noteEdit, true);
+document.addEventListener('input', noteEdit, true);
+
+const hasUnsavedText = win => [...editedFields.get(win) || []]
+  .some(([field, before]) => win.contains(field) && textOf(field) !== before);
+
+export function submenuTextSaved(field, saved) {
+  editedFields.get(field.closest('.modal-window'))?.set(field, saved);
+}
+
+// Another item is taking this screen's place. Closing would destroy text the
+// user has not saved, so that screen waits in the tray instead.
+function releaseAttached() {
+  const { id, win, row } = attached;
+  if (!hasUnsavedText(win)) { closeModalById(id); return; }
+  const label = row.querySelector('.settings-list-title').textContent;
+  minimizeModal(id);
+  showToast(`${label} is minimized with your unsaved text. Choose it again to continue.`);
+}
+
 export const activeSubmenu = () => trigger?.dataset.nav;
 
+// Leaving for another part of the app removes the column, which would cover it.
+// The screen stays open behind as an ordinary window, as in Classic.
 export function resetSubmenu() {
   if (attached) detachSubmenuScreen(attached.id);
   closeSubmenu();
@@ -16,7 +52,7 @@ export function resetSubmenu() {
 function closeSubmenu(returnFocus = false) {
   if (!panel) return;
   if (attached) {
-    closeModalById(attached.id);
+    releaseAttached();
     if (attached) return;
   }
   panel.remove();
@@ -78,7 +114,7 @@ function moveFocus(event) {
 
 export function openSubmenuItem(entry, row, launch) {
   if (attached && attached.id !== entry.modal) {
-    closeModalById(attached.id);
+    releaseAttached();
     if (attached) { attached.row.focus({ preventScroll: true }); return; }
   }
 

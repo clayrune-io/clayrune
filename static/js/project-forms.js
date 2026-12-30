@@ -333,6 +333,7 @@ async function saveSharedRulesGlobal() {
     for (const k of Object.keys(rulesLoaded)) {
       rulesLoaded[k].shared_rules = text;
     }
+    window.GroupedSideMenu?.submenuTextSaved(el, text);
     flashSaved('shared-rules-global-saved');
   } catch(e) { alert('Failed to save shared rules'); }
 }
