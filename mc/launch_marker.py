@@ -24,7 +24,7 @@ tests/test_launch_marker.py pins the two together.
 from __future__ import annotations
 
 import os
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 from mc.provider_env_scope import scope_claude_env
 from mc import claude_resume_snapshot, state
@@ -97,11 +97,12 @@ def launch_env(trigger_type: Optional[str],
 
 def launch_cmd(cmd: List[str], trigger_type: Optional[str],
                cwd: Optional[str] = None, *,
-               session: Optional[dict] = None) -> List[str]:
+               session: Optional[dict] = None, project: Optional[Mapping[str, Any]] = None,
+               incognito: bool = False, task: Optional[str] = None) -> List[str]:
     """`cmd` as Popen should receive it. Called at every Claude spawn site next
     to `launch_env`, with the same `trigger_type` and `session`.
 
-    Attended (or fence switched off): `cmd` itself, same object. Unattended:
+    Attended project launches can add native account connectors. Unattended:
     the fence self-test runs first and a failure raises, refusing the launch;
     on a CLI that supports `onFailure` the `--settings` file is swapped for one
     whose fence entry blocks when the hook cannot run. `cwd` is the child's
@@ -110,6 +111,12 @@ def launch_cmd(cmd: List[str], trigger_type: Optional[str],
     A Desk-launched `session` also gets peer messages refused, whatever the
     fence switch says, and last so it merges into the file the step above chose
     (mc/desk_peer_fence.py)."""
+    if project is not None:
+        from mc import claude_account_connectors
+        current = session or {}
+        cmd = claude_account_connectors.launch_args(
+            cmd, trigger_type, project, incognito=incognito or bool(current.get('incognito')),
+            task=task if task is not None else current.get('task'))
     cmd = claude_resume_snapshot.launch_args(cmd, state.CONFIG)
     if (trigger_type or '') in UNATTENDED_TRIGGER_TYPES and _fence_enabled():
         from mc import fence_fail_closed

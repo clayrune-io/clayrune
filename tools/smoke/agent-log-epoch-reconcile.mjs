@@ -60,7 +60,7 @@ function makeContext() {
     window: {}, console, setTimeout, clearTimeout,
     deferChatRefresh: () => false,
     rememberSplitId, splitLineIds, trimSplitLines, withSplitIds,
-    clearRolloverHistory: () => {}, resetRolloverLoads: () => {}, restoreRolloverButton: () => {},
+    _isGenerating: () => false, clearRolloverHistory: () => {}, resetRolloverLoads: () => {}, restoreRolloverButton: () => {},
     hasLoadedRolloverHistory: () => false,
     clearTierFallback: () => {}, restoreTierFallback: () => {}, showTierFallback: () => false,
     document: { getElementById: () => dom },

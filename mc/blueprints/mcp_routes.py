@@ -21,6 +21,7 @@ from flask import Blueprint, Response, jsonify, request
 
 from mc import state
 from mc.core import _log, now_iso
+from mc.project_mutate import mutate_project
 
 import mc.mcp as _mcp
 import mc.mcp_installer as _mcpinst
@@ -33,17 +34,15 @@ bp = Blueprint('mcp_routes', __name__)
 
 # ── wired by server.py (see wire()) ──────────────────────────────────────────
 load_project: Callable[[str], Any] = None  # type: ignore[assignment]
-save_project: Callable[..., Any] = None  # type: ignore[assignment]
 DATA_DIR: Path = None  # type: ignore[assignment]
 _mcp_server_catalog: Callable[[Any], Any] = None  # type: ignore[assignment]
 
 
-def wire(*, load_project_fn, save_project_fn, data_dir, mcp_server_catalog_fn):
+def wire(*, load_project_fn, data_dir, mcp_server_catalog_fn):
     """Late-bind projects-family deps (1.11) + the shared catalog helper
     (dispatch machinery keeps it until 1.12)."""
-    global load_project, save_project, DATA_DIR, _mcp_server_catalog
+    global load_project, DATA_DIR, _mcp_server_catalog
     load_project = load_project_fn
-    save_project = save_project_fn
     DATA_DIR = data_dir
     _mcp_server_catalog = mcp_server_catalog_fn
 
@@ -264,8 +263,7 @@ def set_project_mcp_enabled(project_id):
     refusal = refuse_unattended("change a project's MCP loadout")
     if refusal is not None:
         return refusal
-    existing = load_project(project_id)
-    if not existing:
+    if not load_project(project_id):
         return jsonify({'error': 'project not found'}), 404
     data = request.get_json(silent=True)
     if data is None:
@@ -274,29 +272,31 @@ def set_project_mcp_enabled(project_id):
         return jsonify({'error': 'expected a JSON object'}), 400
     enabled = data.get('enabled')
 
-    if enabled is None:
-        existing.pop('enabled_mcp_servers', None)
-        existing['last_updated'] = now_iso()
-        save_project(project_id, existing)
-        return jsonify({'ok': True, 'opted_in': False, 'enabled': None})
-
-    if not isinstance(enabled, list) or not all(isinstance(x, str) for x in enabled):
+    if enabled is not None and (not isinstance(enabled, list) or not all(isinstance(x, str) for x in enabled)):
         return jsonify({'error': 'enabled must be a list of server names or null'}), 400
 
-    try:
-        catalog = set(_mcp_server_catalog(existing).keys())
-    except Exception as exc:
-        _log(f'[mcp] could not validate the project loadout catalogue: {type(exc).__name__}', flush=True)
-        catalog = set(enabled)
-    chosen = [n for n in dict.fromkeys(enabled) if n in catalog]
-    for keep in _MCP_ALWAYS_KEEP:
-        if keep in catalog and keep not in chosen:
-            chosen.append(keep)
+    def set_local_selection(project):
+        chosen = None
+        if enabled is None:
+            project.pop('enabled_mcp_servers', None)
+        else:
+            try:
+                catalog = set(_mcp_server_catalog(project).keys())
+            except Exception as exc:
+                _log(f'[mcp] could not validate the project loadout catalogue: {type(exc).__name__}', flush=True)
+                catalog = set(enabled)
+            chosen = [name for name in dict.fromkeys(enabled) if name in catalog]
+            for keep in _MCP_ALWAYS_KEEP:
+                if keep in catalog and keep not in chosen:
+                    chosen.append(keep)
+            project['enabled_mcp_servers'] = chosen
+        project['last_updated'] = now_iso()
+        return {'ok': True, 'opted_in': chosen is not None, 'enabled': chosen}
 
-    existing['enabled_mcp_servers'] = chosen
-    existing['last_updated'] = now_iso()
-    save_project(project_id, existing)
-    return jsonify({'ok': True, 'opted_in': True, 'enabled': chosen})
+    result = mutate_project(project_id, set_local_selection)
+    if result is None:
+        return jsonify({'error': 'project not found'}), 404
+    return jsonify(result)
 
 
 # ── MCP "Add from URL" — preview / install / cleanup ────────────────────────

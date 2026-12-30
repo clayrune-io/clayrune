@@ -155,7 +155,7 @@ def env(tmp_path, monkeypatch):
     loader = lambda pid: projects.get(pid)                              # noqa: E731
     monkeypatch.setattr(project_routes, 'load_project', loader)
     monkeypatch.setattr(skills_routes, 'load_project', loader, raising=False)
-    mcp_routes.wire(load_project_fn=loader, save_project_fn=None, data_dir=tmp_path, mcp_server_catalog_fn=lambda p: None)
+    mcp_routes.wire(load_project_fn=loader, data_dir=tmp_path, mcp_server_catalog_fn=lambda p: None)
 
     reg = Registry()
 

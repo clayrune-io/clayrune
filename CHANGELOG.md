@@ -4,6 +4,11 @@
 
 - **Send to new chat** adds the new chat to the project's chat list at once, on desktop and phone, titled with your message. The row stays after the chat finishes and reports back. It used to be left out of the list.
 
+## [2026-12-29] - Find and use Claude account connectors (MC-1324)
+
+- Attended Claude chats can use account connectors alongside a custom project MCP selection. Open **From your Claude account** in the MCP panel to see connection status and turn individual connectors on or off for the project.
+- Agents can look up the project's connectors and see which engines support them. Unattended chats with a custom MCP selection continue to use the selected local servers.
+
 ## [2026-12-29] - Desktop grouped side menu opens submenus (MC-1321)
 
 - In the grouped desktop menu, Work and Tools open a single column beside the sidebar. Their screens open alongside it and follow the Windows or Pages preference.

@@ -1299,6 +1299,18 @@ the address and retry. **Record this screen** has not gained video recording.
 ## MCP server selection
 
 Open a project's menu and choose **MCP servers** to manage its tool servers.
+In **From your Claude account**, you can see which connectors are connected or
+need sign-in. With a custom MCP selection, use each connector's switch to
+choose which ones load when an attended Claude chat starts or restarts. Account
+connectors are on by default in these chats. Manage account connections in
+Claude's connector settings. The inventory refreshes in the background, so a
+chat started before the first check finishes uses its selected local servers.
+
+Projects using the default MCP selection follow Claude's own configuration.
+Unattended chats with a custom selection use the selected local servers.
+When a chat on another engine needs a Claude account connector, start an
+attended Claude chat from the dashboard.
+
 Codex, OpenCode, Goose and Kiro launches now receive the project's resolved
 selection, including the built-in `clayrune` server for cross-session tools.
 An explicit selection is honoured exactly: an empty selection loads none, and
