@@ -35,13 +35,14 @@ via       mc/agent_shim.py::Shim._spawn_cli  # spawn_engine_proc started this sh
 via       mc/agent_shim_tramp.py::_spawn_posix  # spawn_engine_proc started this process
 via       mc/agent_shim_tramp.py::_spawn_windows  # spawn_engine_proc started this process
 via       mc/agent_spawn.py::_popen  # spawn_engine_proc (run_ledger_chat.boundary)
+via       mc/codex_text_transform.py::_run  # CodexRuntime.oneshot (traced engine method)
 via       mc/desk_connect/remote_mcp_transport.py::_Connection.connect  # Higgsfield MCP jobs go through desk_engines submit
 via       mc/desk_engines.py::<module>  # opener of every media engine; submit records the paid call, status polls are free
 via       mc/desk_higgsfield_media_upload.py::put  # uploads an input file for a recorded media job
 via       mc/desk_higgsfield_media_upload.py::put.connect  # uploads an input file for a recorded media job
 via       mc/transform_http_deadline.py::post  # mc/api_credits_transport.py records every Messages API call
-via       mc/codex_key_billing.py::oneshot  # only CodexRuntime.oneshot calls it (traced engine method)
-via       mc/codex_key_relay.py::_session  # passes on the requests of a key-billed Codex run, itself a chat start or CodexRuntime.oneshot
+via       mc/codex_key_billing.py::oneshot  # metered legacy exec adapter, with no current runtime caller
+via       mc/codex_key_relay.py::_session  # passes on requests of a recorded key-billed Codex run
 via       mc/transform_process_deadline.py::run  # ClaudeRuntime.oneshot and describe_image (traced engine methods)
 
 watched   mc/addons/installer.py::probe_version  # --version of an add-on

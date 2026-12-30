@@ -539,6 +539,12 @@ The **Model** menu follows the selected provider: Codex offers its current Sol,
 Terra, Luna, and supported prior-generation models, while **Custom** accepts a
 newer model ID that Clayrune has not catalogued yet.
 
+On Windows, features that request a tool-free text call can use Codex CLI
+0.180.0 with **GPT-5.6 Luna**, **Low** effort, and an existing ChatGPT sign-in
+saved by the CLI as a file. Clayrune verifies isolation before sending chat
+text. This compatibility rule applies to tool-free calls separately from chat
+and dispatch.
+
 **Conversation continuity:** changing the project/global default does not change
 a conversation's recorded provider or model on resume. A native conversation
 cannot be resumed through a different provider; start a new chat to switch

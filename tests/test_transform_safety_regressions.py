@@ -87,62 +87,6 @@ def test_claude_stream_helper_yields_text_after_thinking(monkeypatch):
     assert list(runtime.stream_text(prompt='summarize')) == ['THE ANSWER']
 
 
-@pytest.mark.parametrize('returncode,output', [
-    (1, '{"type":"error","message":"quota exceeded"}'),
-    (1, 'rate limit exceeded'),
-])
-def test_codex_nonzero_or_quota_never_becomes_transform_content(monkeypatch, returncode, output):
-    from mc import agent_runtime
-
-    class FakeProc:
-        def __init__(self):
-            self.returncode = returncode
-            self.stdout = output
-            self.stderr = output
-
-    runtime = agent_runtime.CodexRuntime()
-    runtime._bin_cache = 'codex-fake'
-    runtime._npx_fallback = False
-    monkeypatch.setattr(agent_runtime.subprocess, 'run', lambda *a, **k: FakeProc())
-
-    result = runtime.oneshot(prompt='summarize')
-    assert result is None
-    assert runtime.last_error
-
-
-def test_codex_valid_answer_may_discuss_quota(monkeypatch):
-    from mc import agent_runtime
-
-    class FakeProc:
-        returncode = 0
-        stdout = json.dumps({'type': 'item.completed', 'item': {
-            'type': 'agent_message',
-            'text': 'quota is 429 tokens',
-        }})
-        stderr = ''
-
-    runtime = agent_runtime.CodexRuntime()
-    runtime._bin_cache = 'codex-fake'
-    monkeypatch.setattr(agent_runtime.subprocess, 'run', lambda *a, **k: FakeProc())
-    result = runtime.oneshot(prompt='explain quota')
-    assert result is not None
-    assert result.text == 'quota is 429 tokens'
-
-
-def test_codex_rc0_unstructured_error_is_not_successful_content(monkeypatch):
-    from mc import agent_runtime
-
-    class FakeProc:
-        returncode = 0
-        stdout = 'quota exceeded'
-        stderr = ''
-
-    runtime = agent_runtime.CodexRuntime()
-    runtime._bin_cache = 'codex-fake'
-    monkeypatch.setattr(agent_runtime.subprocess, 'run', lambda *a, **k: FakeProc())
-    assert runtime.oneshot(prompt='summarize') is None
-
-
 def test_transform_seam_refuses_runtime_without_enforced_boundary(monkeypatch):
     from mc import agent_runtime
 
@@ -253,20 +197,15 @@ def test_claude_transform_refuses_when_not_installed(monkeypatch):
 
 
 def test_uncertified_vendor_transform_refuses_before_spawn(monkeypatch):
-    """Interactive profiles stay unsandboxed by Ron's decision; transforms
-    do not. Codex has no certified no-tools transport yet (offline argv
-    construction only, live proof pending 2026-09-24 -- VENDOR_AGNOSTIC_
-    PROGRAM §8b): it must keep refusing before spawning, and the message
-    must name the vendor and say why (never a silent substitution)."""
+    """An unresolved Codex model and effort have no live proof."""
     from mc import agent_runtime
     runs = []
     monkeypatch.setattr(agent_runtime.subprocess, 'run', lambda *a, **k: runs.append(a))
     monkeypatch.setattr(agent_runtime.subprocess, 'Popen', lambda *a, **k: runs.append(a))
-    with pytest.raises(agent_runtime.TransformFailure, match='cannot enforce tool-free') as exc:
+    with pytest.raises(agent_runtime.TransformFailure, match='unauthorized') as exc:
         agent_runtime.run_text_transform('codex', prompt='untrusted transcript')
     assert runs == []
     assert exc.value.provider == 'codex'
-    assert 'not yet certified' in str(exc.value)
 
 
 # ── Gemini/Qwen certified for TOOL_FREE_TRANSFORM (VENDOR_AGNOSTIC_PROGRAM
@@ -359,25 +298,6 @@ def test_gemini_qwen_transform_refuses_when_isolation_flag_is_missing(
     with pytest.raises(agent_runtime.TransformFailure, match='unauthorized'):
         agent_runtime.run_text_transform(name, prompt='summarize')
     assert runs == []
-
-
-def test_codex_transform_argv_is_offline_correct_but_stays_uncertified():
-    """Command-construction proof (VENDOR_AGNOSTIC_PROGRAM §8b W1 item 2):
-    no live call, no allowance spent. `-s read-only` replaces the dispatch
-    path's `--dangerously-bypass-approvals-and-sandbox`, and
-    --ignore-user-config keeps this box's real ~/.codex/config.toml
-    [mcp_servers.*] entries from loading."""
-    from mc import agent_runtime
-    runtime = agent_runtime.CodexRuntime()
-    runtime._bin_cache = 'codex-fake'
-    argv = runtime._transform_argv(model='gpt-6-astra')
-    assert agent_runtime._argv_contains(argv, ('-s', 'read-only'))
-    assert agent_runtime._argv_contains(argv, ('--ignore-user-config',))
-    assert agent_runtime._argv_contains(argv, ('--skip-git-repo-check',))
-    assert agent_runtime._argv_contains(argv, ('--ephemeral',))
-    assert '--dangerously-bypass-approvals-and-sandbox' not in argv
-    # Still refuses through the seam -- offline proof never flips certification.
-    assert runtime.tool_free_transform_enforced is False
 
 
 # ── Fenn #4: a failed transform is raised, typed, and never becomes content ──

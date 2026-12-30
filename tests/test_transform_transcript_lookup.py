@@ -176,13 +176,15 @@ def test_tool_free_provider_oneshot_ignores_project_cwd(name, world):
     assert calls[0]['cwd'] == str(world['neutral']) != str(world['project'])
 
 
-def test_codex_oneshot_ignores_project_cwd(world):
+def test_codex_oneshot_ignores_project_cwd(world, monkeypatch):
     rt = art.get_runtime('codex')
     calls = []
-    with patch.object(type(rt), 'resolve_binary', lambda self: Path('codex')), \
-            patch('subprocess.run', side_effect=_fake_run(calls)):
-        rt.oneshot(prompt='p', stdin_text='body', cwd=str(world['project']))
-    assert calls[0]['cwd'] == rt._transform_cwd_dir() != str(world['project'])
+    monkeypatch.setattr(rt, '_transform_version', lambda *_: art._codex_transform.CLI_VERSION)
+    monkeypatch.setattr(rt, '_transform_subscription_selected', lambda: True)
+    monkeypatch.setattr(rt, 'resolve_binary', lambda: Path('codex'))
+    monkeypatch.setattr(art._codex_transform, 'run', lambda *args: calls.append(args) or 'ok')
+    rt.oneshot(prompt='p', stdin_text='body', cwd=str(world['project']))
+    assert calls == [(Path('codex'), 'p\n\n---\n\nbody', 180, None)]
 
 
 def test_gemini_oneshot_without_cwd_is_not_the_process_cwd(world):

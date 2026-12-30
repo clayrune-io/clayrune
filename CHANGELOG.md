@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-29] - Isolated Codex text transforms on Windows (MC-1325)
+
+- Features that request a tool-free text call can use GPT-5.6 Luna at low effort with Codex CLI 0.180.0 and a file-based ChatGPT sign-in. Clayrune checks isolation before it sends chat text and rejects tool activity in the reply stream.
+
 ## [2026-12-29] - Bring in media from earlier chats (MC-1319)
 
 - **Bring in projects** also brings in files and diagrams shared in earlier Claude Code and Codex chats, along with images those Codex chats generated. Each added project shows its media result separately.
