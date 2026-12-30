@@ -91,13 +91,25 @@ reads so they can be reused on retry. The default cache is under Clayrune's
 local cache directory. Pass a provider only after the user agrees to send
 redacted excerpts.
 
+Historically generated helper prompts are counted by their exact openings.
+An ordinary workspace keeps its chats even when they have no typed excerpt.
+The model sees short rows for the ordinary groups and loose chats with typed
+text. Oversized overviews compare every pair of blocks. A second pass compares
+temp chats with the projects from the first pass. If a call fails, accepted
+replies are kept and the result reports whether it is partial.
+
 Run `python tools/project-compose-accuracy.py` for the local baseline. The
-script uses the Codex app's explicit local-project assignments and its current
-thread folders where they match a declared local-project root. It keeps both
-records out of the grouping input, runs each pass over the full inventory,
-and splits the labeled chats by entire project for scoring. `--engines
-claude`, `--engines codex` or `--engines both` opts into
-the corresponding transforms. A refused transform has no model score.
-Use `--journal` with a private file to retain the error examples alongside
-the aggregate counts. A fresh standalone process with a passphrase-protected
-vault can use `--unlock-vault` to unlock it for this run via a hidden prompt.
+script labels chats by explicit Codex assignments or an unambiguous match to
+a registered Codex or Clayrune project root. It samples both engines, splits
+by entire project, and hides folders, file paths, remotes and assignments for
+a stable subset. The inputs still include the full inventory and unmasked
+project anchors. Use `--calibration-project ID` for each previously inspected
+project to keep it out of holdout. Scores count pairs with at least one masked
+chat. A chat without usable evidence can lower the reachable ceiling.
+
+The benchmark always reports how many true pairs the planned calls can join
+with ideal replies, within each engine's actual call budget. `--engines
+claude`, `--engines codex` or `--engines both` requests transforms. Both
+partitions must reach 90% before the benchmark can prompt for a vault unlock
+or send excerpts. `--read-only-cache` uses an in-memory copy of an existing
+cache. `--journal` keeps private error examples alongside the aggregate counts.

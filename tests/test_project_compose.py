@@ -8,15 +8,15 @@ from pathlib import Path
 
 import pytest
 
-from mc import agent_runtime, project_import_scan, secrets_store
+from mc import agent_runtime, project_compose_batches, project_import_scan, secrets_store
 from mc.codex_app_projects import AppProject, AppProjects, read_app_projects
 from mc.project_compose import compose_projects
+from mc.project_compose_batches import plan_batches, units_for
 from mc.project_compose_cache import open_cache
 from mc.project_compose_cards import ChatCard, ScanCancelled, read_card
 from mc.project_compose_grouping import Folders, group_by_facts
 from mc.project_compose_inventory import Chat, Inventory, inventory
 from mc.project_compose_model import refine
-from mc.project_compose_neighbors import plan_batches, units_for
 from mc.project_compose_redaction import excerpt
 from mc.project_import_scan import encode_claude_path
 from tests.test_provider_neutral_orchestration import _certified_evidence
@@ -117,6 +117,24 @@ def test_inventory_fail_closed_and_cancellation(tmp_path, monkeypatch):
     assert result.files_read == 0
     with pytest.raises(ScanCancelled):
         inventory(**args, cancelled=lambda: True)
+
+
+def test_inventory_counts_exact_helper_openings_and_groups_textless_chats(tmp_path, monkeypatch):
+    root = tmp_path / 'claude'
+    workspace = tmp_path / 'observatory'
+    _claude(root, workspace, 'helper', 'You are a project-memory scribe. Below is a full agent session transcript')
+    _claude(root, workspace, 'human', 'You are a telescope operator. Help me design a survey.')
+    _claude(root, workspace, 'textless', '')
+    monkeypatch.setattr(agent_runtime, '_load_incognito_registry', lambda: {})
+    args = dict(claude_root=root, codex_root=tmp_path / 'codex' / 'sessions')
+    with open_cache(tmp_path / 'compose.sqlite') as cache:
+        counts = inventory(**args, cache=cache)
+        cached = inventory(**args, cache=cache)
+    assert counts.excluded == cached.excluded == {'helper': 1}
+    assert counts.total == cached.total == cached.cache_hits == 3
+    result = group_by_facts(cached)
+    assert result.groups[0].chats == ('claude:human', 'claude:textless')
+    assert not result.not_sorted
 
 
 def test_codex_card_samples_actual_message_even_with_large_image_and_app_context(tmp_path):
@@ -315,6 +333,9 @@ def test_accuracy_splits_by_project_and_counts_negative_pairs(tmp_path):
     calibration, holdout = accuracy['split'](labels)
     assert set(calibration.values()).isdisjoint(holdout.values())
     assert calibration | holdout == labels
+    inspected = frozenset({next(iter(holdout.values()))})
+    calibration, holdout = accuracy['split'](labels, calibration_projects=inspected)
+    assert inspected.issubset(set(calibration.values())) and not inspected.intersection(holdout.values())
     stats, failures = accuracy['score'](labels, base)
     assert stats['pairs'] == 6 and stats['fn'] == 1 and stats['tn'] == 5
     assert stats['recall'] == 0 and stats['precision'] is None
@@ -333,9 +354,73 @@ def test_app_assignments_read_only_and_old_json_compatibility(tmp_path):
     assert path.read_text(encoding='utf-8') == data
 
 
-def test_neighbor_plan_brings_likely_cross_engine_units_together(tmp_path):
-    history = _fixture(tmp_path)
+def test_overview_plan_covers_every_pair_across_shards(tmp_path, monkeypatch):
+    from itertools import combinations
+
+    monkeypatch.setattr(project_compose_batches, '_PROJECT_ROWS', 4)
+    chats = [_chat(f'claude:{idx}', tmp_path / str(idx), f'Unrelated topic {idx}') for idx in range(9)]
+    history = Inventory(chats={chat.id: chat for chat in chats})
     units = units_for(history, group_by_facts(history))
-    found = list(plan_batches(history, units))
-    match = {i for i, unit in enumerate(units) if unit.chats[0] in ('claude:old', 'codex:new')}
-    assert any(match.issubset(batch.units) for batch in found)
+    batches = list(plan_batches(units))
+    assert all(len(batch.units) <= 4 for batch in batches)
+    assert {pair for batch in batches for pair in combinations(batch.units, 2)} == set(combinations(range(9), 2))
+
+
+def test_accuracy_masks_memberships_and_blocks_under_covered_budget(tmp_path, monkeypatch):
+    accuracy = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'tools/project-compose-accuracy.py'))
+    history = _fixture(tmp_path)
+    old, new = 'claude:old', 'codex:new'
+    apps = AppProjects([AppProject('Observatory', str(tmp_path / 'old'), 0, 'one')], assignments={'new': 'one'})
+    labels = accuracy['truth'](history, apps)
+    assert labels == {old: 'one', new: 'one'}
+    masked_history, masked_apps = accuracy['mask'](history, apps, {new})
+    masked_card = masked_history.chats[new].card
+    assert not (masked_card.started or masked_card.paths or masked_card.remote or masked_apps.assignments)
+    assert masked_card.first == history.chats[new].card.first
+    base = group_by_facts(masked_history, masked_apps)
+    partitions = {'calibration': labels, 'holdout': labels}
+    zero = accuracy['_budget_ceiling'](masked_history, base, labels, partitions, {new}, 0)
+    one = accuracy['_budget_ceiling'](masked_history, base, labels, partitions, {new}, 1)
+    assert zero['holdout'] == {'reachable': 0, 'true_pairs': 1, 'recall': 0.0}
+    assert one['holdout'] == {'reachable': 1, 'true_pairs': 1, 'recall': 1.0}
+    assert not accuracy['_ceiling_allows_calls'](zero)
+    assert accuracy['_ceiling_allows_calls'](one)
+
+
+@pytest.mark.parametrize('fail_temp', [False, True])
+def test_core_applied_before_temp_pass_and_preserved_on_failure(tmp_path, monkeypatch, fail_temp):
+    history = _fixture(tmp_path)
+    temp_id = 'claude:temp'
+    history.chats[temp_id] = _chat(temp_id, tmp_path / 'temp' / 'work', 'Continue the telescope calibration')
+    pair = {'claude:old', 'codex:new'}
+    stages = []
+
+    def transform(provider, **kwargs):
+        rows = json.loads(kwargs['stdin_text'])
+        temp_pass = any(row.get('project') for row in rows)
+        stages.append(temp_pass)
+        if temp_pass:
+            anchor, = [row for row in rows if row.get('project') and row['name'] == 'Observatory']
+            assert anchor['samples'][0]['first']
+            if fail_temp:
+                return '{}'
+            chosen = [row['id'] for row in rows if row.get('name') == 'Observatory'
+                      or row['samples'][0]['chat_id'] == temp_id]
+        else:
+            assert all(row['samples'][0]['chat_id'] != temp_id for row in rows)
+            chosen = [row['id'] for row in rows if row['samples'][0]['chat_id'] in pair]
+        assert len(chosen) == 2
+        return json.dumps({'groups': [{'ids': chosen, 'name': 'Observatory', 'about': '', 'confidence': 'high'}],
+                           'unchanged': [row['id'] for row in rows if row['id'] not in chosen]})
+
+    monkeypatch.setattr(secrets_store, 'is_locked', lambda: False)
+    monkeypatch.setattr(agent_runtime, 'run_text_transform', transform)
+    with open_cache(tmp_path / 'compose.sqlite') as cache:
+        result = refine(history, group_by_facts(history), provider='claude', cache=cache)
+    assert stages == [False, True]
+    assert result.model_calls == 2 and result.partial == fail_temp
+    project, = [group for group in result.groups if group.name == 'Observatory']
+    assert set(project.chats) == (pair if fail_temp else pair | {temp_id})
+    if fail_temp:
+        assert result.fallback.startswith('invalid_reply')
+        assert result.not_sorted[temp_id] == 'temp_folder'

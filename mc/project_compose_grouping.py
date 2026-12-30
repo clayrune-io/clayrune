@@ -30,6 +30,7 @@ class Composition:
     model_calls: int = 0
     model_cache_hits: int = 0
     fallback: str = ''
+    partial: bool = False
 
     @property
     def grouped(self) -> int:
@@ -47,6 +48,7 @@ class Folder:
     name: str
     exists: bool
     generic: bool
+    temporary: bool = False
 
 
 class Folders:
@@ -60,10 +62,10 @@ class Folders:
                 or not folder.is_absolute()):
             return Folder('', folder.name, False, True)
         key = folder_key(path)
-        generic = (key == self.filters.home or folder.parent == folder
-                   or self.filters.excluded_reason(path, key) is not None
+        excluded = self.filters.excluded_reason(path, key)
+        generic = (key == self.filters.home or folder.parent == folder or excluded is not None
                    or _is_chat_folder(path))
-        return Folder(key, folder.name, folder.is_dir(), generic)
+        return Folder(key, folder.name, folder.is_dir(), generic, excluded == 'temp')
 
 
 def chat_folder(chat: Chat, *, blind: bool) -> str:
@@ -95,8 +97,11 @@ def group_by_facts(inventory: Inventory, apps: AppProjects | None = None, *,
         elif chat.error:
             result.not_sorted[chat.id] = chat.error
             continue
-        elif not chat.card.first:
+        elif folder.generic and not chat.card.first:
             result.not_sorted[chat.id] = 'no_user_excerpt'
+            continue
+        elif folder.temporary:
+            result.not_sorted[chat.id] = 'temp_folder'
             continue
         elif folder.generic:
             result.not_sorted[chat.id] = 'shared_or_unassigned_folder'

@@ -13,6 +13,7 @@ from typing import Callable, Iterator
 from mc import agent_runtime, locations, transform_sandbox
 from mc.codex_projects_scan import _rollouts
 from mc.codex_threads import CodexThread, read_threads
+from mc.helper_chat_openings import is_helper_opening
 from mc.project_compose_cache import ComposeCache
 from mc.project_compose_cards import ChatCard, ScanCancelled, read_card
 from mc.project_import_scan import encode_claude_path, is_agent_worktree
@@ -160,6 +161,8 @@ def inventory(*, claude_root: Path | None = None, codex_root: Path | None = None
         thread = threads.get(source.id) if source.engine == 'codex' else None
         if card.excluded:
             result.excluded[card.excluded] += 1
+        elif card.first and is_helper_opening(card.first[0]):
+            result.excluded['helper'] += 1
         else:
             result.chats[source.key] = Chat(source.key, source.engine, card, thread.cwd if thread else '', error)
         completed += 1
