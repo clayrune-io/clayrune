@@ -8,6 +8,11 @@
 - Both histories skip Windows system folders. Codex import skips empty dated chat folders, including ones with only the empty `work` and `outputs` folders that Codex creates.
 - The import window fits short lists. For long lists, the list scrolls while Add and the read-only note stay visible.
 
+## [2026-12-29] - Centralize file location defaults (MC-1320)
+
+- The server and its tools share workspace, operator home, and data root resolution. Existing paths and overrides stay in effect.
+- Pytest redirects automatic project creation to a temporary folder before collection and guards the operator's default workspace against writes.
+
 ## [2026-12-29] - "Send to new chat" appears in the phone app (MC-1310)
 
 - A waiting message now shows its **Send to new chat** button in the Android app. The app's reads were refused as if an agent had made them, so the button never appeared there.

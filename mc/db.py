@@ -17,11 +17,12 @@ The DB file lives at ``<data_root>/data/mc.db`` — in ``data/``, never
 ``data/projects/`` — so ``load_projects()`` never globs it as a project.
 """
 
-import os
 import sqlite3
 import threading
 from contextlib import contextmanager
 from pathlib import Path
+
+from mc import locations
 
 _local = threading.local()
 _db_path = None
@@ -34,9 +35,7 @@ def _resolve_default_path():
     else the current working directory. Callers in server.py pass the resolved
     path explicitly via init(); this is only the standalone/test fallback.
     """
-    root = os.environ.get('MC_DATA_DIR')
-    base = Path(root) if root else Path.cwd()
-    return base / 'data' / 'mc.db'
+    return locations.source_data_root(default=None) / 'data' / 'mc.db'
 
 
 # ── Connection management ────────────────────────────────────────────────────

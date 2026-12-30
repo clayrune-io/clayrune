@@ -76,6 +76,7 @@ from email.utils import make_msgid
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from mc import locations
 from mc import question_channel_retention as retention
 from mc import question_send_failure as send_failure
 from mc import state
@@ -648,7 +649,7 @@ def _handle_reply(subject: str, body: str, *, message_id: str = "",
 # for programmatic matching. It does share the same credentials, so there is
 # still only one secret.
 
-_CREDS = Path.home() / ".clayrune" / "night-mail.json"
+_CREDS = locations.legacy_clayrune_home() / "night-mail.json"
 _IMAP_HOST = "imap.gmail.com"
 
 

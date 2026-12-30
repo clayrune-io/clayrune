@@ -36,6 +36,7 @@ from typing import Any, Callable
 
 from flask import Blueprint, Response, jsonify, request
 
+from mc import locations
 import mc.skills as _skills
 import mc.agent_runtime as _agent_runtime
 from mc import characters as _chars_mod
@@ -867,7 +868,7 @@ def _seed_ideas_workspace() -> bool:
                   "claimed it", flush=True)
         return False
 
-    base = Path(state.CONFIG.get('auto_workspace_base') or str(Path.home() / 'MissionControl'))
+    base = locations.projects_folder(state.CONFIG.get('auto_workspace_base'))
     workspace = base / pid
     try:
         workspace.mkdir(parents=True, exist_ok=True)
@@ -921,12 +922,12 @@ def _seed_onboarding_project() -> bool:
         return False
 
     # Auto-assign a workspace folder so the agent can dispatch immediately.
-    base = Path(state.CONFIG.get('auto_workspace_base') or str(Path.home() / 'MissionControl'))
+    base = locations.projects_folder(state.CONFIG.get('auto_workspace_base'))
     workspace = base / 'clayrune'
     try:
         workspace.mkdir(parents=True, exist_ok=True)
-    except Exception:
-        pass
+    except Exception as e:
+        _log(f"[guide] creating onboarding workspace failed: {e}", flush=True)
 
     # Seed README + AGENT_RULES so the dispatched agent acts as the help desk
     # with concrete pointers to the install's docs. We only write these files
@@ -940,10 +941,10 @@ def _seed_onboarding_project() -> bool:
         rules_path = workspace / 'AGENT_RULES.md'
         if not rules_path.exists():
             rules_path.write_text(_clayrune_agent_rules(mc_root), encoding='utf-8')
-    except Exception:
+    except Exception as e:
         # Seeding files is best-effort — the project still works without them,
         # the agent will just be generic instead of help-desk-themed.
-        pass
+        _log(f"[guide] seeding onboarding workspace files failed: {e}", flush=True)
 
     ts = now_iso()
     project = {
@@ -1158,7 +1159,7 @@ def brainstorm_transfer(project_id):
                 folder = str(dest.get('folder') or '').strip()
                 description = str(dest.get('description') or '').strip()
                 if not folder:
-                    base = Path(state.CONFIG.get('auto_workspace_base') or str(Path.home() / 'MissionControl'))
+                    base = locations.projects_folder(state.CONFIG.get('auto_workspace_base'))
                     base.mkdir(parents=True, exist_ok=True)
                     candidate = base / new_id
                     n = 1

@@ -23,6 +23,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -76,15 +77,13 @@ from codex_mcp_fixture import codex_mcp_cli  # noqa: E402,F401
 # and the numbered-dir/retention behaviour is unchanged.
 if not os.environ.get("PYTEST_DEBUG_TEMPROOT"):
     import hashlib as _hashlib
-    import tempfile as _tempfile
     _tag = _hashlib.sha1(str(_REPO_ROOT).encode()).hexdigest()[:10]
-    _temproot = Path(_tempfile.gettempdir()) / f"clayrune-pytest-{_tag}"
+    _temproot = Path(tempfile.gettempdir()) / f"clayrune-pytest-{_tag}"
     _temproot.mkdir(parents=True, exist_ok=True)
     os.environ["PYTEST_DEBUG_TEMPROOT"] = str(_temproot)
 
 # ── ~/.clayrune is LIVE operator state; the suite gets its own (MC-965) ──────
-# `mc.secrets_store.clayrune_home()` is the one resolution every reader in
-# `mc/` funnels through, and it already honours CLAYRUNE_HOME. Without this,
+# The operator-state resolver in mc.locations honours CLAYRUNE_HOME. Without it,
 # measured 2026-09-22 with MC_LIVE_STATE_TRACE_READS=1, 60 reads across 15 test
 # modules went to the operator's real dir — 52 of them to
 # `incognito_sessions.json`, which the RUNNING Clayrune appends to every time a
@@ -96,6 +95,11 @@ os.environ.setdefault(
     "CLAYRUNE_HOME",
     str(Path(os.environ["PYTEST_DEBUG_TEMPROOT"]) / "clayrune-home"))
 Path(os.environ["CLAYRUNE_HOME"]).mkdir(parents=True, exist_ok=True)
+
+# Set the workspace fallback before collection. It stays in effect after a
+# server reload or CONFIG replacement, and is inherited by test subprocesses.
+_test_projects = tempfile.TemporaryDirectory(prefix="clayrune-test-projects-")
+os.environ["MC_TEST_PROJECTS_DIR"] = _test_projects.name
 
 # ── the whole session runs against a THROWAWAY data root (MC-965) ───────────
 # `server.py` binds CONFIG_PATH, DATA_DIR, SCHEDULES_PATH, the delegation

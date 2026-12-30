@@ -69,6 +69,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Generator, Iterable, Optional
 
+from mc import locations
 from mc.atomic_json import write_json_atomic
 
 PROTECTED = ('MEMORY.md', 'MEMORY_ARCHIVE.md')
@@ -99,10 +100,7 @@ def _say(msg: str) -> None:
 
 
 def _clayrune_home() -> Path:
-    """The operator-state directory, through the one resolver every reader in
-    mc/ uses. It honours CLAYRUNE_HOME, which is how tests/conftest.py keeps the
-    whole suite out of the real one. The restore markers and the job's state
-    file live here. Imported late for the same reason as in _say."""
+    """Restore markers and scheduled-run state honor CLAYRUNE_HOME."""
     from mc.secrets_store import clayrune_home
     return clayrune_home()
 
@@ -110,7 +108,7 @@ def _clayrune_home() -> Path:
 # ── the snapshot code (shared with tools/memory-snapshot.py) ─────────────────
 
 def default_root() -> Path:
-    return Path.home() / '.clayrune' / 'memory-snapshots'
+    return locations.legacy_clayrune_home() / 'memory-snapshots'
 
 
 def sha256(p) -> str:
@@ -286,7 +284,7 @@ def _is_within(child: Path, parent: Path) -> bool:
 def _forbidden_roots() -> list[Path]:
     """The repo and data/projects/, plus whatever server.py wired (its own data
     root can differ from the repo's when MC_DATA_DIR is set)."""
-    data_root = Path(os.environ.get('MC_DATA_DIR') or _REPO_ROOT)
+    data_root = locations.source_data_root(_REPO_ROOT)
     return [_REPO_ROOT, data_root / 'data' / 'projects', *_extra_forbidden]
 
 

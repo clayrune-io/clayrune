@@ -37,16 +37,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from mc import locations
 from mc.provider_env_scope import claude_child_env
 
 
 # ── Paths ────────────────────────────────────────────────────────────────────
 
-def _home() -> Path:
-    return Path(os.environ.get('USERPROFILE') or os.environ.get('HOME') or str(Path.home()))
-
-
-INSTALLS_ROOT = _home() / '.clayrune' / 'mcp_installs'
+INSTALLS_ROOT = locations.legacy_clayrune_home(locations.profile_home()) / 'mcp_installs'
 
 # Cache for the security_scan output — keyed by install_dir.sha so a re-preview
 # of the same commit doesn't re-spend Claude tokens.

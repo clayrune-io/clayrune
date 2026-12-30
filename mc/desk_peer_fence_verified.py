@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 import json
-import os
 import sys
 from pathlib import Path
 
+from mc import locations
 from mc.agent_log_file import transaction
 from mc.atomic_json import read_text_with_retry, write_json_atomic
 from mc.claude_cli_min_version import Version
@@ -16,12 +16,7 @@ FILENAME = 'desk_peer_fence_verified.json'
 
 
 def path() -> Path:
-    root = os.environ.get('MC_DATA_DIR')
-    if root:
-        return Path(root) / 'data' / FILENAME
-    if getattr(sys, 'frozen', False):
-        return Path(os.environ.get('APPDATA', str(Path.home()))) / 'MissionControl' / 'data' / FILENAME
-    return Path(__file__).resolve().parents[1] / 'data' / FILENAME
+    return locations.data_root() / 'data' / FILENAME
 
 
 def version_text(version: Version) -> str:

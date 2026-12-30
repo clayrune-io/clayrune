@@ -52,6 +52,7 @@ import concurrent.futures
 import contextlib
 import functools
 from collections import deque
+from mc import locations
 from mc import codex_key_billing as _codex_key  # docs/CODEX_KEY_BILLING_SPEC.md: subscription or API key
 from mc import codex_run_error as _codex_run_error  # MC-1147: rollout error as the failure summary
 from mc import test_run_detection as _test_run_detection
@@ -767,7 +768,7 @@ def _ensure_incognito_project():
         create_record = True
     except (OSError, ValueError) as e:
         _log(f"[incognito] project record read failed: {e}")
-    base = Path(state.CONFIG.get('auto_workspace_base') or str(Path.home() / 'MissionControl'))
+    base = locations.projects_folder(state.CONFIG.get('auto_workspace_base'))
     workspace = base / '_incognito'
     try:
         workspace.mkdir(parents=True, exist_ok=True)

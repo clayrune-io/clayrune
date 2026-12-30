@@ -11,6 +11,8 @@ from pathlib import Path
 from tempfile import gettempdir
 from typing import Iterable
 
+from mc import locations
+
 MAX_CANDIDATES = 300
 _SKIP_REASONS = ('missing', 'registered', 'worktree', 'install_dir', 'home_or_root', 'no_cwd',
                  'clayrune_data', 'temp', 'claude_working', 'system_dir')
@@ -55,7 +57,7 @@ class FolderFilters:
         self.app_dir = None if allow_install_dir else app_dir
         claude_app = _claude_app_home(home)
         excluded = {
-            home / '.clayrune': 'clayrune_data',
+            locations.legacy_clayrune_home(home): 'clayrune_data',
             Path(gettempdir()): 'temp',
             claude_app / 'scratch-workspaces': 'claude_working',
             claude_app / 'local-agent-mode-sessions': 'claude_working',
@@ -63,8 +65,7 @@ class FolderFilters:
         if sys.platform == 'win32' and (system_root := os.environ.get('SystemRoot')):
             excluded[Path(system_root)] = 'system_dir'
         if os.environ.get('CLAYRUNE_HOME'):
-            from mc.secrets_store import clayrune_home
-            excluded[clayrune_home()] = 'clayrune_data'
+            excluded[locations.clayrune_home()] = 'clayrune_data'
         self._excluded = {
             Path(path): reason
             for root, reason in excluded.items()

@@ -33,6 +33,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from mc import locations
 from mc.core import _log
 
 WARN_DAYS = 10
@@ -148,7 +149,7 @@ def notice(now: Optional[datetime] = None) -> Optional[Dict[str, Any]]:
 
 
 def _mail_paused() -> bool:
-    return (Path.home() / '.clayrune' / 'mail_paused').exists()
+    return (locations.legacy_clayrune_home() / 'mail_paused').exists()
 
 
 def _deliver(expires_at: str, subject: str, body: str, sender) -> bool:

@@ -83,6 +83,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
+from mc import locations
 from mc import totp as _totp
 from mc.core import _harden_secret_perms, _log, now_iso
 
@@ -132,14 +133,8 @@ MIN_REDACTABLE_LEN = 6
 
 
 def clayrune_home() -> Path:
-    """``~/.clayrune`` — the operator-state dir, deliberately outside the repo."""
-    override = os.environ.get('CLAYRUNE_HOME')
-    if override:
-        return Path(override)
-    home = (os.environ.get('USERPROFILE')
-            or os.environ.get('HOME')
-            or str(Path.home()))
-    return Path(home) / '.clayrune'
+    """The operator-state directory, deliberately outside the repo."""
+    return locations.clayrune_home()
 
 
 def store_path() -> Path:

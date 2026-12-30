@@ -43,9 +43,13 @@ from email.utils import make_msgid
 from pathlib import Path
 
 # Support both direct script execution and file-based imports by callers/tests.
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+_SCRIPT_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(_SCRIPT_DIR.parents[1]))
+sys.path.insert(0, str(_SCRIPT_DIR))
 
-CONFIG_PATH = Path.home() / ".clayrune" / "night-mail.json"
+from mc import locations  # noqa: E402
+
+CONFIG_PATH = locations.legacy_clayrune_home() / "night-mail.json"
 # No default recipient: the address is this operator's, not the project's.
 # Set "to" in ~/.clayrune/night-mail.json (or NIGHT_MAIL_TO), else we fall back
 # to "user" (mail yourself), else --to is required.
@@ -202,23 +206,7 @@ def build_message(subject: str, body: str, user: str, to_addr: str, *,
 
 
 def _clayrune_home() -> Path:
-    """Operator-state dir for the sender ledger.
-
-    Same rule as ``mc.secrets_store.clayrune_home()`` (the source of truth):
-    ``CLAYRUNE_HOME`` if set and non-empty, else ``~/.clayrune``. Replicated
-    rather than imported because this is a standalone script run with
-    ``tools/night-review`` (not the repo root) on ``sys.path``. tests/conftest.py
-    (MC-965) sets CLAYRUNE_HOME for the whole suite; before this the ledger
-    ignored it and every pytest run appended ``refused`` rows to the
-    operator's real ``~/.clayrune/sent_mail.log``.
-    """
-    override = os.environ.get("CLAYRUNE_HOME")
-    if override:
-        return Path(override)
-    home = (os.environ.get("USERPROFILE")
-            or os.environ.get("HOME")
-            or str(Path.home()))
-    return Path(home) / ".clayrune"
+    return locations.clayrune_home()
 
 
 def main() -> int:
@@ -253,7 +241,7 @@ def main() -> int:
     # CLAYRUNE_HOME says (the override is honoured as well): a pause that
     # silently stopped working because the state dir moved would put mail
     # back in Ron's inbox.
-    _kill_homes = (Path(_os.path.expanduser("~")) / ".clayrune", _home)
+    _kill_homes = (locations.legacy_clayrune_home(Path(_os.path.expanduser("~"))), _home)
 
     # KILL SWITCH (2026-09-10). Touch ~/.clayrune/mail_paused and every sender
     # stops, whatever called it. Added after Ron's inbox kept filling through

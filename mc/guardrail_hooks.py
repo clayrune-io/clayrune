@@ -48,6 +48,7 @@ import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from mc import locations
 from mc.hook_command_shell import POWERSHELL_INLINE, quote_hook_tokens
 
 # {vendor: filename under ~/.clayrune/hooks/} — Codex is deliberately absent,
@@ -78,10 +79,7 @@ def clayrune_home() -> Path:
     MC_DATA_DIR (app.py `_start_flask`), so on merge this would have removed
     the guard from every packaged install.
     """
-    data_dir = os.environ.get('MC_DATA_DIR')
-    if data_dir:
-        return Path(data_dir) / '.clayrune'
-    return Path.home() / '.clayrune'
+    return locations.hook_home()
 
 
 def hooks_dir(clayrune_home_dir: Optional[Path] = None) -> Path:

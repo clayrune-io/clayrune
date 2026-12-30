@@ -30,6 +30,8 @@ import threading
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from mc import locations
+
 # Version 1 could persist a failed read as an empty scan result. Version 3 adds
 # the presented-document records (mc/documents_presented.py) to the hits.
 SCHEMA_VERSION = 3
@@ -53,7 +55,7 @@ def _log(msg: str) -> None:
 
 
 def cache_path() -> Path:
-    return CACHE_FILE if CACHE_FILE is not None else Path.home() / '.clayrune' / 'doc_write_cache.json'
+    return CACHE_FILE if CACHE_FILE is not None else locations.legacy_clayrune_home() / 'doc_write_cache.json'
 
 
 def _valid_hits(hits: Any) -> bool:
