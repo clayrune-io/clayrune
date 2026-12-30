@@ -29,7 +29,7 @@ export function renderProjectCatalog(projects, filter) {
   const shown = projects.filter((project) => isShown(project, filter));
   if (!shown.length) return '';
   return `<section class="ci-catalog" aria-label="Other projects from the Codex app">
-    <h3>Other projects from the Codex app</h3>
+    <h3>Other projects from the Codex app (${shown.length})</h3>
     <ul class="ci-catalog-list" tabindex="0" aria-label="Codex app project statuses">${shown.map((project) => `
       <li class="ci-catalog-row">
         <div class="ci-catalog-info">

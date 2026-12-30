@@ -1,7 +1,7 @@
 .ci-catalog { margin-top: 10px; }
 .ci-catalog h3 { margin: 0 0 5px; font-size: 12px; color: var(--text); }
 .ci-catalog-list {
-  max-height: 136px;
+  max-height: 156px; /* a partly visible row shows that the list scrolls */
   overflow-y: auto;
   margin: 0;
   padding: 0;
