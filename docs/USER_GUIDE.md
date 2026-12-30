@@ -204,6 +204,8 @@ says where the chat went and where its earlier files are.
 Codex chats in **Chats** use the desktop app's project, title and recent
 activity when available. Background reviews and helper runs are excluded from
 the imported history. Chats you started in Clayrune keep their project and title.
+For a home folder, a temporary folder or a drive root added to a Codex project,
+Clayrune counts the chats that Codex explicitly assigns to that project.
 
 If a project from your apps is not in the list, search for its name or open
 **Don't see a project?** to see why. It may already be in Clayrune, or it may be kept

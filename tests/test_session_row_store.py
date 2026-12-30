@@ -185,6 +185,20 @@ def test_rows_from_other_parser_code_are_not_used(rig, monkeypatch):
     assert len(rig.opened) == 1
 
 
+@pytest.mark.parametrize('current,previous', session_row_store._CLAUDE_PARSER_COMPATIBILITY.items())
+def test_codex_import_update_loads_rows_from_the_previous_claude_parser(rig, monkeypatch, current, previous):
+    rig.write('a', 'existing words')
+    rig.rows()
+    rig.flush()
+    stored = json.loads(rig.store_path.read_text(encoding='utf-8'))
+    stored['parser'] = previous
+    rig.store_path.write_text(json.dumps(stored), encoding='utf-8')
+    rig.restart()
+    monkeypatch.setattr(session_row_store, 'parser_fingerprint', lambda module: current)
+    monkeypatch.setattr(art, '_ROW_PARSER', session_row_store.claude_parser_fingerprint(art))
+    assert rig.rows() == {'a': 'existing words'} and rig.opened == []
+
+
 def test_the_parser_fingerprint_follows_the_source(tmp_path):
     source = tmp_path / 'm.py'
     source.write_text('A = 1', encoding='utf-8')

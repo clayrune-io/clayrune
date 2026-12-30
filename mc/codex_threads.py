@@ -1,14 +1,13 @@
-"""Decode the Codex thread index from a copied database."""
+"""Read metadata from the Codex thread index."""
 from __future__ import annotations
 
 import math
 import re
 import sqlite3
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
-
-from mc.codex_sqlite_snapshot import open_snapshot
 
 _DATABASE_RE = re.compile(r'state_(\d+)\.sqlite')
 
@@ -54,8 +53,14 @@ def _recency(ms: object, seconds: object) -> float:
     return 0
 
 
-def read_thread_database(database: Path, report: Callable[[str], None]) -> dict[str, CodexThread]:
-    with open_snapshot(database) as db:
+def read_thread_database(database: Path, report: Callable[[str], None], *,
+                         thread_id: str | None = None) -> dict[str, CodexThread]:
+    # Match the original reader: use an existing WAL index or open an immutable
+    # view so SQLite does not need to create sidecars beside Codex's database.
+    in_use = all(database.with_name(database.name + suffix).exists() for suffix in ('-wal', '-shm'))
+    uri = f'{database.resolve().as_uri()}?mode=ro' + ('' if in_use else '&immutable=1')
+    with closing(sqlite3.connect(uri, uri=True, timeout=1)) as db:
+        db.execute('BEGIN')
         columns = {row[1] for row in db.execute('PRAGMA table_info(threads)')}
         if not {'id', 'cwd'} <= columns:
             raise sqlite3.DatabaseError('older thread schema without id and cwd')
@@ -67,9 +72,13 @@ def read_thread_database(database: Path, report: Callable[[str], None]) -> dict[
             (f'substr({column}, 1, 4000)' if column in wanted[:3] else column)
             if column in columns else 'NULL' for column in wanted
         )
-        rows = db.execute(f'SELECT id, cwd, {selected} FROM threads').fetchall()
+        scope = '' if thread_id is None else ' WHERE id = ?'
+        params = () if thread_id is None else (thread_id,)
+        rows = db.execute(f'SELECT id, cwd, {selected} FROM threads{scope}', params).fetchall()
         edge_columns = {row[1] for row in db.execute('PRAGMA table_info(thread_spawn_edges)')}
-        children = ({row[0] for row in db.execute('SELECT child_thread_id FROM thread_spawn_edges')}
+        edge_scope = '' if thread_id is None else ' WHERE child_thread_id = ?'
+        children = ({row[0] for row in db.execute(
+            f'SELECT child_thread_id FROM thread_spawn_edges{edge_scope}', params)}
                     if 'child_thread_id' in edge_columns else set())
     threads = {
         thread_id: CodexThread(

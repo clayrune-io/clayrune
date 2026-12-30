@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Codex chats use the desktop app’s project assignments, titles and order. The project import scan leaves out background reviews and helper runs.
+- Codex chat lists stay responsive while Codex writes to its history. Home, temporary and drive-root folders no longer pull unrelated chats into a project.
 
 ## [2026-12-30] - Clayrune starts when a package is missing
 

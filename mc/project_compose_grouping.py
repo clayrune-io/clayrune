@@ -7,11 +7,9 @@ from pathlib import Path
 
 from mc.codex_app_projects import AppProjects
 from mc.codex_project_membership import ProjectMembership
-from mc.codex_projects_scan import _is_chat_folder
-from mc.media_path_safety import has_network_or_device_prefix
 from mc.project_compose_inventory import Chat, Inventory
 from mc.project_compose_redaction import excerpt
-from mc.project_import_scan import FolderFilters, folder_key
+from mc.project_import_scan import FolderFilters
 
 
 @dataclass(frozen=True)
@@ -59,14 +57,10 @@ class Folders:
 
     def _describe(self, path: str) -> Folder:
         folder = Path(path)
-        if (not path or '\x00' in path or has_network_or_device_prefix(path)
-                or not folder.is_absolute()):
+        key, reason = self.filters.grouping_folder(path)
+        if not key:
             return Folder('', folder.name, False, True)
-        key = folder_key(path)
-        excluded = self.filters.excluded_reason(path, key)
-        generic = (key == self.filters.home or folder.parent == folder or excluded is not None
-                   or _is_chat_folder(path))
-        return Folder(key, folder.name, folder.is_dir(), generic, excluded == 'temp')
+        return Folder(key, folder.name, folder.is_dir(), reason is not None, reason == 'temp')
 
 
 def chat_folder(chat: Chat, *, blind: bool) -> str:
@@ -80,7 +74,7 @@ def group_by_facts(inventory: Inventory, apps: AppProjects | None = None, *,
     folders = folders or Folders()
     result = Composition()
     apps = AppProjects() if blind or apps is None else apps
-    membership = ProjectMembership(apps)
+    membership = ProjectMembership(apps, filters=folders.filters)
 
     buckets: dict[tuple[str, str], list[Chat]] = {}
     for chat in sorted(inventory.chats.values(), key=lambda item: item.id):

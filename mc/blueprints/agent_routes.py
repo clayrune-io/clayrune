@@ -14794,7 +14794,8 @@ def agent_send(project_id):
         if not tpath:
             return jsonify({'error': 'original conversation not found'}), 404
         cwd, recorded_id = _agent_runtime._codex_read_meta(tpath)
-        if recorded_id != native_id or not _agent_runtime.codex_chat_in_project(cwd, recorded_id, pp):
+        if recorded_id != native_id or not _agent_runtime.codex_chat_in_project(
+                cwd, recorded_id, pp, rollout=tpath):
             return jsonify({'error': 'original conversation not found'}), 404
         with get_manager(project_id).lock:
             owner = next((sid for sid, s in list(agent_sessions.items())
@@ -17865,7 +17866,7 @@ def resolve_transcript_messages(p, claude_session_id, provider='claude'):
             return {'error': 'transcript not found'}, 404
         cwd, native_id = _agent_runtime._codex_read_meta(f)
         if native_id != claude_session_id or not _agent_runtime.codex_chat_in_project(
-                cwd, native_id, p.get('project_path', '')):
+                cwd, native_id, p.get('project_path', ''), rollout=f):
             return {'error': 'transcript not found'}, 404
         try:
             native_turns = runtime.extract_chat_turns(f)  # pyright: ignore[reportAttributeAccessIssue]

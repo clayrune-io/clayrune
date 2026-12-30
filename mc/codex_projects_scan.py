@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator
@@ -12,14 +11,7 @@ from mc.codex_project_membership import (
     ProjectMembership, desktop_title, first_desktop_opening, is_codex_helper_opening, recorded_exclusion,
 )
 from mc.project_import_about import clip_title
-from mc.project_import_scan import ContinuedChat, FolderFilters, ScanHistory, folder_key
-
-
-def _is_chat_folder(cwd: str) -> bool:
-    """`Codex/<date>/<slug>`: what the app makes for a chat started outside a project."""
-    date_dir = Path(os.path.abspath(cwd)).parent
-    return (os.path.normcase(date_dir.parent.name) == os.path.normcase('Codex')
-            and re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', date_dir.name) is not None)
+from mc.project_import_scan import ContinuedChat, FolderFilters, ScanHistory, folder_key, is_codex_chat_folder
 
 
 def _is_empty(cwd: str) -> bool:
@@ -82,7 +74,7 @@ def scan_history(filters: FolderFilters, *, codex_home: Path | None = None,
     folders: dict[str, _FolderSessions] = {}
     root = codex_home if codex_home is not None else _CODEX_HOME
     catalog = catalog if catalog is not None else read_catalog(root.parent)
-    membership = ProjectMembership(catalog.apps)
+    membership = ProjectMembership(catalog.apps, filters=filters)
 
     def folder_for(cwd: str, timestamp: float) -> tuple[str, _FolderSessions]:
         key = membership.key(cwd)
@@ -94,7 +86,7 @@ def scan_history(filters: FolderFilters, *, codex_home: Path | None = None,
         started = original if isinstance(original, str) else ''
         native_id = meta.get('id') or meta.get('session_id')
         thread_id = native_id if isinstance(native_id, str) else ''
-        thread = catalog.threads.get(thread_id)
+        thread = catalog.thread_for(thread_id, timestamp)
         cwd = membership.listing_folder(thread_id, thread, started)
         if not Path(cwd).is_absolute():
             history.skipped['no_cwd'] += 1
@@ -122,7 +114,7 @@ def scan_history(filters: FolderFilters, *, codex_home: Path | None = None,
 
     for key, folder in folders.items():
         reason = filters.skip_reason(folder.cwd, key)
-        chat = _is_chat_folder(folder.cwd)
+        chat = is_codex_chat_folder(folder.cwd)
         if reason is None and chat and _is_empty(folder.cwd):
             reason = 'codex_empty_chat'
         if reason is None and chat and folder.moved_to and filters.skip_reason(

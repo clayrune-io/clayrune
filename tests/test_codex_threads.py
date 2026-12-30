@@ -1,14 +1,16 @@
 """A Codex chat that was moved into a project belongs to that project (MC-1319)."""
 from __future__ import annotations
 
+import shutil
 import sqlite3
 from contextlib import closing
 
 import pytest
 
-from mc import agent_runtime, codex_threads
+from mc import agent_runtime, codex_project_catalog, codex_projects_scan, codex_threads
 from mc.codex_project_catalog import read_catalog
 from mc.project_import_about import short_title
+from mc.project_import_scan import FolderFilters, folder_key
 from tests.test_claude_projects_scan import _transcript
 from tests.test_codex_projects_scan import _rollout, homes  # noqa: F401
 from tests.test_desktop_app_projects import _database, _local, _register
@@ -113,16 +115,35 @@ def test_reading_threads_writes_nothing_and_survives_odd_databases(tmp_path):
     assert read_catalog(codex).threads == {'bare': codex_threads.CodexThread('/bare', '')}
 
 
-def test_catalog_refreshes_when_only_wal_changes(tmp_path, monkeypatch):
-    snapshots = []
-    original = codex_threads.open_snapshot
+def test_list_lookup_and_import_do_not_copy_thread_database(client, homes, moved, monkeypatch):
+    chat, project = moved
+    copyfile = shutil.copyfile
 
-    def copy(path):
-        snapshots.append(path)
-        return original(path)
+    def copy(source, dest, **kwargs):
+        assert not source.name.startswith('state_5.sqlite')
+        return copyfile(source, dest, **kwargs)
 
-    monkeypatch.setattr(codex_threads, 'open_snapshot', copy)
+    monkeypatch.setattr(shutil, 'copyfile', copy)
+    runtime = agent_runtime.get_runtime('codex')
+    assert [row['session_id'] for row in runtime.list_sessions(str(project))] == ['fork']
+    assert agent_runtime.codex_chat_in_project(str(chat), 'fork', str(project))
+    [candidate] = client.get('/api/claude-import/scan').get_json()['candidates']
+    assert candidate['session_count'] == 1
+
+
+def test_catalog_limits_bulk_reads_while_wal_changes(tmp_path, monkeypatch):
+    now = 100.0
+    monkeypatch.setattr(codex_project_catalog, 'monotonic', lambda: now)
+    reads = []
+    original = codex_project_catalog.read_thread_database
+
+    def read(database, report, *, thread_id=None):
+        reads.append(thread_id)
+        return original(database, report, thread_id=thread_id)
+
+    monkeypatch.setattr(codex_project_catalog, 'read_thread_database', read)
     database = tmp_path / 'state_5.sqlite'
+    wal = tmp_path / 'state_5.sqlite-wal'
     with closing(sqlite3.connect(database)) as db:
         db.execute('PRAGMA journal_mode=WAL')
         db.execute('CREATE TABLE threads (id TEXT, cwd TEXT, name TEXT)')
@@ -130,14 +151,75 @@ def test_catalog_refreshes_when_only_wal_changes(tmp_path, monkeypatch):
         db.commit()
         first_mtime = database.stat().st_mtime_ns
         assert read_catalog(tmp_path).threads['a'].title == 'Original'
-        assert read_catalog(tmp_path).threads['a'].title == 'Original'
-        assert snapshots == [database]
-        db.execute("UPDATE threads SET name='New title', cwd='/second' WHERE id='a'")
+        for now in (101.0, 130.0, 159.0):
+            size = wal.stat().st_size
+            db.execute("UPDATE threads SET name=?, cwd='/second' WHERE id='a'", (str(now),))
+            db.commit()
+            assert wal.stat().st_size > size
+            assert database.stat().st_mtime_ns == first_mtime
+            assert read_catalog(tmp_path).threads['a'].title == 'Original'
+        assert reads == [None]
+        now = 160.0
+        refreshed = read_catalog(tmp_path).threads['a']
+        assert (refreshed.title, refreshed.cwd) == ('159.0', '/second')
+        assert reads == [None, None]
+
+
+def test_new_rollout_looks_up_only_its_missing_thread(homes, moved, monkeypatch):
+    chat, project = moved
+    now = 100.0
+    monkeypatch.setattr(codex_project_catalog, 'monotonic', lambda: now)
+    monkeypatch.setattr(codex_project_catalog, 'time', lambda: 1_800_001_000)
+    reads = []
+    original = codex_project_catalog.read_thread_database
+
+    def read(database, report, *, thread_id=None):
+        reads.append(thread_id)
+        return original(database, report, thread_id=thread_id)
+
+    monkeypatch.setattr(codex_project_catalog, 'read_thread_database', read)
+    catalog = read_catalog(homes.codex.parent)
+    assert catalog.thread_for('old-unindexed', 1_800_000_000) is None
+    rollout = _rollout(homes.codex, chat, sid='fresh', timestamp=1_800_001_005)
+    assert not agent_runtime.codex_chat_in_project(str(chat), 'fresh', str(project), rollout=rollout)
+    assert not agent_runtime.codex_chat_in_project(str(chat), 'fresh', str(project), rollout=rollout)
+    assert reads == [None, 'fresh']
+
+    database = homes.codex.parent / 'state_5.sqlite'
+    with closing(sqlite3.connect(database)) as db:
+        db.execute('PRAGMA journal_mode=WAL')
+        db.execute("INSERT INTO threads VALUES ('fresh', ?, 'New chat', '', '')", (str(project),))
         db.commit()
-        assert database.stat().st_mtime_ns == first_mtime
-        assert read_catalog(tmp_path).threads['a'].title == 'New title'
-        assert read_catalog(tmp_path).threads['a'].cwd == '/second'
-        assert snapshots == [database, database]
+        now += 2
+        runtime = agent_runtime.get_runtime('codex')
+        assert [row['session_id'] for row in runtime.list_sessions(str(project))] == ['fresh', 'fork']
+        assert agent_runtime.codex_chat_in_project(str(chat), 'fresh', str(project), rollout=rollout)
+        scan = codex_projects_scan.scan_history(FolderFilters(), codex_home=homes.codex)
+        assert scan.folders[folder_key(str(project))].session_count == 2
+        assert reads == [None, 'fresh', 'fresh']
+
+
+@pytest.mark.parametrize('generic', ['home', 'temp', 'drive'])
+def test_generic_second_root_requires_assignment(client, homes, tmp_path, generic):
+    project = tmp_path / 'workshop'
+    project.mkdir()
+    root = {'home': homes.home, 'temp': homes.temp, 'drive': homes.home.anchor}[generic]
+    local = _local(('Workshop', project))
+    local['id-0']['rootPaths'].append(str(root))
+    # The app's separate project for the generic folder has been removed.
+    assignments = {'assigned': {'projectId': 'id-0', 'projectKind': 'local'}}
+    _database(homes.codex.parent, ('local-projects', local), ('thread-project-assignments', assignments))
+    for thread in ('assigned', 'loose'):
+        _rollout(homes.codex, root, sid=thread)
+    _threads(homes.codex.parent, ('assigned', str(root), 'Assigned', '', ''),
+             ('loose', str(root), 'Loose', '', ''))
+
+    runtime = agent_runtime.get_runtime('codex')
+    assert [row['session_id'] for row in runtime.list_sessions(str(project))] == ['assigned']
+    assert agent_runtime.codex_chat_in_project(str(root), 'assigned', str(project))
+    assert not agent_runtime.codex_chat_in_project(str(root), 'loose', str(project))
+    [candidate] = client.get('/api/claude-import/scan').get_json()['candidates']
+    assert (candidate['name'], candidate['session_count']) == ('Workshop', 1)
 
 
 @pytest.mark.parametrize(('text', 'title'), [

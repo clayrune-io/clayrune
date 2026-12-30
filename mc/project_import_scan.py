@@ -12,6 +12,7 @@ from tempfile import gettempdir
 from typing import Iterable, Mapping
 
 from mc import locations
+from mc.media_path_safety import has_network_or_device_prefix
 
 MAX_CANDIDATES = 300
 _SKIP_REASONS = ('missing', 'registered', 'worktree', 'install_dir', 'home_or_root', 'no_cwd',
@@ -36,6 +37,13 @@ def is_agent_worktree(path: str) -> bool:
     """Match a Clayrune agent worktree anywhere in either path spelling."""
     parts = re.split(r'[\\/]+', path.lower())
     return ('.clayrune', 'agents') in zip(parts, parts[1:])
+
+
+def is_codex_chat_folder(path: str) -> bool:
+    """`Codex/<date>/<slug>`: the folder created for a chat outside a project."""
+    date_dir = Path(os.path.abspath(path)).parent
+    return (os.path.normcase(date_dir.parent.name) == os.path.normcase('Codex')
+            and re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', date_dir.name) is not None)
 
 
 def claude_app_home(home: Path) -> Path:
@@ -84,6 +92,21 @@ class FolderFilters:
             if original.is_relative_to(root) or resolved.is_relative_to(root):
                 return reason
         return None
+
+    def grouping_folder(self, path: str) -> tuple[str, str | None]:
+        """Return a folder key and the reason it is unsuitable for folder grouping."""
+        folder = Path(path)
+        if (not path or '\x00' in path or has_network_or_device_prefix(path)
+                or not folder.is_absolute()):
+            return '', 'invalid'
+        key = folder_key(path)
+        reason = self.excluded_reason(path, key)
+        if reason is None:
+            if key == self.home or folder.parent == folder:
+                reason = 'home_or_root'
+            elif is_codex_chat_folder(path):
+                reason = 'chat_folder'
+        return key, reason
 
     def skip_reason(self, path: str, key: str) -> str | None:
         from mc.core import path_is_within

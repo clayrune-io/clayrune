@@ -183,3 +183,20 @@ def parser_fingerprint(*modules: Any) -> str:
             stat = os.stat(sys.executable)
             digest.update(f'{stat.st_mtime_ns}:{stat.st_size}'.encode())
     return digest.hexdigest()
+
+
+# MC-1319 changed Codex listing code in agent_runtime.py while leaving the
+# Claude row parser identical to 53099739. Reuse the preceding source cache
+# only for these audited bytes (LF and CRLF). Other builds keep their normal
+# fingerprint, so a later parser change will still discard old rows.
+_CLAUDE_PARSER_COMPATIBILITY = {
+    'ec239e3298b33bfd1a86fa7588b5eab07aabddf082e8de4abf29646daea717b9':
+        '09ce786b45f1e72f05d097c51762848315f47b3ec71016957a6d107f3056ad93',
+    '88a372addff81ce539eb6e67105264945f2cea57bb0b696fe7744d7c3d14e1b4':
+        '05474640982ece81f9a433206ae22ece57a5115b3410e0b4a8cb1e27ae66ff58',
+}
+
+
+def claude_parser_fingerprint(module: Any) -> str:
+    actual = parser_fingerprint(module)
+    return _CLAUDE_PARSER_COMPATIBILITY.get(actual, actual)

@@ -14,20 +14,24 @@ from mc.codex_threads import CodexThread, _plain
 from mc.core import _log
 from mc.helper_chat_openings import is_helper_opening
 from mc.project_import_about import title_text
-from mc.project_import_scan import folder_key
+from mc.project_import_scan import FolderFilters, folder_key
 
 _REVIEW_OPENING = 'The following is the Codex agent history added since your last approval'
 
 
 class ProjectMembership:
-    def __init__(self, apps: AppProjects):
+    def __init__(self, apps: AppProjects, *, filters: FolderFilters | None = None):
+        filters = filters or FolderFilters()
         self.projects = {p.project_id: p for p in apps.local if p.project_id}
         self.assignments = apps.assignments
         self.key = lru_cache(maxsize=8192)(folder_key)
+        self._grouping_folder = lru_cache(maxsize=8192)(filters.grouping_folder)
         self.by_root: dict[str, set[str]] = {}
         for project in self.projects.values():
             for root in project.roots or (project.path,):
-                self.by_root.setdefault(self.key(_plain(root)), set()).add(project.project_id)
+                key, reason = self._grouping_folder(_plain(root))
+                if reason is None:
+                    self.by_root.setdefault(key, set()).add(project.project_id)
 
     def project_for(self, thread_id: str, key: str) -> AppProject | None:
         """Preserve the specific assignment even when two projects share a root."""
@@ -41,7 +45,10 @@ class ProjectMembership:
 
     def listing_folder(self, thread_id: str, thread: CodexThread | None, original: str) -> str:
         current = thread.cwd if thread is not None and thread.cwd else original
-        project = self.project_for(thread_id, self.key(current) if current else '')
+        key = self.key(current) if current else ''
+        if key in self.by_root and self._grouping_folder(current)[1] is not None:
+            key = ''
+        project = self.project_for(thread_id, key)
         return _plain(project.path) if project is not None else current
 
 

@@ -244,7 +244,7 @@ def _codex_chats(project: Path) -> Iterator[tuple[Path, Callable[[Collection], N
                 or runtime.is_transcript_incognito(thread)):
             continue
         local_cwd = cwd if cwd and _local_path(cwd) is not None else None
-        if runtime.codex_chat_in_project(local_cwd, thread, str(project)):
+        if runtime.codex_chat_in_project(local_cwd, thread, str(project), rollout=path):
             seen.add(thread)
             yield path, partial(_codex_replies, path=path, cwd=local_cwd or '', thread=thread)
 

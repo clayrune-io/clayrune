@@ -2055,7 +2055,7 @@ _SESSION_ROW_STORE = _session_row_store.RowStore(
     owner_ids_fn=_row_owner_ids,
     parser_fn=lambda: _ROW_PARSER)
 _incognito_registry.on_marked(_SESSION_ROW_STORE.forget)
-_ROW_PARSER = _session_row_store.parser_fingerprint(sys.modules[__name__])
+_ROW_PARSER = _session_row_store.claude_parser_fingerprint(sys.modules[__name__])
 
 
 def start_session_row_store() -> None:
@@ -7373,15 +7373,20 @@ def _codex_same_path(a: Optional[str], b: Optional[str]) -> bool:
     return ra == rb
 
 
-def codex_chat_in_project(cwd: Optional[str], thread_id: Optional[str], project_path: Optional[str]) -> bool:
+def codex_chat_in_project(cwd: Optional[str], thread_id: Optional[str], project_path: Optional[str], *,
+                          rollout: Path | None = None) -> bool:
     """Authorize lookup from the original workspace or the current listing folder."""
     if _codex_same_path(cwd, project_path):
         return True
     if not thread_id or not project_path:
         return False
     catalog = _read_codex_catalog(_CODEX_HOME.parent)
+    thread = catalog.threads.get(thread_id)
+    if thread is None:
+        mtime = read_codex_rollout_meta(rollout)[0] if rollout is not None else None
+        thread = catalog.thread_for(thread_id, mtime)
     membership = _codex_membership.ProjectMembership(catalog.apps)
-    folder = membership.listing_folder(thread_id, catalog.threads.get(thread_id), cwd or '')
+    folder = membership.listing_folder(thread_id, thread, cwd or '')
     return bool(folder) and membership.key(folder) == membership.key(project_path)
 
 
@@ -9437,7 +9442,7 @@ class CodexRuntime(AgentRuntime):
         for f in reversed(matches):
             cwd, thread_id = _codex_read_meta(f)
             any_readable_cwd |= bool(cwd)
-            if codex_chat_in_project(cwd, thread_id, project_path):
+            if codex_chat_in_project(cwd, thread_id, project_path, rollout=f):
                 return f
         return matches[-1] if not any_readable_cwd else None
 
@@ -9469,7 +9474,7 @@ class CodexRuntime(AgentRuntime):
             thread_id = meta.get('id') or meta.get('session_id')
             if not isinstance(thread_id, str):
                 continue
-            thread = catalog.threads.get(thread_id)
+            thread = catalog.thread_for(thread_id, mtime)
             original = meta.get('cwd')
             cwd = original if isinstance(original, str) else ''
             if thread_id in owned:
