@@ -1,6 +1,7 @@
 import { newFeed } from './agent-timeline-feed.js';
 import { listThreads } from './agent-timeline-cards.js';
 import { TimelinePane } from './agent-timeline-thread.js';
+import { nameRailThreads } from './rail-threads.js';
 
 const preference = 'mc_conversation_view';
 const recent = 'mc_timeline_seen:';
@@ -223,6 +224,7 @@ class AgentTimeline extends HTMLElement {
   // The list beside a wide timeline highlights the chat being read.
   markRow() {
     const { state } = this;
+    nameRailThreads(state, this.closest('.agent-3pane')?.querySelector('.agent-rail-list'));
     const rows = [...this.closest('.agent-3pane')?.querySelectorAll('.agent-rail-list .conv-row:not(.channel-row)') || []];
     const topic = state.topics.find(topic => topic.id === (state.threads.get(state.detail)?.sid || state.mainId));
     const shown = topic && (rows.find(row => row.dataset.csid && row.dataset.csid === topic.native_id)

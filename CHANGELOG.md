@@ -10,6 +10,7 @@
 - Long thread names are shortened with an ellipsis. They no longer make Main scroll sideways on a phone or push the open thread's buttons out of a narrow window.
 - On a wide window, the view opens by default beside the chat list, starting with the project's lead. Selecting an agent opens their Main chat, and selecting one of their chats opens its thread. Scheduled and other automatic runs open in their own chat. **New conversation** still opens the blank composer.
 - A project window too narrow for both shows Main or the thread, with Back between them. In a maximized window, the Ask Claydo button no longer covers **Send**.
+- On a wide window, the chat list beside this view is shorter: one line per thread, with the same name as its card and Main chat first. Scheduled runs and chats other agents started, unless you replied in them, are folded under **Automatic runs**. A row's buttons appear when you point at it or reach it with the keyboard. Classic and the phone lists are unchanged.
 
 ## [2026-12-29] - One timeline per agent (MC-1327)
 

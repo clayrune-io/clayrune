@@ -42,7 +42,7 @@ function nameOf(row) {
     return [text(row, '.rail-topic-title'), text(row, '.rail-topic-meta')].filter(Boolean).join(', ');
   }
   // The title is the name's own text; its dot and icons are elements.
-  const title = [...(row.querySelector('.conv-name')?.childNodes || [])]
+  const title = text(row, '.conv-label') || [...(row.querySelector('.conv-name')?.childNodes || [])]
     .filter(n => n.nodeType === Node.TEXT_NODE).map(n => n.textContent).join('').trim();
   const channel = row.matches('.channel-row');
   return [

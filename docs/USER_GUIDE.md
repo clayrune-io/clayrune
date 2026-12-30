@@ -631,6 +631,10 @@ the asset cache. No Windows registry change or provider re-login is needed.
     its thread. Automatic runs open in their own chat. If the project window is too
     narrow for Main and a thread together, it shows one at a time; maximize it to
     see both.
+  - In **Channel**, the list shows one line per thread, with the same name as its card
+    and Main chat first. **Automatic runs** folds away scheduled runs and chats other
+    agents started, unless you have replied in them. It says when one is working or
+    waiting for you. Point at a row, or reach it with the keyboard, for its buttons.
   - Main is the agent's ongoing chat. Its messages share the feed with one card per
     other thread. Thread cards move to the bottom when they get a new message.
     **New since you left** marks new activity in Main. Cards show the latest speaker

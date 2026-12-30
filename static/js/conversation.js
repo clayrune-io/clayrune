@@ -19,6 +19,7 @@ import { chatEngineFields, chatModelControl, noteEngineSwitch } from './chat-eng
 import { noteLeadChatOpened } from './lead-checkin-settings.js';
 import { chatListSnapshot } from './project-chat-cache.js';
 import { pinNewestLeadChat, railCharacterFromRef } from './rail-project-lead.js';
+import { railFoldHTML, railSlim, railThreads, railTime, railTitle } from './rail-threads.js';
 import { voiceChatHTML } from './voice-chat.js';
 import { projectChatCueHTML, projectIdentityAttrs } from './project-chat-identity.js';
 import { closeTimeline, openDefaultTimeline, openTimeline, renameTimeline, resetTimeline, showPlainChat, timelineAgent, timelineEnabled,
@@ -981,7 +982,7 @@ function _desktopPanelHTML(p, activeSessionId, mainClass, mainInner) {
   const _railStyle = (_railW >= 200 && _railW <= 560) ? ` style="width:${_railW}px"` : '';
   try { _ensureThreadsCss(); } catch (e) {}  // never let a board bug break the panel render
   return `<div class="agent-panel agent-3pane">
-    <div class="agent-rail"${_railStyle}>
+    <div class="agent-rail${railSlim() ? ' rail-slim' : ''}"${_railStyle}>
       <button class="conv-newbtn agent-rail-new" onclick="newAgentTab('${window.jsAttr(p.id)}')">&#43; New conversation</button>
       ${activeSessionId ? `<button class="agent-rail-crossproj-btn" onclick="toggleCrossProjectPicker('${window.jsAttr(p.id)}')" title="Open a conversation from another project beside this one">&#8646; View another project's chat beside this&hellip;</button>` : ''}
       ${_crossProjectPickerOpen[p.id] ? `<div class="agent-rail-crossproj-panel">${_crossProjectPickerHTML(p)}</div>` : ''}
@@ -2647,6 +2648,7 @@ function mobileUserConversationsHTML(p, convos, opts) {
   // split-view affordance below needs it, so recompute from the shared source
   // (bare `mobileMode` threw ReferenceError, aborting the whole rail render).
   const mobileMode = (typeof isMobileChatList === 'function') ? isMobileChatList() : window.innerWidth <= 960;
+  const slim = railSlim();
   const hidden = _hiddenConvSet(p.id);
   const live = _liveConvStates(p);
   // The currently-open conversation (desktop 3-pane rail) gets a white card;
@@ -2694,7 +2696,7 @@ function mobileUserConversationsHTML(p, convos, opts) {
   const childrenByRoot = new Map();
   const ordered = [];
   for (const c of _rankOrdered) {
-    const isWorker = !!c.spawned_by_session_id;
+    const isWorker = !!c.spawned_by_session_id && !opts?.slim;   // threads are one flat list
     const root = isWorker ? _topAncestor(c) : c;
     if (root !== c) {
       if (!childrenByRoot.has(root)) childrenByRoot.set(root, []);
@@ -2710,7 +2712,8 @@ function mobileUserConversationsHTML(p, convos, opts) {
     const isHidden = hidden.has(hideKey);
     // Steward threads carry the raw "[Steward cycle] …" task as their label — ugly
     // and unrecognisable. Render a clean, identifiable name instead.
-    const label = _isStewardConvo(c)
+    const threadName = railTitle(p.id, c);
+    const label = threadName ? esc(threadName) : _isStewardConvo(c)
       ? esc('🧭 Steward' + (c.steward_objective ? ' — ' + String(c.steward_objective).split('\n')[0].slice(0, 60) : ''))
       : esc((_convTitle(c) || '(empty conversation)').substring(0, 90));
     const liveSt = c._cachedChat ? null : _convLiveState(live, c);
@@ -2732,7 +2735,8 @@ function mobileUserConversationsHTML(p, convos, opts) {
     // the row answers both "what is this about?" and "where did it get to?".
     const _recent = _convRecent(c);
     // Raw parts: the row escapes `meta` once where it is emitted (conv-sub below).
-    const meta = [c.ts_relative || '', c.turns ? `${c.turns} turn${c.turns !== 1 ? 's' : ''}` : '',
+    const when = railTime(c.ts_relative);
+    const meta = slim ? '' : [when, c.turns ? `${c.turns} turn${c.turns !== 1 ? 's' : ''}` : '',
                   _recent ? _recent.slice(0, 70) : ''].filter(Boolean).join(' · ');
     const incIcon = _convIsIncognito(c)
       ? '<span class="conv-inc-icon" title="Incognito — off the record: kept as a chat you can reopen, never read by memory">&#x1F576;&#xFE0F;</span>'
@@ -2788,15 +2792,15 @@ function mobileUserConversationsHTML(p, convos, opts) {
       : '';
     const action = c._cachedChat ? 'aria-disabled="true" data-cached-chat' :
       `onclick="openConversation('${window.jsAttr(p.id)}','${esc(csid)}','${esc(mcsid)}',${c.live ? 'true' : 'false'})"`;
-    return `<div class="conv-row ${isChild ? 'conv-row-child' : ''} ${isHidden ? 'conv-hidden' : ''}${liveSt ? ' conv-live-' + liveSt : ''}${isActive ? ' active' : ''}" data-search="${esc(_convSearchText(c))}" data-csid="${esc(csid || '')}" data-mcsid="${esc(mcsid || '')}" data-ts-relative="${esc(c.ts_relative || '')}" data-rest-status="${esc(stt)}" ${action} title="${esc(c.label || '')}">
+    return `<div class="conv-row ${isChild ? 'conv-row-child' : ''} ${isHidden ? 'conv-hidden' : ''}${liveSt ? ' conv-live-' + liveSt : ''}${isActive ? ' active' : ''}" data-search="${esc(`${threadName.toLowerCase()} ${_convSearchText(c)}`.trim())}" data-csid="${esc(csid || '')}" data-mcsid="${esc(mcsid || '')}" data-ts-relative="${esc(when)}" data-rest-status="${esc(stt)}" ${action} title="${slim ? label : esc(c.label || '')}">
       ${face}
       <div class="conv-main">
         <div class="conv-top">
-          <span class="conv-name" dir="auto">${dot}${window.autoTriggerMarkHTML?.(c) || ''}${incIcon}${label}</span>
-          <span class="conv-time">${badge || esc(c.ts_relative || '')}</span>
+          <span class="conv-name" dir="auto">${dot}${window.autoTriggerMarkHTML?.(c) || ''}${incIcon}<span class="conv-label">${label}</span></span>
+          <span class="conv-time">${badge || esc(when)}</span>
         </div>
-        <div class="conv-bot"><span class="conv-sub">${
-          _cWho ? `<span class="conv-who">${esc(_cWho)}</span>` : ''}${offRecordTag}${readonlyTag}${esc(meta)}</span></div>
+        ${opts?.slim && !offRecordTag && !readonlyTag ? '' : `<div class="conv-bot"><span class="conv-sub">${
+          _cWho ? `<span class="conv-who">${esc(_cWho)}</span>` : ''}${offRecordTag}${readonlyTag}${esc(meta)}</span></div>`}
       </div>
       ${c._cachedChat ? '' : memoryBtn + splitBtn + hideBtn}
     </div>`;
@@ -2831,6 +2835,7 @@ function mobileUserConversationsHTML(p, convos, opts) {
     : '';
   return `<div class="conv-list-header"><span class="conv-list-title">Conversations</span><span class="conv-list-count">${convos.length}</span></div>
     <div class="conv-list">${rows}</div>
+    ${opts?.slim ? railFoldHTML(opts.slim, c => _renderConvRow(c, false)) : ''}
     ${toggle}`;
 }
 
@@ -2995,7 +3000,7 @@ function _channelRowHTML(p, r, inRoom, expanded) {
   } else if (r.liveState && r.liveState.state === 'waiting') {
     right = `<span class="conv-live-badge waiting">Waiting for you</span>`;
   } else {
-    right = esc(r.tsRelative || '');
+    right = esc(railTime(r.tsRelative));
   }
   const search = `${name} ${role}`.toLowerCase();
   // "Has helpers out" — a count suffices (§7: subagents aren't addressable,
@@ -3012,7 +3017,7 @@ function _channelRowHTML(p, r, inRoom, expanded) {
     ? `<button class="conv-unhire" onclick="event.stopPropagation();unhireFromProject('${window.jsAttr(p.id)}','${window.jsAttr(r.key)}','${window.jsAttr(ch.agent_name || ch.display_name || ch.name || '')}')"
         title="Remove from this project — conversation history stays" aria-label="Remove from project">&#10005;</button>`
     : '';
-  return `<div class="conv-row channel-row${expanded ? ' expanded' : ''}" data-search="${esc(search)}" data-char-key="${esc(r.key)}" data-project-id="${esc(p.id)}" data-ts-relative="${esc(r.tsRelative || '')}"
+  return `<div class="conv-row channel-row${expanded ? ' expanded' : ''}" data-search="${esc(search)}" data-char-key="${esc(r.key)}" data-project-id="${esc(p.id)}" data-ts-relative="${esc(railTime(r.tsRelative))}"
       aria-expanded="${expanded ? 'true' : 'false'}"
       onclick="toggleChannelPerson('${window.jsAttr(p.id)}','${esc(r.key)}')" title="${name}${ch.deleted ? ' (persona since deleted)' : ''}">
     <span class="conv-face">${face}</span>
@@ -3022,7 +3027,7 @@ function _channelRowHTML(p, r, inRoom, expanded) {
         ${helpers}${unhire}
         <span class="conv-time">${right}</span>
       </div>
-      <div class="conv-bot"><span class="conv-sub">${role}</span></div>
+      ${railSlim() && role.toLowerCase() === name.toLowerCase() ? '' : `<div class="conv-bot"><span class="conv-sub">${role}</span></div>`}
     </div>
   </div>`;
 }
@@ -3092,13 +3097,15 @@ function _railChannelHTML(p) {
     // and honour the per-project reveal toggle that undoes it.
     const _hiddenKeys = _hiddenConvSet(p.id);
     const _all = _userInitiatedConvos(p.id, true).filter(c => _convCharKey(c) === r.key && !_isNoiseConvoRow(c, { channel: true }));
-    const _hiddenHere = _all.filter(c => _hiddenKeys.has(_convHideKey(c)));
-    const convos = _showHiddenConvos[p.id] ? _all : _all.filter(c => !_hiddenKeys.has(_convHideKey(c)));
+    const _shown = c => !_hiddenKeys.has(_convHideKey(c));
+    const threads = railSlim() ? railThreads(p.id, r.key, _all, _shown, _showHiddenConvos[p.id]) : null;
+    const _hiddenHere = threads ? threads.hiddenPool : _all.filter(c => !_shown(c));
+    const convos = threads ? threads.threads : _showHiddenConvos[p.id] ? _all : _all.filter(_shown);
     // Rendered whenever this person has ANY chat at all, hidden ones included —
     // otherwise a persona whose every chat is hidden collapses to "no
     // conversations yet" with no toggle left to bring them back.
-    const list = (convos.length || _hiddenHere.length)
-      ? mobileUserConversationsHTML(p, convos, { listKey: p.id + '|ch|' + r.key, hiddenPool: _hiddenHere })
+    const list = (convos.length || _hiddenHere.length || threads?.slim.folded.length)
+      ? mobileUserConversationsHTML(p, convos, { listKey: p.id + '|ch|' + r.key, hiddenPool: _hiddenHere, slim: threads?.slim })
       : railEmptyStateHTML(p.id, `<div class="agent-rail-empty">No conversations with ${who} yet.</div>`);
     return rowHTML + `<div class="channel-expanded">${list}</div>`;
   };
