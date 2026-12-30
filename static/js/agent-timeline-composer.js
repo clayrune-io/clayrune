@@ -1,3 +1,4 @@
+import { boxHTML, hasFiles, paintBox, withFiles } from './agent-timeline-box.js';
 import { reconcilePending } from './agent-timeline-feed.js';
 
 const growsWithText = CSS.supports('field-sizing', 'content');
@@ -5,11 +6,9 @@ const composers = new WeakMap();
 let echoId = 0;
 export const timelineComposerFor = textarea => composers.get(textarea);
 
-export function composerHTML(placeholder) {
-  return `<form class="timeline-composer"><div class="timeline-input">
-    <textarea rows="1" aria-label="${esc(placeholder)}" placeholder="${esc(placeholder)}"></textarea>
-    <button type="submit" aria-label="Send message">↑</button>
-  </div><p data-send-error role="status" hidden></p></form>`;
+export function composerHTML(id, placeholder) {
+  return `<form class="timeline-composer">${boxHTML(id, placeholder)}
+    <p data-send-error role="status" hidden></p></form>`;
 }
 
 export class TimelineComposer {
@@ -20,8 +19,6 @@ export class TimelineComposer {
     this.view = view;
     this.main = main;
     this.sent = sent;
-    const draftKey = main ? 'main' : view.sid || 'new';
-    this.input.id = `timeline-draft-${encodeURIComponent(JSON.stringify([state.project, state.agent, draftKey]))}`;
     this.input.dataset.project = state.project;
     this.input.value = view.draft || '';
     composers.set(this.input, this);
@@ -55,7 +52,9 @@ export class TimelineComposer {
 
   paint() {
     const { form, input, view } = this;
-    form.querySelector('[type="submit"]').disabled = !this.available || !view.draft?.trim() || !!view.sending;
+    form.querySelector('[type="submit"]').disabled =
+      !this.available || !(view.draft?.trim() || hasFiles(input.id)) || !!view.sending;
+    paintBox(form, input.id);
     input.readOnly = !!view.sending;
     if (!growsWithText) {
       input.style.height = 'auto';
@@ -67,15 +66,16 @@ export class TimelineComposer {
   }
 
   async send(quickReply = '') {
-    const { state, view, main } = this;
+    const { state, view, main, input } = this;
     const message = (quickReply || view.draft || '').trim();
-    if (!this.available || !message || view.sending) return;
+    const attach = !quickReply && hasFiles(input.id);
+    if (!this.available || !(message || attach) || view.sending) return;
     const topic = this.topic;
     const fresh = !main && !view.sid;
     const dispatch = main || fresh;
     const body = dispatch
-      ? { task: message, character: state.agent, source: 'ui', conversation: main ? 'main' : 'thread' }
-      : { message, session_id: topic.session, require_existing: true, send_mode: 'queue' };
+      ? { character: state.agent, source: 'ui', conversation: main ? 'main' : 'thread' }
+      : { session_id: topic.session, require_existing: true, send_mode: 'queue' };
     if (main) body.main_id = quickReply ? state.mainId : view.expected ?? state.mainId;
     if (!dispatch && topic.provider === 'codex' && topic.native_id === topic.session) {
       Object.assign(body, { provider: topic.provider, provider_session_id: topic.native_id });
@@ -83,7 +83,12 @@ export class TimelineComposer {
     view.sending = true;
     view.sendError = '';
     this.paint();
+    let files;
     try {
+      if (attach) files = await withFiles(input.id, message);
+      const text = files?.text ?? message;
+      body[dispatch ? 'task' : 'message'] = text;
+      if (!quickReply && message) body.typed = window.mcTyped?.take(input);
       const at = Date.now() / 1000;
       const url = `${window.API_BASE || ''}/api/project/${encodeURIComponent(state.project)}/agent/${dispatch ? 'dispatch' : 'send'}`;
       const res = await fetch(url, {
@@ -97,7 +102,7 @@ export class TimelineComposer {
       const session = data.session_id || topic?.session;
       view.pending.push({
         id: `pending:${++echoId}`, session, topic_id: session,
-        text: message.replace(/\r\n/g, '\n'), time: data.timeline_send_at ?? at, who: 'human',
+        text: text.replace(/\r\n/g, '\n'), time: data.timeline_send_at ?? at, who: 'human',
         timeline_send_at: data.timeline_send_at,
         waiting_message_id: data.waiting_message_id,
         delivery: data.queued || data.route === 'queue' ? 'Waiting for its turn' : 'Sent',
@@ -106,16 +111,19 @@ export class TimelineComposer {
       if (!quickReply) {
         view.draft = '';
         view.expected = undefined;
-        delete textareaValues[this.input.id];
+        delete textareaValues[input.id];
       }
+      files?.done();
+      files = undefined;
       view.reading = null;
       view.sending = false;
       this.sent({ session, fresh, message, at });
     } catch (error) {
       view.sendError = error.message;
+      files?.back();
     } finally {
       view.sending = false;
-      const mounted = document.getElementById(this.input.id);
+      const mounted = document.getElementById(input.id);
       if (mounted) {
         mounted.value = view.draft || '';
         timelineComposerFor(mounted)?.paint();

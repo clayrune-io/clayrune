@@ -260,9 +260,16 @@ mc-agent-timeline button {
   resize: none;
 }
 
-.timeline-composer .qr-row { margin-bottom: 0; min-width: 0; }
+.timeline-composer textarea::placeholder {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
-.timeline-input button {
+.timeline-composer .qr-row { margin-bottom: 0; min-width: 0; }
+.timeline-composer [data-files]:empty { display: none; }
+
+.timeline-input .timeline-send {
   flex: 0 0 42px;
   height: 42px;
   border: 1px solid var(--accent);
@@ -270,6 +277,17 @@ mc-agent-timeline button {
   background: var(--accent-dim);
   color: var(--text);
   font-size: 21px;
+}
+
+@media (min-width: 961px) {
+  .timeline-input .btn-composer-plus, .timeline-input .btn-emoji, .timeline-input .btn-mic {
+    flex: 0 0 36px; height: 36px; border: 0; background: transparent; color: var(--text-dim); font-size: 20px;
+  }
+  .timeline-input .btn-mic.recording { background: #e85a4a; }
+  .has-detail .timeline-composer { padding-inline: 12px; }
+  .has-detail .timeline-input { gap: 4px; }
+  .has-detail .timeline-input textarea { padding-inline: 6px; }
+  .has-detail .timeline-input :is(.btn-composer-plus, .btn-emoji, .btn-mic) { flex-basis: 30px; }
 }
 
 mc-agent-timeline button:disabled { opacity: .55; cursor: default; }

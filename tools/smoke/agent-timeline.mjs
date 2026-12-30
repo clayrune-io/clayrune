@@ -41,7 +41,7 @@ try {
     const page = await browser.newPage({ ...(phone ? devices['Pixel 7'] : {}), viewport: { width, height: 915 } });
     const errors = [], posts = [], sent = [];
     let timelineGets = 0, reject = false, arrivals = 0, showReceipts = false, waiting = false, moved = false;
-    let startedThread = false, mainExists = true;
+    let startedThread = false, mainExists = true, uploads = false;
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', route => {
       const url = new URL(route.request().url());
@@ -60,6 +60,10 @@ try {
       const asset = assets[path];
       if (asset) return route.fulfill({ contentType: asset[0], body: asset[1] });
       const json = (value, status = 200) => route.fulfill({ json: value, status });
+      if (path === '/api/agent/upload-image') {
+        const name = route.request().postData().includes('main.png') ? 'main.png' : 'thread.png';
+        return uploads ? json({ ok: true, path: `/smoke/uploads/${name}` }) : json({ error: 'disk full' }, 500);
+      }
       if (path === '/assets/claydo-idle.webp') return route.fulfill({ contentType: 'image/webp', body: mascot });
       if (path === '/api/serve-image') return route.fulfill({ contentType: 'image/png', body: image });
       if (path === '/api/projects') return json([project]);
@@ -159,6 +163,7 @@ try {
     const thread = panel.getByRole('region', { name: 'Thread', exact: true });
     await main.getByText('The Mac download still opens.').waitFor();
     await main.getByText('New since you left').waitFor();
+    assert.equal(await panel.locator('.timeline-topics, .timeline-chip').count(), 0);
     assert.equal(await main.getByText('1 new', { exact: true }).count(), 0);
     assert.equal(await panel.evaluate(el => el.scrollWidth - el.clientWidth), 0);
     if (phone && process.argv[2]) await page.screenshot({ path: process.argv[2], scale: 'css' });
@@ -169,10 +174,13 @@ try {
     assert.ok(await mainBox.evaluate(el => el.offsetHeight) > oneRow + 30);
     await page.evaluate(pid => window.refreshModalById(pid), project.id);
     assert.equal(await mainBox.inputValue(), 'First line\nSecond line\nThird line');
+    await mainBox.fill('one');
+    assert.equal(await mainBox.evaluate(el => el.offsetHeight), oneRow);
     await mainBox.fill(sentText);
     await main.getByRole('button', { name: '1 thread waiting for you' }).click();
     const threadBox = thread.getByRole('textbox', { name: 'Reply in this thread' });
     await thread.getByText('When should the release go out?').waitFor();
+    assert.ok(await threadBox.evaluate(el => el.offsetHeight) <= 46, 'the empty thread box is one row');
     await thread.locator('img.agent-img-ok').waitFor();
     await thread.locator('.mermaid-block svg').waitFor();
     assert.equal(await thread.locator('.hl-bold').first().textContent(), 'release checklist');
@@ -251,13 +259,16 @@ try {
     assert.equal(await directory.locator('.timeline-card').count(), 1);
     await directory.getByRole('button', { name: 'Back to Main' }).click();
     await main.getByRole('button', { name: 'New thread' }).click();
-    await threadBox.fill('Check the build artifacts');
+    await threadBox.pressSequentially('Check the build artifacts');
     const prior = posts.length;
     assert.equal(startedThread, false);
     await thread.getByRole('button', { name: 'Send message' }).click();
     await thread.locator('.timeline-message-text').getByText('Check the build artifacts').waitFor();
     assert.equal(posts.length, prior + 1);
-    assert.deepEqual(posts.at(-1), { task: 'Check the build artifacts', character: 'global:elm', source: 'ui', conversation: 'thread' });
+    assert.deepEqual(posts.at(-1), {
+      task: 'Check the build artifacts', character: 'global:elm', source: 'ui', conversation: 'thread',
+      typed: { pasted: [] },
+    });
     await thread.getByRole('button', { name: 'Back to Main' }).click();
     mainExists = false;
     await main.getByText('The Mac download still opens.').waitFor({ state: 'detached' });
@@ -265,11 +276,79 @@ try {
     await main.getByRole('button', { name: 'Send message' }).click();
     await main.locator('.timeline-message-text').getByText('Start a new Main chat', { exact: true }).waitFor();
     assert.equal(posts.at(-1).main_id, '');
+
+    const mainId = await mainBox.getAttribute('id');
+    assert.match(mainId, /^timeline-draft-/);
+    await main.getByRole('button', { name: 'Insert emoji', exact: true }).click();
+    await page.locator('.chat-emoji-pop .cep-cell').first().click();
+    assert.match(await mainBox.inputValue(), /\S/);
+    await page.keyboard.press('Escape');
+    await mainBox.fill('');
+    await main.getByTitle(/^Voice dictation/).waitFor();
+    assert.equal(await main.getByRole('button', { name: 'Take a photo' }).count(), phone ? 1 : 0);
+    const attachment = name => ({ name, mimeType: 'image/png', buffer: image });
+    const chooser = page.waitForEvent('filechooser');
+    await main.getByRole('button', { name: 'Attach files', exact: true }).click();
+    await (await chooser).setFiles(attachment('main.png'));
+    const preview = '.agent-image-preview';
+    await main.locator(preview).waitFor();
+    await main.locator('.create-preview-remove').click();
+    await main.locator(preview).waitFor({ state: 'detached' });
+    await main.locator('input[type=file]').first().setInputFiles(attachment('main.png'));
+    await main.locator(preview).waitFor();
+    await main.getByRole('button', { name: /Windows startup/ }).click();
+    await threadBox.waitFor();
+    const threadId = await threadBox.getAttribute('id');
+    assert.match(threadId, /^timeline-draft-/);
+    assert.notEqual(threadId, mainId);
+    assert.equal(await thread.locator(preview).count(), 0);
+    await thread.getByRole('button', { name: 'Insert emoji', exact: true }).waitFor();
+    await thread.getByTitle(/^Voice dictation/).waitFor();
+    assert.equal(await thread.getByRole('button', { name: 'Take a photo' }).count(), phone ? 1 : 0);
+    await thread.locator('input[type=file]').first().setInputFiles(attachment('thread.png'));
+    await thread.locator(preview).waitFor();
+    await threadBox.pressSequentially('Check this image');
+    const beforeUpload = posts.length;
+    await thread.getByRole('button', { name: 'Send message' }).click();
+    await thread.locator('[data-send-error]').getByText('The server did not take "thread.png": disk full.').waitFor();
+    assert.equal(posts.length, beforeUpload);
+    assert.equal(await threadBox.inputValue(), 'Check this image');
+    await thread.locator(preview).waitFor();
+    uploads = true;
+    await thread.getByRole('button', { name: 'Send message' }).click();
+    await thread.locator(preview).waitFor({ state: 'detached' });
+    await thread.getByText('Check this image', { exact: true }).waitFor();
+    assert.equal(await threadBox.inputValue(), '');
+    assert.deepEqual(posts.at(-1), {
+      message: 'Check this image\n\n[Screenshot: /smoke/uploads/thread.png]', session_id: 'installer',
+      require_existing: true, send_mode: 'queue', typed: { pasted: [] },
+    });
+    await thread.getByRole('button', { name: 'Back to Main' }).click();
+    await main.locator(preview).waitFor();
+    assert.equal(await mainBox.inputValue(), '');
+    assert.equal(await mainBox.getAttribute('id'), mainId);
+    uploads = false;
+    await mainBox.fill('Main with a file');
+    const afterThread = posts.length;
+    await main.getByRole('button', { name: 'Send message' }).click();
+    await main.locator('[data-send-error]').getByText('The server did not take "main.png": disk full.').waitFor();
+    assert.equal(posts.length, afterThread);
+    assert.equal(await mainBox.inputValue(), 'Main with a file');
+    await main.locator(preview).waitFor();
+    uploads = true;
+    await mainBox.fill('');
+    await main.getByRole('button', { name: 'Send message' }).click();
+    await main.locator(preview).waitFor({ state: 'detached' });
+    await page.waitForFunction(() => !document.querySelector('.timeline-main textarea')?.readOnly);
+    assert.deepEqual(posts.at(-1), {
+      task: '[Screenshot: /smoke/uploads/main.png]', character: 'global:elm',
+      source: 'ui', conversation: 'main', main_id: 'main',
+    });
     await main.getByRole('button', { name: 'Back to chats' }).click();
     await panel.waitFor({ state: 'detached' });
     if (phone) await page.locator('.conv-row').first().waitFor();
     assert.deepEqual(errors, []);
-    console.log(`PASS ${width}px: Classic, Main, card activity, unread, draft isolation, working notes Back, receipt and refusal, quick reply, Split Send, directory, new thread`);
+    console.log(`PASS ${width}px: Classic, Main, cards, Back, draft and file isolation, upload retry, typed provenance, quick reply, Split Send, directory, new thread`);
     await page.close();
   }
 } finally {

@@ -206,7 +206,7 @@ class AgentTimeline extends HTMLElement {
       view.sid = session;
       state.threads.set(session, view);
       state.threads.delete('new');
-      const title = message.trim().replace(/\s+/g, ' ').slice(0, 60);
+      const title = message.trim().replace(/\s+/g, ' ').slice(0, 60) || 'New thread';
       const topic = { id: session, session, title, time: at, working: true, waiting: false, live: true, native_id: '' };
       state.topics.push(topic);
       const card = { ...topic, id: `thread:${session}`, kind: 'thread', topic_id: session, message_count: 1,

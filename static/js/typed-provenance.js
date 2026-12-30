@@ -7,7 +7,7 @@
 // It fails closed. Every edit is checked against the value the last edit left;
 // text that appeared any other way (a restored draft, a quick reply, a form
 // answer, undo) makes the message "unknown" and nothing is vouched for.
-const COMPOSER = /^(?:agent-followup-|agent-task-|continue-msg-)/;
+const COMPOSER = /^(?:agent-followup-|agent-task-|continue-msg-|timeline-draft-)/;
 const TYPED = new Set(['insertText', 'insertLineBreak', 'insertParagraph',
   'insertCompositionText', 'insertFromComposition', 'insertReplacementText']);
 const PASTED = new Set(['insertFromPaste', 'insertFromDrop', 'insertFromYank',

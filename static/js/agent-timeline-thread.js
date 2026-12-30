@@ -1,8 +1,9 @@
+import { draftId } from './agent-timeline-box.js';
 import { composerHTML, TimelineComposer } from './agent-timeline-composer.js';
 import { FeedView, loadFeed, messageHTML } from './agent-timeline-feed.js';
 import { mountSplitSend } from './split-send.js';
 
-function panelHTML(state, main, topic) {
+function panelHTML(state, view, main, topic) {
   const title = main ? state.name : topic?.title || 'New thread';
   const placeholder = main ? `Message ${state.name}` : 'Reply in this thread';
   return `<section class="timeline-pane ${main ? 'timeline-main' : 'timeline-side'}" ${main ? 'aria-label="Main chat"' : 'aria-label="Thread"'}>
@@ -20,7 +21,7 @@ function panelHTML(state, main, topic) {
       <div class="timeline-messages" data-messages></div>
     </section>
     <p class="timeline-load-error" data-load-error role="status" hidden></p>
-    ${composerHTML(placeholder)}
+    ${composerHTML(draftId(state, view, main), placeholder)}
   </section>`;
 }
 
@@ -31,7 +32,7 @@ export class TimelinePane {
     this.main = main;
     this.open = open;
     this.changed = changed;
-    host.insertAdjacentHTML('beforeend', panelHTML(state, main, this.topic));
+    host.insertAdjacentHTML('beforeend', panelHTML(state, view, main, this.topic));
     this.node = host.lastElementChild;
     this.feed = new FeedView(this.node.querySelector('.timeline-scroll'), view, state);
     this.composer = new TimelineComposer(this.node.querySelector('form'), state, view, { main, sent });

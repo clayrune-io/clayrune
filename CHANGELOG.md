@@ -5,6 +5,7 @@
 - The optional **Main chat and threads** view gives each agent one ongoing Main chat. Other chats appear as cards that move to the newest position when they get a message. Cards show who spoke last, message counts, and whether a thread needs you, is working, or has unread messages.
 - Open a thread full screen on a phone or beside Main on a wider screen. Each composer keeps its own draft and sends to its own chat. **Threads** opens a searchable list, **New thread** starts a separate chat on the first send, and **Show work** opens the full chat and question forms.
 - Main offers **Move to its own thread** on eligible waiting messages. Back returns from work to the conversation you left, then from a thread to Main and from Main to the chat list.
+- Main and each thread have emoji, file attachment, phone camera and dictation controls. A failed upload keeps the text and files in that box for retry.
 
 ## [2026-12-29] - One timeline per agent (MC-1327)
 
@@ -14,6 +15,8 @@
 - On a phone, Back returns from the timeline to the chat list.
 - Three moving dots below the newest message show that the agent is working, with the topic beside them.
 - The message box starts at one row and grows with the text. Your quick replies appear above it and go to the topic shown in **Replying in**. Sent text no longer comes back into the box.
+- The message box has the emoji, attach, camera and dictation buttons of a normal chat. If a file can't be uploaded, nothing is sent and the box keeps your text and files.
+- A topic is named once above its messages in a row, not above every message. Tap **Replying in** to open that chat. On a phone, the row of topic tabs is gone.
 
 ## [2026-12-29] - Local qualification for isolated Codex text calls (MC-1326)
 

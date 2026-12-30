@@ -636,8 +636,9 @@ the asset cache. No Windows registry change or provider re-login is needed.
     creates a separate chat when you send its first message.
   - Main and each thread have separate drafts and quick replies. An accepted message
     appears as **Sent** or **Waiting for its turn** until it shows in chat history.
-    A failed send keeps the draft. A waiting message in Main can offer **Move to its
-    own thread** when the agent supports moving a queued message.
+    Each box has emoji, attach, camera (phone) and dictation controls. If an upload
+    fails, the box keeps your text and files for retry. A waiting message in Main
+    can offer **Move to its own thread** when the agent supports moving a queued message.
   - **Show work** and **Answer in chat** open the original chat with tools and
     question forms. Back returns to the view you left. Back from a thread returns
     to Main, and Back from Main opens the chat list.
