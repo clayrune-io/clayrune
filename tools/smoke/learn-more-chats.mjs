@@ -33,6 +33,7 @@ import { dirname, resolve } from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { chromium } from 'playwright';
 import { loadStaticJsCss } from './_static.mjs';
+import { serverWrites } from './_learn-server-writes.mjs';
 import { watchPhoneFit, checkPhoneFit } from './_learn-phone-fit.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -143,7 +144,6 @@ const waitDone = (page) => page.waitForFunction(() => { const s = window.LearnEn
 const stepNow = (page) => page.evaluate(() => { const s = window.LearnEngine.state; return s && s.step; });
 const bubbleText = (page) => page.evaluate(() => (document.getElementById('lrn-bubble') || {}).innerText || '');
 const start = (page) => page.evaluate((id) => window.LearnEngine.start(id, 'smoke'), LESSON);
-const serverWrites = (h) => h.server.calls.filter((c) => c.method !== 'GET' && c.method !== 'HEAD');
 const practiceOnWire = (h) => h.server.calls.filter((c) => /learn_practice|learn-pip|learn-main|learn\.practice/.test(c.path + c.body));
 
 // The hand and outline are on `sel`: the outline's centre lies inside it.
@@ -342,7 +342,7 @@ async function popChecks(pop, label) {
 }
 
 function wireChecks(h, label) {
-  check(serverWrites(h).length === 0, `${label}: zero server writes`, JSON.stringify(serverWrites(h)));
+  check(serverWrites(h).length === 0, `${label}: zero application writes reached the server`, JSON.stringify(serverWrites(h)));
   check(practiceOnWire(h).length === 0, `${label}: no practice id reached the server`, JSON.stringify(practiceOnWire(h)));
   check(realErrors(h).length === 0, `${label}: no page errors or native dialogs`, JSON.stringify(realErrors(h)));
 }

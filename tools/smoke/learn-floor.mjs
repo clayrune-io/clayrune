@@ -544,7 +544,22 @@ section('15', 'A previously saved researcher can still be hired after Nora', asy
     const after = h.server.calls.slice(callsBefore);
     check(serverWrites(h).length === 0, 'ZERO writes reached the server during practice');
     check(practiceOnWire(h).length === 0, 'no practice id appeared on any request to the server');
-    check((await page.evaluate(() => LearnPractice.refused)).length === 0, 'nothing was refused on the happy path');
+    const refused = await page.evaluate(() => LearnPractice.refused);
+    check(refused.length === 0, 'nothing was refused on the happy path', 'happy-path refusals: ' + JSON.stringify(refused));
+
+    const splitState = await page.evaluate(async () => {
+      const response = await fetch(`/api/project/${LearnPractice.PID}/agent/split-send/${LearnPractice.SID}/read`, { method: 'POST' });
+      return { status: response.status, ...await response.json() };
+    });
+    check(splitState.status === 200 && Array.isArray(splitState.items) && splitState.items.length === 0
+      && splitState.parent === '' && splitState.parent_live === false, 'the practice split-send read reports no waiting messages or parent chat');
+    const viewportCalls = h.server.calls.filter((c) => c.path === '/api/diag/viewport').length;
+    const viewportAck = await page.evaluate(async () => {
+      const response = await fetch('/api/diag/viewport', { method: 'POST', body: '{"kind":"armed"}' });
+      return response.ok && (await response.json()).ok;
+    });
+    check(viewportAck && h.server.calls.filter((c) => c.path === '/api/diag/viewport').length === viewportCalls,
+      'practice still handles viewport telemetry locally');
 
     // Dispatch / send / publish from practice is refused client-side, visibly.
     const dispatchRes = await page.evaluate(async () => {
@@ -557,6 +572,14 @@ section('15', 'A previously saved researcher can still be hired after Nora', asy
       return r.status;
     });
     check(realDispatch === 403, 'a write aimed at a REAL project is refused while practicing too');
+    const splitRefusals = await page.evaluate(async () => {
+      const post = async (path) => (await fetch(path, { method: 'POST' })).status;
+      return [
+        await post(`/api/project/${LearnPractice.PID}/agent/split-send/${LearnPractice.SID}`),
+        await post('/api/project/real_home/agent/split-send/real-chat/read'),
+      ];
+    });
+    check(splitRefusals.every((status) => status === 403), 'the practice split-send write and the real-project read are both refused');
     check((await page.evaluate(() => document.body.innerText)).includes('Practice only. This would reach your real projects, so it was not sent.'), 'the refusal is visible as a "Practice only" message');
     check(serverWrites(h).length === 0, 'refused requests never reached the server');
 

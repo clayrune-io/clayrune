@@ -33,6 +33,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { chromium } from 'playwright';
 import { loadStaticJsCss } from './_static.mjs';
 import { watchPhoneFit, checkPhoneFit, checkHandRests } from './_learn-phone-fit.mjs';
+import { serverWrites } from './_learn-server-writes.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..');
@@ -146,7 +147,6 @@ const waitStep = async (page, step, phase = 'active', timeout = 8000) => {
 const waitDone = (page) => page.waitForFunction(() => { const s = window.LearnEngine.state; return s && s.phase === 'completed'; }, null, { timeout: 8000 });
 const bubbleText = (page) => page.evaluate(() => (document.getElementById('lrn-bubble') || {}).innerText || '');
 const start = (page) => page.evaluate((id) => window.LearnEngine.start(id, 'smoke'), LESSON);
-const serverWrites = (h) => h.server.calls.filter((c) => c.method !== 'GET' && c.method !== 'HEAD');
 const practiceOnWire = (h) => h.server.calls.filter((c) => /learn_practice|learn-pip|learn-proposal|learn\.practice|\blp-/.test(c.path + c.body));
 
 // The hand and outline are on `sel`: the outline's centre lies inside it.
@@ -206,7 +206,7 @@ const noCheck = async () => {};
 const shot = async (page, name) => { if (SHOT_DIR) { await page.waitForTimeout(900); await page.screenshot({ path: resolve(SHOT_DIR, `learn-backlog-${name}.png`) }); } };
 
 function wireChecks(h, label) {
-  check(serverWrites(h).length === 0, `${label}: zero server writes`, JSON.stringify(serverWrites(h)));
+  check(serverWrites(h).length === 0, `${label}: zero application writes reached the server`, JSON.stringify(serverWrites(h)));
   check(practiceOnWire(h).length === 0, `${label}: nothing from practice reached the server`, JSON.stringify(practiceOnWire(h)));
   check(realErrors(h).length === 0, `${label}: no page errors or native dialogs`, JSON.stringify(realErrors(h)));
 }
@@ -422,7 +422,14 @@ for (const [id, tag, opts, mode] of [
 ]) {
   section(id, `${tag}: full run`, async () => {
     const h = await newPage(browser, opts);
-    await boot(h);
+    if (opts.touch) {
+      const [report] = await Promise.all([
+        h.page.waitForRequest((req) => req.method() === 'POST'
+          && new URL(req.url()).pathname === '/api/diag/viewport', { timeout: 15000 }),
+        boot(h),
+      ]);
+      check(report.postDataJSON().kind === 'armed', 'phone startup sends its viewport heartbeat before practice starts');
+    } else await boot(h);
     await start(h.page);
     await playLesson(h, mode, checker(h.page, tag));
     if (opts.reducedMotion) check(await h.page.evaluate(() => document.getElementById('lrn-root').classList.contains('lrn-quiet')), 'quiet effects follow reduced motion');

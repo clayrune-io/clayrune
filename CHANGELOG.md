@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-29] - Learn chat practice opens without a false refusal (MC-1323)
+
+- Opening practice chats no longer shows a “Practice only” warning when the chat checks for waiting messages.
+
 ## [2026-12-29] - Bring in projects: easier to find, search, and app names (MC-1319)
 
 - **Bring in projects** is on the dashboard toolbar, in the side menu and phone menu, and in the command palette. In **New Project** it is a card at the top.

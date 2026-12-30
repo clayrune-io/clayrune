@@ -312,6 +312,12 @@ function _route(method, url, init) {
     return null;   // a read about something else: harmless, let it through
   }
 
+  // The dashboard reads waiting-message handoffs with POST for phone support.
+  // Practice has no handoffs. The separate move route still goes to _refuse.
+  if (isPracticeProject && method === 'POST' && /^\/agent\/split-send\/[^/]+\/read$/.test(sub)) {
+    return _json({ items: [], parent: '', parent_live: false });
+  }
+
   if (isPracticeProject && method === 'POST' && sub === '/roster/hire') {
     return _hire(_readBody(init));
   }
