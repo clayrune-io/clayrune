@@ -5,6 +5,7 @@ import './unattended-retry-settings.js';
 import './plan-stall-settings.js';
 import './rollover-limit-settings.js';
 import { updatePingSettingsHTML, refreshUpdatePingSection } from './settings-update-ping.js';
+import { timelineSettingHTML } from './agent-timeline.js';
 
 // ── Settings categories + drill-down (WhatsApp-style) ────────────────────────
 // The settings modal is a master list of categories; tapping one drills into a
@@ -639,6 +640,7 @@ async function _renderSettings() {
 
     <div class="settings-section">
       <div class="settings-section-title">Interface</div>
+      ${timelineSettingHTML()}
       ${sideMenu?.appearanceRow() || ''}
       ${SettingsOwnership.appearanceRow(cfg, {toggle})}
       <div class="settings-row">

@@ -623,6 +623,17 @@ the asset cache. No Windows registry change or provider re-login is needed.
   - On desktop and phones, **Chats** puts the lead's newest visible conversation
     first. **Channel** shows the lead above both activity groups, including before
     the lead has a conversation. Select the lead's name to expand their chats.
+- **One timeline**: turn it on in **Settings → Appearance → Interface → Conversation view**.
+  The choice is saved in this browser, and **Classic** is the default. Open an agent
+  from **Channel** or one of their chats from **Chats**. The newest messages are at
+  the bottom, and **New since you left** marks messages since your last visit.
+  Choose a topic to filter the timeline. Tap the topic label above a message to
+  open its original chat and working notes.
+  - **Replying in** shows where your message goes. Use **Change** to choose a topic.
+    When you start typing, the destination stays fixed as new messages arrive.
+    A failed reply leaves your draft in the box. Older messages whose sender could
+    not be determined are marked **Sender unconfirmed**. Off-the-record and incognito
+    chats are excluded.
 - **Reopening a project on a phone**: your recent chats can appear immediately
   when you return in the same browser tab. Cached rows become selectable as
   Clayrune refreshes them. Off-the-record chats appear when the fresh list arrives.

@@ -1,0 +1,321 @@
+const preference = 'mc_conversation_view';
+const visits = new Map();
+const active = new Map();
+const openers = new Map();
+const recent = 'mc_timeline_seen:';
+
+export const timelineEnabled = () => localStorage.getItem(preference) === 'timeline';
+
+export function timelineSettingHTML() {
+  const selected = timelineEnabled() ? 'timeline' : 'classic';
+  return `<div class="settings-row">
+    <label class="settings-label" for="mc-conversation-view">Conversation view</label>
+    <select id="mc-conversation-view" class="settings-select" onchange="setConversationView(this.value)">
+      <option value="classic" ${selected === 'classic' ? 'selected' : ''}>Classic</option>
+      <option value="timeline" ${selected === 'timeline' ? 'selected' : ''}>One timeline</option>
+    </select>
+  </div>`;
+}
+
+function refresh(project) {
+  if (typeof window.refreshModalById === 'function') window.refreshModalById(project);
+  else window.refreshModal?.();
+}
+
+window.setConversationView = value => {
+  localStorage.setItem(preference, value === 'timeline' ? 'timeline' : 'classic');
+  if (!timelineEnabled()) {
+    for (const project of active.keys()) closeTimeline(project);
+  }
+  window.refreshModal?.();
+};
+
+export function openTimeline(project, agent, name, openChat) {
+  if (!timelineEnabled() || !agent) return false;
+  const key = JSON.stringify([project, agent]);
+  if (active.get(project) === key) return true;
+  closeTimeline(project);
+  const state = visits.get(key) || { key, project, agent, name, target: '', picked: '', draft: '', topics: [], items: [] };
+  Object.assign(state, {
+    threshold: Number(localStorage.getItem(recent + key)) || 0,
+    filter: '', items: [], cursor: null, loaded: false, lastSeen: 0, scrollTop: null,
+  });
+  visits.set(key, state);
+  active.set(project, key);
+  openers.set(key, openChat);
+  refresh(project);
+  return true;
+}
+
+export function closeTimeline(project) {
+  const key = active.get(project);
+  if (!key) return;
+  const state = visits.get(key);
+  if (state.lastSeen) localStorage.setItem(recent + key, String(state.lastSeen));
+  active.delete(project);
+  openers.delete(key);
+}
+
+export function timelinePanelHTML(project) {
+  const key = timelineEnabled() && active.get(project);
+  return key ? `<div class="agent-panel agent-timeline-panel"><mc-agent-timeline data-key="${esc(key)}"></mc-agent-timeline></div>` : '';
+}
+
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+
+const score = (a, b) => a.time - b.time || compare(a.session, b.session) || compare(a.id, b.id);
+const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+const itemKey = item => JSON.stringify([item.session, item.id]);
+const tone = topic => topic.waiting ? 'waiting' : topic.working ? 'working' : 'recent';
+
+function choice(state) {
+  const latestWaiting = state.topics.filter(t => t.waiting).sort((a, b) => b.time - a.time)[0];
+  const newest = [...state.topics].sort((a, b) => b.time - a.time)[0];
+  return latestWaiting?.id || newest?.id || '';
+}
+
+function topicButton(topic, selected) {
+  return `<button type="button" data-filter="${esc(topic.id)}" aria-pressed="${selected}"
+    class="timeline-chip" title="${topic.waiting ? 'Waiting for you' : topic.working ? 'Working' : 'Recent'}">
+    <span class="timeline-dot ${tone(topic)}" aria-hidden="true"></span>${esc(topic.title)}</button>`;
+}
+
+function messageHTML(item) {
+  const date = new Date(item.time * 1000);
+  const time = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return `<article class="timeline-message ${item.who === 'human' ? 'is-human' : item.who === 'unknown' ? 'is-unknown' : ''}">
+    <div class="timeline-message-meta">
+      <button type="button" data-open="${esc(item.topic_id)}">${esc(item.topic_title)}</button>
+      <time datetime="${date.toISOString()}">${esc(time)}</time>
+      ${item.who === 'unknown' ? '<span>Sender unconfirmed</span>' : ''}
+    </div>
+    <div class="timeline-message-text">${esc(item.text)}</div>
+  </article>`;
+}
+
+class AgentTimeline extends HTMLElement {
+  connectedCallback() {
+    const state = visits.get(this.dataset.key);
+    if (!state) return;
+    this.state = state;
+    this.innerHTML = `<header class="timeline-header">
+        <button type="button" data-back aria-label="Back to chats">‹</button>
+        <div><strong>${esc(state.name || 'Agent')}</strong><div data-waiting></div></div>
+      </header>
+      <nav class="timeline-topics" aria-label="Topics" data-topics></nav>
+      <section class="timeline-scroll" aria-label="Conversation timeline" tabindex="0">
+        <div class="timeline-messages" data-messages></div>
+      </section>
+      <form class="timeline-composer">
+        <div class="timeline-target"><span>Replying in <strong data-target></strong></span>
+          <button type="button" data-change aria-expanded="false">Change</button>
+        </div>
+        <select data-pick aria-label="Reply topic" hidden></select>
+        <div class="timeline-input">
+          <textarea rows="2" aria-label="Message" placeholder="Message ${esc(state.name || 'agent')}"></textarea>
+          <button type="submit" aria-label="Send message">↑</button>
+        </div>
+        <p data-error role="status" hidden></p>
+      </form>`;
+    this.scroll = this.querySelector('.timeline-scroll');
+    this.messages = this.querySelector('[data-messages]');
+    this.input = this.querySelector('textarea');
+    this.picker = this.querySelector('[data-pick]');
+    this.change = this.querySelector('[data-change]');
+    this.input.id = `timeline-draft-${state.project}`;
+    this.input.value = state.draft;
+    this.input.addEventListener('input', () => {
+      state.draft = this.input.value;
+      if (!state.draft && !state.sending) state.target = state.picked || choice(state);
+      this.paintComposer();
+    });
+    this.input.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' || event.isComposing || event.shiftKey) return;
+      const enterSends = (localStorage.getItem('enter_mode') || 'enter') === 'enter';
+      if (event.ctrlKey || event.metaKey || enterSends) {
+        event.preventDefault();
+        this.querySelector('form').requestSubmit();
+      }
+    });
+    this.addEventListener('click', this.clickTimeline);
+    this.picker.addEventListener('change', () => {
+      if (!this.picker.value) return;
+      state.target = state.picked = this.picker.value;
+      this.picker.hidden = true;
+      this.change.setAttribute('aria-expanded', 'false');
+      this.paintComposer();
+    });
+    this.querySelector('form').addEventListener('submit', event => {
+      event.preventDefault();
+      void this.send();
+    });
+    this.paint(state.scrollTop == null);
+    if (state.scrollTop != null) this.scroll.scrollTop = state.scrollTop;
+    void this.load();
+    this.interval = setInterval(() => {
+      if (!document.hidden && this.getClientRects().length) void this.load();
+      else if (state.lastSeen) localStorage.setItem(recent + state.key, String(state.lastSeen));
+    }, 2500);
+  }
+
+  disconnectedCallback() {
+    clearInterval(this.interval);
+    this.abort?.abort();
+    this.removeEventListener('click', this.clickTimeline);
+    if (this.state && this.scroll) this.state.scrollTop = this.scroll.scrollTop;
+    if (this.state?.lastSeen) localStorage.setItem(recent + this.state.key, String(this.state.lastSeen));
+  }
+
+  clickTimeline = event => {
+    const btn = event.target.closest('button');
+    if (!btn || !this.contains(btn)) return;
+    const state = this.state;
+    if (btn.hasAttribute('data-back')) {
+      closeTimeline(state.project);
+      refresh(state.project);
+    } else if (btn.hasAttribute('data-filter') && state.filter !== btn.dataset.filter) {
+      state.filter = btn.dataset.filter;
+      state.items = [];
+      state.loaded = false;
+      state.cursor = null;
+      this.abort?.abort();
+      this.paint(true);
+      void this.load();
+    } else if (btn.hasAttribute('data-older')) {
+      void this.load(true);
+    } else if (btn.hasAttribute('data-change')) {
+      this.picker.hidden = !this.picker.hidden;
+      this.change.setAttribute('aria-expanded', String(!this.picker.hidden));
+      if (!this.picker.hidden) this.picker.focus();
+    } else if (btn.dataset.open) {
+      const topic = state.topics.find(item => item.id === btn.dataset.open);
+      if (!topic) return;
+      const openChat = openers.get(state.key);
+      closeTimeline(state.project);
+      openChat?.(topic);
+      refresh(state.project);
+    }
+  };
+
+  async load(older = false) {
+    if (this.abort && !this.abort.signal.aborted) return;
+    const s = this.state;
+    if (older && !s.cursor) return;
+    const params = new URLSearchParams({ agent: s.agent });
+    if (s.filter) params.set('topic', s.filter);
+    if (older) params.set('before', JSON.stringify(s.cursor));
+    const abort = this.abort = new AbortController();
+    try {
+      const res = await fetch(`${window.API_BASE || ''}/api/project/${encodeURIComponent(s.project)}/agent-timeline?${params}`,
+        { signal: abort.signal });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Conversation history is unavailable.');
+      if (abort.signal.aborted || !this.isConnected) return;
+      const retained = new Map(s.items.filter(item => data.topics.some(t => t.id === item.topic_id))
+        .map(item => [itemKey(item), item]));
+      for (const item of data.items) retained.set(itemKey(item), item);
+      const updated = [...retained.values()].sort(score);
+      const changed = JSON.stringify([updated, data.topics]) !== JSON.stringify([s.items, s.topics]);
+      if (!s.loaded || older) s.cursor = data.next_cursor;
+      const first = !s.loaded;
+      s.items = updated;
+      s.topics = data.topics;
+      s.loaded = true;
+      if (!s.draft && !s.sending) s.target = s.picked || choice(s);
+      if (!s.filter) s.lastSeen = s.items.at(-1)?.time || s.lastSeen;
+      if (first || changed || older) this.paint(first, older);
+      if (!s.sendError) this.error('');
+    } catch (error) {
+      if (!abort.signal.aborted && this.isConnected) this.error(error.message);
+    } finally {
+      if (this.abort === abort) this.abort = null;
+    }
+  }
+
+  paint(first = false, older = false) {
+    const s = this.state;
+    const scroller = this.scroll;
+    const previousHeight = scroller.scrollHeight;
+    const previousTop = scroller.scrollTop;
+    const atBottom = previousHeight - previousTop - scroller.clientHeight < 48;
+    const waiting = s.topics.filter(topic => topic.waiting).length;
+    this.querySelector('[data-waiting]').textContent = waiting ? `${waiting} waiting for you` : '';
+    const nav = this.querySelector('[data-topics]');
+    const chips = `<button type="button" class="timeline-chip" data-filter="" aria-pressed="${!s.filter}">All</button>`
+      + s.topics.map(topic => topicButton(topic, topic.id === s.filter)).join('');
+    if (this.chips !== chips) {
+      const scrollLeft = nav.scrollLeft;
+      nav.innerHTML = chips;
+      nav.scrollLeft = scrollLeft;
+      this.chips = chips;
+    }
+    const marker = s.threshold ? s.items.findIndex(item => item.time > s.threshold) : -1;
+    this.messages.innerHTML = (s.cursor ? '<button type="button" class="timeline-older" data-older>Load older messages</button>' : '')
+      + (s.items.length ? s.items.map((item, index) => (index === marker
+        ? '<div class="timeline-unread">New since you left</div>' : '') + messageHTML(item)).join('')
+        : `<p class="timeline-empty">${s.loaded ? 'No messages in this timeline.' : 'Loading conversation…'}</p>`);
+    if (older) scroller.scrollTop = previousTop + scroller.scrollHeight - previousHeight;
+    else if (first || atBottom) scroller.scrollTop = scroller.scrollHeight;
+    this.paintComposer();
+  }
+
+  paintComposer() {
+    const s = this.state;
+    const target = s.topics.find(t => t.id === s.target);
+    this.querySelector('[data-target]').textContent = target?.title || (s.target ? 'Unavailable topic' : 'No topic');
+    this.change.disabled = !s.topics.length || !!s.sending;
+    const options = s.topics.map(t => `<option value="${esc(t.id)}">${esc(t.title)}</option>`).join('');
+    if (this.options !== options) {
+      this.picker.innerHTML = '<option value="">Choose a topic</option>' + options;
+      this.options = options;
+    }
+    this.picker.value = target?.id || '';
+    this.querySelector('[type="submit"]').disabled = !target || !s.draft.trim() || !!s.sending;
+    this.input.readOnly = !!s.sending;
+    if (s.sendError) this.error(s.sendError);
+  }
+
+  error(message) {
+    const el = this.querySelector('[data-error]');
+    el.textContent = message;
+    el.hidden = !message;
+  }
+
+  async send() {
+    const s = this.state;
+    const topic = s.topics.find(t => t.id === s.target);
+    if (!topic || !s.draft.trim() || s.sending) return;
+    const body = { message: s.draft.trim(), session_id: topic.session, require_existing: true, send_mode: 'queue' };
+    if (topic.provider === 'codex' && topic.native_id && topic.session === topic.native_id) {
+      Object.assign(body, { provider: topic.provider, provider_session_id: topic.native_id });
+    }
+    s.sending = true;
+    s.sendError = '';
+    this.error('');
+    this.paintComposer();
+    try {
+      const res = await fetch(`${window.API_BASE || ''}/api/project/${encodeURIComponent(s.project)}/agent/send`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok || data.delivered === false || (!data.ok && !data.queued)) {
+        throw new Error(data.error || 'This conversation could not accept the reply.');
+      }
+      s.draft = '';
+    } catch (error) {
+      s.sendError = error.message;
+    } finally {
+      s.sending = false;
+      const mounted = [...document.querySelectorAll('mc-agent-timeline')].find(el => el.state === s);
+      if (mounted) {
+        mounted.input.value = s.draft;
+        mounted.paintComposer();
+        if (!s.sendError) void mounted.load();
+      }
+    }
+  }
+}
+
+customElements.define('mc-agent-timeline', AgentTimeline);

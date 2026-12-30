@@ -62,6 +62,7 @@ from mc import watchdog_end as _watchdog_end
 from mc import harness_text as _harness_text  # MC-1230: model-written <system-reminder> never reaches the chat
 from mc import agent_log_views, off_record as _off_record
 from mc import agent_send_target
+from mc.agent_timeline_authorship import track_accepted as _track_timeline_send
 from mc import dispatched_handoff
 from mc import project_deletion
 from mc import claude_paths as _claude_paths
@@ -8879,7 +8880,8 @@ def _isolated_resume_kwargs(project_id, session_id, p, *, logged=False, who='rev
 
 
 def _revive_non_claude_from_agent_log(project_id, session_id, message, p, *, carry_notify=True,
-                                     role_context=None, notify_session='', caller_session_id='', scheduled=False):
+                                     role_context=None, notify_session='', caller_session_id='', scheduled=False,
+                                     require_native=False):
     """Continue (or, for a provider with no cold resume, restart) a dead
     non-Claude conversation (MC-929; cold-resume support added 2026-09-16,
     extended to gemini W4/MC-947 2026-09-18).
@@ -8955,6 +8957,8 @@ def _revive_non_claude_from_agent_log(project_id, session_id, message, p, *, car
     _resume_id = ''
     if provider in _COLD_RESUMABLE_PROVIDERS:
         _resume_id = (entry.get('provider_session_id') or '').strip()
+    if require_native and not _resume_id:
+        return None
     # MC-1165 r6/r7: same isolation boundary as `_revive_from_agent_log`; see
     # `_isolated_resume_kwargs` (raises RevivalRefused when the tree cannot be had).
     _iso_kw = _isolated_resume_kwargs(
@@ -14458,6 +14462,7 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
     return session_id
 
 @bp.route('/api/project/<project_id>/agent/dispatch', methods=['POST'])
+@_track_timeline_send('task')
 @_user_prohibitions.track('task')
 @_chat_engine.offers
 def agent_dispatch(project_id):
@@ -14703,6 +14708,7 @@ def agent_set_model(project_id, session_id):
 
 
 @bp.route('/api/project/<project_id>/agent/send', methods=['POST'])
+@_track_timeline_send('message')
 @delivery_response
 @_track_ledger_human_send
 @_user_prohibitions.track('message')
@@ -15016,6 +15022,8 @@ def agent_send(project_id):
             # does this same fallback (agent_routes.py:6304); /agent/send is
             # the route the chat composer actually uses, so it needs it too.
             try:
+                if data.get('require_existing') is True:
+                    revive_callback['require_native'] = True
                 fresh_sid = _revive_non_claude_from_agent_log(
                     project_id, session_id, message, p, **revive_callback)
             except _resume_cwd.ResumeCwdMissing as e:
@@ -15053,6 +15061,9 @@ def agent_send(project_id):
                     resume_from = session_id
             except Exception as e:
                 _log_agent_activity(project_id, f"csid transcript probe failed in /send: {e}")
+        if data.get('require_existing') is True and not resume_from:
+            return jsonify({'ok': False, 'error': 'This conversation could not be reopened.',
+                            'session_id': session_id}), 409
         # Otherwise dispatch a fresh session. Augmented message goes to claude;
         # the original is preserved for the chat bubble (the frontend echo +
         # any log_lines pre-persist above — currently none on this path since

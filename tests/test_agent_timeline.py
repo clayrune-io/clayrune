@@ -1,0 +1,176 @@
+import json
+from datetime import datetime, timezone
+
+from flask import Flask, jsonify
+
+from mc import agent_timeline_authorship as authorship
+from mc.agent_timeline import Timeline
+from mc.agent_timeline_transcripts import TranscriptCache
+from mc.blueprints import agent_routes, agent_timeline_routes
+from mc.midturn_rollover import ROLL_MESSAGE
+
+
+def stamp(at):
+    return datetime.fromtimestamp(at, timezone.utc).isoformat()
+
+
+def native(number):
+    return f'00000000-0000-0000-0000-{number:012d}'
+
+
+def record(key, at, role, text, stop=None):
+    return dict(type=role, timestamp=stamp(at), uuid=key, message=dict(
+        role=role, id=key, stop_reason=stop, content=[dict(type='text', text=text)]))
+
+
+def write(path, rows):
+    path.write_text(''.join(json.dumps(row) + '\n' for row in rows), encoding='utf-8')
+
+
+def test_projection_membership_history_and_paging(tmp_path, monkeypatch):
+    character = dict(name='elm', scope='global', agent_name='Elm')
+    roots = [
+        ('main', '', None, 'manual'), ('child', 'main', 'split-send', 'manual'),
+        ('grandchild', 'child', 'split-send', 'manual'), ('left', 'grandchild', 'split-send', 'manual'),
+        ('right', 'grandchild', 'split-send', 'manual'), ('schedule', '', None, 'schedule'),
+        ('private', '', None, 'manual'), ('smoke', '', 'smoke', 'manual'),
+        ('delegation', 'main', 'agent', 'dispatch'), ('other-agent', '', None, 'manual'),
+    ]
+    rows = []
+    paths = {}
+    for index, (sid, parent, source, trigger) in enumerate(roots, 1):
+        transcript = native(index)
+        paths[transcript] = tmp_path / (transcript + '.jsonl')
+        rows.append(dict(session_id=sid, claude_session_id=transcript, source=source,
+                         dispatched_by_session_id=parent, trigger_type=trigger, character=character,
+                         task=f'Opening {sid}', ts=stamp(10 * index + 5)))
+        write(paths[transcript], [
+            record(f'{sid}-ask', index * 10, 'user', f'Opening {sid}'),
+            record(f'{sid}-answer', index * 10 + 1, 'assistant', f'Answer {sid}', 'end_turn'),
+        ])
+    rows[-1]['character'] = dict(name='oak')
+    rollover = native(100)
+    paths[rollover] = tmp_path / (rollover + '.jsonl')
+    rows[0]['claude_session_ids'] = [native(1), rollover]
+    rows[0]['claude_session_id'] = rollover
+    handoff = ('=== Prior conversation, started on claude, handed off here ===\nold contents\n'
+               '=== End of prior conversation. Continue from here, using the above as real context. ===\n')
+    state = (
+        '=== Mid-task rollover state ===\n'
+        '--- Message this turn was answering when the roll happened (NOT answered yet; finish it) ---\n'
+        'Opening main\n\n'
+        '--- Unanswered user messages (answer these first) ---\n'
+        '- [00:01:49Z] Queued across rollover\n\n'
+        '--- Latest user message (current direction) ---\n'
+        '=== End of mid-task rollover state ===\n' + ROLL_MESSAGE
+    )
+    write(paths[rollover], [
+        record('replay', 110, 'user', handoff + 'Opening main'),
+        record('progress', 111, 'assistant', 'Working on it', 'tool_use'),
+        record('unknown', 112, 'user', '[Now 2026-12-29 23:00 PST]\n\nPrior sender unknown'),
+        record('answer', 113, 'assistant', 'New final reply', 'end_turn'),
+        record('callback', 114, 'user', '[dispatched agent finished] callback text'),
+        record('callback-final', 115, 'assistant', 'Final after callback', 'end_turn'),
+        dict(type='custom-title', customTitle='Handwritten title'),
+    ])
+    owner = Timeline()
+    monkeypatch.setattr(owner, 'source', lambda p, v, n: owner.transcripts.read(paths[n], v))
+    args = dict(project_path=str(tmp_path), agent='global:elm', rows=rows, live=[],
+                records=[dict(child='left', parent='grandchild', phase='moved'),
+                         dict(child='ghost', parent='grandchild', phase='picked_up')],
+                registry={native(7): 'marked'}, confirmed=set(), sends={})
+    first = owner.page(**args, limit=3)
+    assert {t['id'] for t in first['topics']} == {'main', 'child', 'grandchild', 'left', 'right'}
+    assert first['items'][0]['text'] == 'Final after callback'
+    more = owner.page(**args, before=tuple(first['next_cursor']))
+    items = first['items'] + more['items']
+    assert len({i['id'] for i in items}) == len(items)
+    assert [i['text'] for i in items].count('Opening main') == 1
+    assert not any(i['text'] in {'Working on it', '[dispatched agent finished] callback text'} for i in items)
+    assert next(i for i in items if i['id'] == 'unknown')['who'] == 'unknown'
+    assert first['items'][0]['topic_title'] == 'Handwritten title'
+    write(paths[rollover], [record('roll', 110, 'user', state), record('rolled-final', 113, 'assistant', 'Final', 'end_turn')])
+    recovered = owner.page(**args, topic_id='main')['items']
+    assert [i['text'] for i in recovered].count('Opening main') == 1
+    assert next(i for i in recovered if i['text'] == 'Queued across rollover')['time'] == 109
+
+    args['confirmed'] = {'schedule'}
+    store = authorship.Authorship(tmp_path / 'projects', 'fixture')
+    store.record('schedule', 'I am here', 'human', 120)
+    store.record('schedule', 'Agent follow-up', 'agent', 122)
+    with paths[native(6)].open('ab') as fh:
+        for item in (record('joined', 120, 'user', 'I am here'),
+                     record('bot-followup', 122, 'user', 'Agent follow-up')):
+            fh.write((json.dumps(item) + '\n').encode())
+    args['sends'] = store.snapshot()
+    schedule = owner.page(**args, topic_id='schedule')['items']
+    assert [(i['who'], i['text']) for i in schedule] == [
+        ('human', 'I am here'), ('agent', 'Answer schedule')]
+    args['registry'] = {'main': 'forgotten'}
+    assert not owner.page(**args, topic_id='main')['items']
+
+
+def test_uncertain_newline_and_codex_commentary(tmp_path):
+    path = tmp_path / 'rollout.jsonl'
+    def codex(at, role, text, phase=None):
+        return dict(type='response_item', timestamp=stamp(at), payload=dict(type='message', role=role,
+                    phase=phase, content=[dict(type='input_text' if role == 'user' else 'output_text', text=text)]))
+
+    write(path, [codex(10, 'user', 'Prompt'), codex(11, 'assistant', 'Narration', 'commentary')])
+    cache = TranscriptCache()
+    assert [t.text for t in cache.read(path, 'codex').visible(False)] == ['Prompt']
+    data = json.dumps(codex(12, 'assistant', 'Answer', 'final_answer')).encode()
+    with path.open('ab') as fh:
+        fh.write(data[:30])
+    assert len(cache.read(path, 'codex').visible(False)) == 1
+    with path.open('ab') as fh:
+        fh.write(data[30:] + b'\n')
+    assert [t.text for t in cache.read(path, 'codex').visible(False)] == ['Prompt', 'Answer']
+
+
+def test_http_privacy_and_unknown_target(tmp_path, monkeypatch):
+    app = Flask(__name__)
+    app.register_blueprint(agent_timeline_routes.bp)
+    app.register_blueprint(agent_routes.bp)
+    projects = tmp_path / 'projects'
+    monkeypatch.setattr(agent_routes, 'DATA_DIR', projects)
+    monkeypatch.setattr(agent_routes, 'load_project', lambda pid: {'project_path': str(tmp_path)})
+    monkeypatch.setattr(agent_routes, '_load_agent_log', lambda *a, **k: [])
+    monkeypatch.setattr(agent_routes, '_mark_human_joined', lambda *a: None)
+    monkeypatch.setattr(agent_routes, '_observe_habit_cue', lambda *a: None)
+    monkeypatch.setattr(agent_routes, '_find_transcript_file', lambda *a: None)
+    monkeypatch.setattr(agent_routes._off_record, 'snapshot', lambda: {})
+    monkeypatch.setattr(agent_routes, '_dispatch_agent_internal',
+                        lambda *a, **kw: (_ for _ in ()).throw(AssertionError('unexpected dispatch')))
+    client = app.test_client()
+    url = '/api/project/timeline-fixture/agent-timeline?agent=global:elm'
+    assert client.get(url).json == dict(items=[], topics=[], next_cursor=None)
+    assert client.get(url + '&before=[]').status_code == 400
+    monkeypatch.setattr(agent_routes._off_record, 'snapshot', lambda: None)
+    assert client.get(url).status_code == 503
+    result = client.post('/api/project/timeline-fixture/agent/send',
+                         json=dict(session_id='missing', message='Keep this', require_existing=True))
+    assert result.status_code == 409
+    assert not result.json['ok']
+
+
+def test_authorship_records_only_acknowledged_server_attribution(tmp_path, monkeypatch):
+    app = Flask(__name__)
+    monkeypatch.setattr(agent_routes, 'DATA_DIR', tmp_path / 'projects')
+    monkeypatch.setattr(agent_routes, 'agent_sessions', {'sample': dict(project_id='fixture', session_id='sample')})
+    monkeypatch.setattr(authorship.off_record, 'snapshot', lambda: {})
+    calls = iter([('manual', ''), ('dispatch', 'agent')])
+    monkeypatch.setattr(authorship.caller_attribution, 'resolve_send', lambda *a: next(calls))
+
+    @app.post('/<project_id>')
+    @authorship.track_accepted('message')
+    def send(project_id):
+        from flask import request
+        return jsonify(ok=request.json['message'] != 'Refused', session_id='sample')
+
+    client = app.test_client()
+    for message in ['Human reply', 'Agent reply', 'Refused']:
+        client.post('/fixture', json={'message': message, 'who': 'human'}, headers={'Origin': 'http://fixture.test'})
+    recorded = authorship.Authorship(tmp_path / 'projects', 'fixture').snapshot()['sample']
+    assert {key: values[0][0] for key, values in recorded.items()} == {
+        authorship.fingerprint('Human reply'): 'human', authorship.fingerprint('Agent reply'): 'agent'}

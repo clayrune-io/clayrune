@@ -20,6 +20,7 @@ import { chatListSnapshot } from './project-chat-cache.js';
 import { pinNewestLeadChat, railCharacterFromRef } from './rail-project-lead.js';
 import { voiceChatHTML } from './voice-chat.js';
 import { projectChatCueHTML, projectIdentityAttrs } from './project-chat-identity.js';
+import { closeTimeline, openTimeline, timelineEnabled, timelinePanelHTML } from './agent-timeline.js';
 
 // Tag agent-bound POST bodies with client="mobile" when the viewport is
 // phone-sized. The backend then decides — based on mobile_brief_replies_enabled
@@ -955,6 +956,8 @@ function _agentSurfacesHTML(p) {
 }
 
 function agentPanelHTML(p) {
+  const timeline = timelinePanelHTML(p.id);
+  if (timeline) return timeline;
   const pp = p.project_path || '';
   if (!pp) {
     return `<div class="agent-panel">
@@ -3096,6 +3099,7 @@ function _railChannelHTML(p) {
 // directly once a hire lands, so a freshly hired character opens straight
 // into their (empty) expanded view.
 function openChannelPerson(projectId, key) {
+  if (timelineEnabled() && openPersonTimeline(projectId, key)) return;
   _channelExpanded[projectId] = key;
   window.railFollow?.hold(projectId, activeAgentTab[projectId]);
   // Expanding the roster must not depend on opening a transcript. External
@@ -3110,6 +3114,16 @@ function openChannelPerson(projectId, key) {
   }
 }
 window.openChannelPerson = openChannelPerson;
+
+function openPersonTimeline(projectId, key, row) {
+  if (projectId === '_incognito') return false;
+  const project = allProjects.find(item => item.id === projectId);
+  const roster = !row && project ? _channelRoster(project) : null;
+  const person = roster && [roster.lead, ...roster.inRoom, ...roster.bench].find(item => item?.key === key);
+  const character = row ? _convCharFor(row) : person?.char;
+  return openTimeline(projectId, key, character?.agent_name || character?.display_name, topic =>
+    openConversation(projectId, topic.native_id, topic.session === topic.native_id ? '' : topic.session, topic.live, true));
+}
 
 // Clicking the SAME row again collapses it (Ron, mobile, 2026-09-10: "only
 // when I select its name it will expand"). openChannelPerson is deliberately
@@ -3136,6 +3150,7 @@ window.toggleChannelPerson = toggleChannelPerson;
 // state, not DOM, which is why an expanded row survives the 5s poll re-render:
 // only these explicit calls clear it, never a render.
 function collapseChannelRows(projectId) {
+  closeTimeline(projectId);
   delete _channelExpanded[projectId];
   window.railFollow?.forget(projectId);
 }
@@ -3699,7 +3714,15 @@ window.closeThreadsBoard = closeThreadsBoard;
 // continue) and switch to THAT session; transcript-only / failure → arm resume.
 // Deliberately does NOT reuse openProjectAtSession — its `activeAgentTab || sid`
 // fallback dumped every tap back onto the currently-open chat.
-async function openConversation(projectId, csid, mcSessionId, isLive) {
+async function openConversation(projectId, csid, mcSessionId, isLive, exactChat = false) {
+  if (timelineEnabled() && !exactChat && projectId !== '_incognito') {
+    const row = _userInitiatedConvos(projectId, true).find(c =>
+      (csid && (c.claude_session_id === csid || c.provider_session_id === csid)) ||
+      (mcSessionId && c.mc_session_id === mcSessionId));
+    if (row && !row.off_record && !row.incognito && !_isNoiseConvoRow(row)
+        && openPersonTimeline(projectId, _convCharKey(row), row)) return;
+  }
+  closeTimeline(projectId);
   // Latest call per project wins: every switch that follows an await below
   // checks this, so a slow reply cannot pull the pane back from a chat the
   // user opened after it.

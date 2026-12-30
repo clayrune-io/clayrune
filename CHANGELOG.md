@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-29] - One timeline per agent (MC-1327)
+
+- **Settings → Appearance → Interface → Conversation view** offers **One timeline**. Open an agent to see recent messages across their chats, filter by topic, or tap a topic label to open its working notes. Classic remains the default for each browser.
+- **Replying in** shows which topic gets the message. Incoming replies leave a draft's destination in place. If the destination can't take the reply, the composer keeps the draft.
+
 ## [2026-12-29] - Local qualification for isolated Codex text calls (MC-1326)
 
 - With Codex CLI 0.180.0 or newer, Clayrune runs a local isolation check for each tool-free text configuration before sending chat text. GPT-5.6 Luna and GPT-6 Luna passed at low effort on Windows. These calls use a file-based ChatGPT subscription sign-in.
