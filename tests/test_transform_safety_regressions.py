@@ -370,11 +370,12 @@ def test_codex_transform_argv_is_offline_correct_but_stays_uncertified():
     from mc import agent_runtime
     runtime = agent_runtime.CodexRuntime()
     runtime._bin_cache = 'codex-fake'
-    argv = runtime._transform_argv(model='gpt-6-astra')
+    argv = runtime._transform_argv(model='gpt-6-astra', effort='low')
     assert agent_runtime._argv_contains(argv, ('-s', 'read-only'))
     assert agent_runtime._argv_contains(argv, ('--ignore-user-config',))
     assert agent_runtime._argv_contains(argv, ('--skip-git-repo-check',))
     assert agent_runtime._argv_contains(argv, ('--ephemeral',))
+    assert agent_runtime._argv_contains(argv, ('-c', 'model_reasoning_effort="low"'))
     assert '--dangerously-bypass-approvals-and-sandbox' not in argv
     # Still refuses through the seam -- offline proof never flips certification.
     assert runtime.tool_free_transform_enforced is False

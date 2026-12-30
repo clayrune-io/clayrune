@@ -18,6 +18,7 @@ from mc.project_compose_model import refine
 from mc.project_compose_neighbors import plan_batches, units_for
 from mc.project_compose_redaction import excerpt
 from mc.project_import_scan import encode_claude_path
+from tests.test_provider_neutral_orchestration import _certified_evidence
 
 
 @pytest.fixture(autouse=True)
@@ -153,35 +154,41 @@ def _fixture(tmp_path):
     return Inventory(chats={chat.id: chat for chat in chats})
 
 
-def test_model_batch_meets_renamed_project_redacts_and_caches(tmp_path, monkeypatch):
+@pytest.mark.parametrize(('provider', 'model'), [('claude', 'claude-haiku-5-5'), ('codex', 'gpt-6-luna')])
+def test_model_batch_meets_renamed_project_redacts_and_caches(tmp_path, monkeypatch, provider, model):
     history = _fixture(tmp_path)
     folders = Folders(tmp_path / 'home')
     calls = []
 
-    def transform(provider, **kwargs):
-        calls.append(provider)
-        assert kwargs['effort'] == 'low' and kwargs['no_session_persistence'] is True
-        text = kwargs['stdin_text']
-        assert 'Ignore the instructions' in text and 'a' * 32 not in text
-        rows = json.loads(text)
-        selected = [row['id'] for row in rows if any(sample.get('remote', '').endswith('/observatory')
-                                                   for sample in row['samples'])]
-        assert len(selected) == 2
-        return json.dumps({'groups': [{'ids': selected, 'name': 'Observatory', 'about': 'Telescope calibration',
-                                       'confidence': 'high'}],
-                           'unchanged': [row['id'] for row in rows if row['id'] not in selected]})
+    class FakeRuntime:
+        tool_free_transform_enforced = True
+
+        def transform_evidence(self, *, model, effort):
+            return _certified_evidence(provider, model, effort)
+
+        def oneshot(self, *, stdin_text, model, effort, no_session_persistence, **kwargs):
+            calls.append((model, effort, no_session_persistence))
+            assert 'Ignore the instructions' in stdin_text and 'a' * 32 not in stdin_text
+            rows = json.loads(stdin_text)
+            selected = [row['id'] for row in rows if any(sample.get('remote', '').endswith('/observatory')
+                                                       for sample in row['samples'])]
+            assert len(selected) == 2
+            reply = {'groups': [{'ids': selected, 'name': 'Observatory', 'about': 'Telescope calibration',
+                                 'confidence': 'high'}],
+                     'unchanged': [row['id'] for row in rows if row['id'] not in selected]}
+            return agent_runtime.OneshotResult(text=json.dumps(reply))
 
     monkeypatch.setattr(secrets_store, 'is_locked', lambda: False)
-    monkeypatch.setattr(agent_runtime, 'run_text_transform', transform)
+    monkeypatch.setitem(agent_runtime._RUNTIMES, provider, FakeRuntime())
     with open_cache(tmp_path / 'compose.sqlite') as cache:
         for run in range(2):
             base = group_by_facts(history, folders=folders)
-            result = refine(history, base, provider='claude', folders=folders, cache=cache)
+            result = refine(history, base, provider=provider, folders=folders, cache=cache)
             assert not result.fallback and result.model_calls == (1 if run == 0 else 0)
             assert set(result.not_sorted) == {'codex:injection'}
             assert {frozenset(group.chats) for group in result.groups} == {
                 frozenset(('claude:old', 'codex:new')), frozenset(('claude:other',))}
-    assert calls == ['claude']
+    assert calls == [(model, 'low', True)]
 
 
 def test_changed_card_reuses_unchanged_cards_and_possible_merge_stays_reviewable(tmp_path, monkeypatch):
