@@ -32,6 +32,16 @@ def cleaned(text: str, provider: str = 'claude', *, clipped: bool = False) -> st
     return strip_system_reminders(text).strip()
 
 
+# "From Dave (some_project session 4ad1d0337775), 2026-12-30." opens a message one
+# agent sends another. JavaScript twin: static/js/chat-sender-line.js.
+_SENDER = re.compile(r'From [^(\n]{1,40} \([^)\n]{0,80}\bsession [^)\n]{1,40}\)(?:,? \d{4}-\d{2}-\d{2})?[.,:]?\s+(?=\S)')
+
+
+def without_sender(text: str) -> str:
+    """The text a title should start from."""
+    return _SENDER.sub('', text, count=1) if _SENDER.match(text) else text
+
+
 def hidden(text: str) -> bool:
     return bool(_NOTICE.match(text) or runtime.is_callback_notice(text)
                 or text.startswith(_SYSTEM) or text.lower().startswith(_MACHINE_PREFIXES))

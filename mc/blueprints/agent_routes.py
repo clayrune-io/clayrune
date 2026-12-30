@@ -19012,6 +19012,7 @@ def _non_claude_conversation_rows(project_id, p, limit, exclude_sids=None, by_si
     for sid, entries in groups.items():
         entries.sort(key=lambda e: e.get('ts', ''))
         latest, first = entries[-1], entries[0]
+        provider = latest['provider'].lower()
         live = agent_sessions.get(sid)
         if live and live.get('project_id') != project_id:
             live = None

@@ -19,6 +19,7 @@ import { engineSendOverride, showLimitOffer } from './engine-offer-card.js';
 import { chatEngineFields, chatModelControl, noteEngineSwitch } from './chat-engine-menu.js';
 import { noteLeadChatOpened } from './lead-checkin-settings.js';
 import { chatListSnapshot } from './project-chat-cache.js';
+import { withoutSender } from './chat-sender-line.js';
 import { createOlderChats, findOlderConversation, removeOlderConversation } from './conversation-older.js';
 import { pinNewestLeadChat, railCharacterFromRef } from './rail-project-lead.js';
 import { automaticRun, onePerSession, railRunsHTML, railSlim, railThreads, railTime, railTitle } from './rail-threads.js';
@@ -2627,8 +2628,8 @@ window.updateRailRowStatus = updateRailRowStatus;
 // conversations are hidden — a much riskier edit than a title.
 function _convTitle(c) {
   const first = stripSysPreamble((c && c.first_user) || '').trim();
-  if (first && !_AGENT_LABEL_RE.test(first)) return first;
-  return _bestConvLabel(c);
+  if (first && !_AGENT_LABEL_RE.test(first)) return withoutSender(first);
+  return withoutSender(_bestConvLabel(c));
 }
 
 // The most recent thing said, for the sub-line — so the row still answers
