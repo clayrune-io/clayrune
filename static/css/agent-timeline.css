@@ -234,5 +234,6 @@ mc-agent-timeline button:disabled { opacity: .55; cursor: default; }
   }
 
   .timeline-chip { flex: 0 0 auto; max-width: 200px; }
+  .timeline-chip-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .timeline-composer { padding-inline: 12px; }
 }

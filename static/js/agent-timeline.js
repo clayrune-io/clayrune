@@ -84,7 +84,7 @@ function choice(state) {
 function topicButton(topic, selected) {
   return `<button type="button" data-filter="${esc(topic.id)}" aria-pressed="${selected}"
     class="timeline-chip" title="${topic.waiting ? 'Waiting for you' : topic.working ? 'Working' : 'Recent'}">
-    <span class="timeline-dot ${tone(topic)}" aria-hidden="true"></span>${esc(topic.title)}</button>`;
+    <span class="timeline-dot ${tone(topic)}" aria-hidden="true"></span><span class="timeline-chip-title">${esc(topic.title)}</span></button>`;
 }
 
 function messageHTML(item) {
@@ -99,8 +99,8 @@ function messageHTML(item) {
       <time datetime="${date.toISOString()}">${esc(time)}</time>
       ${item.delivery ? `<span class="timeline-delivery">${esc(item.delivery)}</span>` : ''}
     </div>
-    <div class="timeline-message-text${agent ? ' is-rich' : ''}">${agent
-      ? timelineReplyHTML(item.text, item.topic_id) : esc(item.text)}</div>
+    <div class="timeline-message-text is-rich">${agent
+      ? timelineReplyHTML(item.text, item.topic_id) : window.escPromptWithImages(item.text, false)}</div>
   </article>`;
 }
 
