@@ -179,12 +179,13 @@ def test_tool_free_provider_oneshot_ignores_project_cwd(name, world):
 def test_codex_oneshot_ignores_project_cwd(world, monkeypatch):
     rt = art.get_runtime('codex')
     calls = []
-    monkeypatch.setattr(rt, '_transform_version', lambda *_: art._codex_transform.CLI_VERSION)
-    monkeypatch.setattr(rt, '_transform_subscription_selected', lambda: True)
-    monkeypatch.setattr(rt, 'resolve_binary', lambda: Path('codex'))
-    monkeypatch.setattr(art._codex_transform, 'run', lambda *args: calls.append(args) or 'ok')
-    rt.oneshot(prompt='p', stdin_text='body', cwd=str(world['project']))
-    assert calls == [(Path('codex'), 'p\n\n---\n\nbody', 180, None)]
+    target = art._codex_transform.Target(Path('codex'), 'codex-cli 0.180.0', 'gpt-5.6-luna', 'low')
+    monkeypatch.setattr(rt, '_transform_target', lambda *_: target)
+    monkeypatch.setattr(art._codex_transform_check, 'run_qualified', lambda *args: calls.append(args) or 'ok')
+    result = rt.oneshot(prompt='p', stdin_text='body', cwd=str(world['project']),
+                        no_session_persistence=True, deadline=20_000_000_000)
+    assert result.text == 'ok'
+    assert len(calls) == 1 and calls[0][:3] == (target, 'p\n\n---\n\nbody', 180)
 
 
 def test_gemini_oneshot_without_cwd_is_not_the_process_cwd(world):

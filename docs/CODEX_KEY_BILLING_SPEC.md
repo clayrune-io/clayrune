@@ -106,9 +106,9 @@ to today's. If `CODEX_API_KEY` is already in the server's environment (API-only
 installs), leave that install alone and say in the status that this feature does
 not apply.
 
-One-shots (`CodexRuntime.oneshot`) go through the same gate. They are
-`--ephemeral`, so they have no rollout: book `turn.completed` usage, and book the
-whole reserve when a one-shot ends without reporting usage.
+Tool-free text calls (`CodexRuntime.oneshot`) use the isolated app-server
+transport with a ChatGPT subscription sign-in. They refuse API-key billing
+before sending text or booking a request.
 
 ## 5. Counting
 
@@ -314,10 +314,9 @@ off on the subscription afterwards.
 
 **Where Codex starts.** Turns that can bill: `_mode_a_dispatch` (first turn) and
 `CodexRuntime._spawn_turn` (follow-up, retry without a model, second start), both
-through `codex_key_billing.spawn_turn`; and `CodexRuntime.oneshot`, through
-`codex_key_billing.oneshot`. A new Codex start must use one of these. The rest
-never get the key and call no model: `--version`, `login status`, `login`, and
-the app-server quota and usage reads.
+through `codex_key_billing.spawn_turn`. Tool-free text calls and their
+synthetic isolation checks use the ChatGPT subscription only. The
+`--version`, `login status`, `login`, quota and usage reads call no model.
 
 **Also refused**, beyond section 3: a Codex config that points at another server
 than OpenAI, one that hands `CODEX_API_KEY` to an MCP server, a config.toml that

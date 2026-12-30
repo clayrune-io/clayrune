@@ -180,12 +180,25 @@ over stdio in a fresh working directory and a separate config home. That home
 holds only a temporary sign-in snapshot with no refresh token. The client
 checks the effective config layers and waits for `isolatedDynamicTools: true`
 on a fresh ephemeral thread with no environments or dynamic tools before
-sending input. The turn sets low effort explicitly and checks the effective
-setting, completion, and event stream before returning text. Any tool event
-or unexpected response fails the turn. New CLI releases and other models,
-effort levels, platforms, or billing paths require fresh proof.
+sending input. It checks the effective effort, completion, and event stream
+before returning text. Any tool event or unexpected response fails the turn.
 [Tagged app-server isolation contract](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/app-server/README.md#isolated-dynamic-tools-experimental)
 [Tagged tool policy implementation](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/tools/spec_plan.rs)
+
+**MC-1326, 2026-12-29.** The same transport qualifies Codex CLI 0.180.0 and
+newer locally. Two synthetic turns check reads inside and outside the
+workspace, a write, command execution, a loopback listener, and injected
+instructions in fictional chat history. Clayrune saves the verdict under
+`~/.clayrune/codex-transform-checks/`, keyed by the executable, CLI version,
+model, effort, platform, and transport policy. A timeout or allowance error
+leaves no new verdict. An explicit recheck or a changed configuration can
+retry a refusal. The isolated thread and its per-turn checks still apply to
+every text call.
+
+Windows owns app-server in a job. macOS and Linux start it in its own process
+group. A later call sweeps marked temporary homes only after their owners
+exit. The qualification and a production transform passed for both Luna
+models at low effort on Windows. Live macOS and Linux behavior is unverified.
 
 ## 8c. Token hygiene (measured 2026-09-18)
 

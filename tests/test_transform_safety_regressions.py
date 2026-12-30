@@ -202,7 +202,7 @@ def test_uncertified_vendor_transform_refuses_before_spawn(monkeypatch):
     runs = []
     monkeypatch.setattr(agent_runtime.subprocess, 'run', lambda *a, **k: runs.append(a))
     monkeypatch.setattr(agent_runtime.subprocess, 'Popen', lambda *a, **k: runs.append(a))
-    with pytest.raises(agent_runtime.TransformFailure, match='unauthorized') as exc:
+    with pytest.raises(agent_runtime.TransformFailure, match='require an explicit model') as exc:
         agent_runtime.run_text_transform('codex', prompt='untrusted transcript')
     assert runs == []
     assert exc.value.provider == 'codex'

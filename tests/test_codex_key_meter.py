@@ -475,14 +475,6 @@ def test_recovery_leaves_a_damaged_ledger_alone(world):
     assert budget.ledger_path().read_bytes() == b'\0' * 200
 
 
-# ── one-shots ────────────────────────────────────────────────────────────────
-
-@pytest.mark.parametrize('out', ['', 'noise', '{"type":"turn.completed","usage":{}}',
-                                 '{"type":"turn.completed","usage":{"input_tokens":-1}}'])
-def test_a_one_shot_without_a_usable_report_costs_the_reserve(out):
-    assert meter.oneshot_cost(out, ROW, 0.84)[0] == 0.84
-
-
 # ── the published worst case ─────────────────────────────────────────────────
 
 @pytest.mark.parametrize('model', sorted(prices.PRICES))

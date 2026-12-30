@@ -5,9 +5,7 @@ The runs here are real child processes of a scripted stand-in for `codex`, taken
 through the real dispatch, spawn and reader code. No key, vault or network."""
 import json
 import re
-import subprocess
 import threading
-import time
 from datetime import timedelta
 from types import SimpleNamespace
 
@@ -19,7 +17,6 @@ from mc import codex_key_billing as billing
 from mc import codex_key_budget as budget
 from mc import codex_key_meter as meter
 from mc import codex_key_prices as prices
-from mc import codex_key_relay as relay
 from mc import secrets_store
 
 OK = [{'thread': 1}, {'say': 'hello'}, {'usage': [10_000, 0, 100]}, {'done': {}}]
@@ -644,18 +641,6 @@ def test_a_barred_organization_halts_once_books_nothing_and_stays_stopped(world)
     assert len(world.calls()) == 1 and len(world.notices) == 1
 
 
-def test_a_one_shot_of_a_barred_organization_halts_and_books_nothing(world):
-    world.enable()
-    world.exhaust()
-    world.plan([{'thread': 1}, *ORG_EVENTS, {'exit': 1}])
-    assert not world.runtime.oneshot(prompt='text', system_prompt='sys', model=MODEL)
-    assert world.ledger()['halt']['kind'] == 'org_not_allowed'
-    assert world.spent() == 0 and world.ledger()['runs'] == {}
-    assert len(world.notices) == 1
-    assert not world.runtime.oneshot(prompt='text', system_prompt='sys', model=MODEL)
-    assert len(world.calls()) == 1 and len(world.notices) == 1
-
-
 def test_requests_counted_before_the_organization_was_barred_stay_booked(world):
     world.enable()
     world.exhaust()
@@ -667,81 +652,24 @@ def test_requests_counted_before_the_organization_was_barred_stay_booked(world):
 
 # ── one-shots ────────────────────────────────────────────────────────────────
 
-def test_a_one_shot_uses_the_same_gate_and_is_booked_from_its_own_report(world):
+@pytest.mark.parametrize('manual_key', [None, 'CODEX_API_KEY', 'OPENAI_API_KEY', 'CODEX_ACCESS_TOKEN'])
+def test_key_billed_text_is_refused_before_launch_or_booking(world, monkeypatch, manual_key):
+    from mc import agent_runtime as ar
+
     world.enable()
-    world.exhaust()
-    usage = {'input_tokens': 4_000, 'cached_input_tokens': 0, 'output_tokens': 50}
-    world.plan([{'thread': 1}, {'say': 'short'}, {'out': {'type': 'turn.completed', 'usage': usage}}])
-    assert world.runtime.oneshot(prompt='text', system_prompt='sys', model=MODEL)
-    assert world.spent() == pytest.approx((4_000 * 2.5 + 50 * 10) / 1e6)
-    budget.save_settings({'cap_usd': 0.1}, confirmed=True)
-    assert world.runtime.oneshot(prompt='text', system_prompt='sys', model=MODEL) is None
-    assert 'cap is reached' in world.runtime.last_error
-    assert len(world.calls()) == 1
-
-
-def test_a_one_shot_without_a_usage_report_books_the_whole_reserve(world):
-    world.enable()
-    world.exhaust()
-    world.plan([{'thread': 1}, {'say': 'short'}])
-    world.runtime.oneshot(prompt='text', system_prompt='sys', model=MODEL)
-    assert world.spent() == pytest.approx(0.84)
-
-
-def test_a_one_shot_on_the_subscription_goes_through_the_old_code(world):
-    world.enable()
-    world.plan([{'thread': 1}, {'say': 'short'}, {'out': {'type': 'turn.completed', 'usage': {}}}])
-    world.runtime.oneshot(prompt='text', system_prompt='sys', model=MODEL)
-    call, = world.calls()
-    assert 'CODEX_API_KEY' not in call['env'] and 'model_context_window=272000' not in call['argv']
-
-
-def test_a_one_shot_that_will_not_end_loses_the_key_and_keeps_its_hold(world, monkeypatch):
-    world.enable()
-    world.exhaust()
-    world.plan([{'thread': 1}, {'sleep': 60}])
-    monkeypatch.setattr(billing, 'ONESHOT_TIMEOUT_S', 1)
-    real, tries = meter._kill, []
-
-    def kill(pid):
-        tries.append(pid)
-        if len(tries) >= 3:
-            real(pid)
-    monkeypatch.setattr(meter, '_kill', kill)
-    waited = subprocess.Popen.wait
-    monkeypatch.setattr(subprocess.Popen, 'wait',
-                        lambda self, timeout=None: waited(self, min(timeout or 1, 1)))
-    lanes = []
-    opened = relay.open_lane
-    monkeypatch.setattr(relay, 'open_lane', lambda k: lanes.append(opened(k)) or lanes[-1])
-    with pytest.raises(subprocess.TimeoutExpired):
-        billing.oneshot([*world.runtime._cmd_prefix(), 'exec', '-m', MODEL], 'text',
-                        cwd=str(world.project))
-    assert lanes[0].closed and len(world.ledger()['runs']) == 1
-    end = time.time() + 10
-    while time.time() < end and world.ledger()['runs']:
-        time.sleep(0.05)
-    assert world.ledger()['runs'] == {} and len(tries) >= 3
-    assert world.spent() == pytest.approx(0.84)
-
-
-def test_a_one_shots_passing_error_halts_nothing(world):
-    world.enable()
-    world.exhaust()
-    world.plan([{'thread': 1}, RETRY_401, {'say': 'short'}, {'exit': 1}])
-    world.runtime.oneshot(prompt='text', system_prompt='sys', model=MODEL)
-    assert world.ledger().get('halt') is None
-    assert world.spent() == pytest.approx(0.84)
-
-
-@pytest.mark.parametrize('last,usd', [
-    (RETRY_401, 0.84),
-    ({'out': {'type': 'turn.failed', 'error': {'message': '401 invalid_api_key'}}}, 0)],
-    ids=['its next try may have been accepted', 'nothing was accepted'])
-def test_a_one_shot_that_ends_on_a_rejected_key(world, last, usd):
-    world.enable()
-    world.exhaust()
-    world.plan([{'thread': 1}, last, {'exit': 1}])
-    world.runtime.oneshot(prompt='text', system_prompt='sys', model=MODEL)
-    assert world.ledger()['halt']['kind'] == 'key_rejected'
-    assert world.spent() == pytest.approx(usd)
+    if manual_key:
+        monkeypatch.setenv(manual_key, 'synthetic-test-key')
+    else:
+        world.exhaust()
+        assert billing.decide().kind == 'key'
+    before = world.ledger()
+    monkeypatch.setitem(ar._RUNTIMES, 'codex', world.runtime)
+    monkeypatch.setattr(ar._codex_transform_check, 'check', lambda *a, **kw: pytest.fail('qualification ran'))
+    monkeypatch.setattr(ar._codex_transform, 'run', lambda *a, **kw: pytest.fail('transport ran'))
+    monkeypatch.setattr(budget, 'reserve', lambda *a, **kw: pytest.fail('budget was reserved'))
+    arguments = {'prompt': 'synthetic private input', 'model': MODEL, 'effort': 'low'}
+    assert world.runtime.oneshot(**arguments) is None
+    assert 'API-key billing is unavailable' in world.runtime.last_error
+    with pytest.raises(ar.TransformFailure, match='API-key billing is unavailable'):
+        ar.run_text_transform('codex', **arguments)
+    assert world.calls() == [] and world.ledger() == before and world.notices == []

@@ -72,6 +72,7 @@ from datetime import timedelta
 from mc import allowance_state as _allowance_state
 from mc import codex_key_billing as _codex_key  # subscription or API key, per turn
 from mc import codex_text_transform as _codex_transform
+from mc import codex_transform_self_check as _codex_transform_check
 from mc import codex_run_error as _codex_run_error
 from mc import codex_threads as _codex_threads  # where a moved chat is now
 from mc import claude_signin_advisory
@@ -1567,6 +1568,11 @@ def _authorize_text_transform(runtime: AgentRuntime, provider: str, *,
             'tool_free_transform profile, refusing input rather than risk a '
             'substitution')
     if identity is None and readiness is None and certification is None:
+        if runtime.name == 'codex' and blockers:
+            requested = RequestedEngine('codex', model, effort, 'default')
+            for blocker in blockers:
+                if blocker.applies_to(requested):
+                    raise TransformFailure(provider, 'refused', f'unauthorized: {blocker.kind.value}: {blocker.reason}')
         make = getattr(runtime, 'transform_evidence', None)
         if not callable(make):
             raise TransformFailure(
@@ -10288,74 +10294,74 @@ class CodexRuntime(AgentRuntime):
     def stop(self, handle: SessionHandle) -> None:
         _mode_a_interrupt(handle)
 
-    def _transform_version(self, model: str, effort: str) -> Optional[str]:
-        if (sys.platform == 'win32' and model == _codex_transform.MODEL
-                and effort == _codex_transform.EFFORT):
-            return self._installed_cli_version()
-        return None
-
     @staticmethod
     def _transform_subscription_selected() -> bool:
         return (not any(os.environ.get(key) for key in ('CODEX_API_KEY', 'OPENAI_API_KEY', 'CODEX_ACCESS_TOKEN'))
                 and _codex_key.decide().kind == 'subscription')
 
+    def _transform_target(self, model: str, effort: str) -> _codex_transform.Target:
+        if not self._transform_subscription_selected():
+            raise _codex_transform.Refused(
+                'Codex tool-free text calls require ChatGPT subscription billing. API-key billing is unavailable.')
+        if not model:
+            raise _codex_transform.Refused('Codex isolated transforms require an explicit model')
+        binary = self.resolve_binary()
+        version = self._installed_cli_version() if binary else None
+        if not binary or not version or not _codex_transform.compatible_version(version):
+            raise _codex_transform.Refused('Codex isolated transforms require Codex CLI 0.180.0 or newer')
+        return _codex_transform.Target(_codex_transform.native_binary(binary), version, model, effort or 'low')
+
     def supports_text_transform(self, *, model: str = '', effort: str = '') -> bool:
-        return (self._transform_version(model, effort) == _codex_transform.CLI_VERSION
-                and self._transform_subscription_selected())
+        try:
+            return _codex_transform_check.eligible(self._transform_target(model, effort))
+        except (_codex_transform.Refused, OSError):
+            return False
 
     def transform_evidence(self, *, model: str = '', effort: str = ''
                            ) -> Tuple[ExecutionIdentity, Readiness, Certification]:
-        """Certify only the CLI version, platform, model and effort from the live proof."""
+        """Certify the exact local configuration after the synthetic check passes."""
+        try:
+            target = self._transform_target(model, effort)
+            proof = _codex_transform_check.check(target)
+        except _codex_transform.Refused as exc:
+            raise TransformFailure('codex', 'refused', str(exc)) from None
+        except TimeoutError as exc:
+            raise TransformTimeout('codex', str(exc)) from None
+        except _codex_transform.AllowanceUnavailable as exc:
+            raise TransformFailure('codex', 'failed', str(exc)) from None
+        except OSError as exc:
+            raise TransformFailure('codex', 'failed', f'Local isolation check unavailable ({type(exc).__name__})') from None
         now = datetime.now(timezone.utc)
         expires = now + timedelta(minutes=5)
-        version = self._transform_version(model, effort)
-        fingerprint = hashlib.sha256(json.dumps(
-            [_codex_transform.APP_SERVER_ARGS, _codex_transform.THREAD_POLICY],
-            sort_keys=True).encode('utf-8')).hexdigest()
         identity = ExecutionIdentity(
-            RequestedEngine('codex', model or '', effort or '', 'default'),
-            version or 'unverified', sys.platform, fingerprint)
-        support = Support.SUPPORTED if version == _codex_transform.CLI_VERSION else Support.UNSUPPORTED
-        auth = Support.UNVERIFIED
-        if support is Support.SUPPORTED:
-            try:
-                if self._transform_subscription_selected():
-                    _codex_transform.auth_snapshot()
-                    auth = Support.SUPPORTED
-                else:
-                    auth = Support.UNSUPPORTED
-            except _codex_transform.Refused:
-                auth = Support.UNSUPPORTED
-        readiness = Readiness(identity, support, auth, now, expires)
+            RequestedEngine('codex', model, effort, 'default'),
+            target.version, sys.platform, target.fingerprint)
+        readiness = Readiness(identity, Support.SUPPORTED, Support.SUPPORTED, now, expires)
         caps = required_capabilities(Profile.TOOL_FREE_TRANSFORM) | {Capability.EFFORT_SELECTION}
         certification = Certification(
             identity, Profile.TOOL_FREE_TRANSFORM,
-            tuple(CapabilityClaim(c, support) for c in sorted(caps, key=lambda c: c.value)),
-            _codex_transform.EVIDENCE_ID, 'live-canaries-and-app-server-acknowledgment', now, expires)
+            tuple(CapabilityClaim(c, Support.SUPPORTED) for c in sorted(caps, key=lambda c: c.value)),
+            proof, 'live-canaries-and-app-server-acknowledgment', now, expires)
         return identity, readiness, certification
 
     def oneshot(self, *, prompt: str, system_prompt: str = '',
                 model: str = '', max_turns: int = 1,
                 stdin_text: Optional[str] = None,
                 cwd: Optional[str] = None, effort: str = '',
-                timeout: int = 180, deadline: Optional[float] = None) -> Optional[OneshotResult]:
-        """Use one proven isolated turn in a fresh workspace, independent of caller cwd."""
+                timeout: int = 180, deadline: Optional[float] = None,
+                no_session_persistence: bool = False) -> Optional[OneshotResult]:
+        """Use an isolated, always-ephemeral thread, independent of caller cwd."""
         self.last_error = ''
-        if self._transform_version(model, effort) != _codex_transform.CLI_VERSION:
-            self.last_error = 'Codex tool-free transforms require 0.180.0 on Windows, GPT-5.6 Luna at low effort'
-            return None
-        binary = self.resolve_binary()
-        if binary is None or not self._transform_subscription_selected():
-            self.last_error = 'Codex isolated transforms require the proven ChatGPT subscription transport'
-            return None
-        full = (system_prompt + '\n\n' + prompt).strip() if system_prompt else prompt
-        if stdin_text:
-            full = f"{full}\n\n---\n\n{stdin_text}"
         try:
-            return OneshotResult(text=_codex_transform.run(binary, full, timeout, deadline))
+            limit = min(_time.monotonic() + timeout, deadline if deadline is not None else float('inf'))
+            target = self._transform_target(model, effort)
+            full = (system_prompt + '\n\n' + prompt).strip() if system_prompt else prompt
+            if stdin_text:
+                full = f"{full}\n\n---\n\n{stdin_text}"
+            return OneshotResult(text=_codex_transform_check.run_qualified(target, full, timeout, limit))
         except TimeoutError:
             self.last_error = 'timeout during Codex text transform'
-        except _codex_transform.Refused as e:
+        except (_codex_transform.Refused, _codex_transform.AllowanceUnavailable) as e:
             self.last_error = str(e)
         except (OSError, RuntimeError, AttributeError, KeyError, TypeError, ValueError) as e:
             self.last_error = f'Codex isolated transport failed ({type(e).__name__})'
