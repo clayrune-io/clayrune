@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, devices } from 'playwright';
 import { loadStaticJsCss } from './_static.mjs';
 
-const origin = 'http://agent-timeline.smoke.test';
+const origin = 'https://agent-timeline.smoke.test';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const html = readFileSync(new URL('../../static/index.html', import.meta.url), 'utf8');
 const assets = loadStaticJsCss(root, { lazyDesk: true });
@@ -34,11 +34,39 @@ const item = (sid, id, at, who, text, receipt) => ({ id, topic_id: sid, session:
 const card = (t, count, text) => ({ ...t, id: 'thread:' + t.id, topic_id: t.id, kind: 'thread',
   message_count: count, latest_line: text, who: 'agent' });
 
+async function checkTextControls(page, pane, box) {
+  await pane.getByRole('button', { name: 'Insert emoji', exact: true }).click();
+  await page.locator('.chat-emoji-pop .cep-cell').first().click();
+  assert.match(await box.inputValue(), /\S/);
+  await page.keyboard.press('Escape');
+  await box.fill('');
+  const mic = pane.getByTitle(/^Voice dictation/);
+  await mic.click();
+  assert.equal(await box.inputValue(), 'Dictated fixture');
+  await mic.click();
+  await box.fill('');
+}
+
+async function pickAttachment(page, pane, name) {
+  const chooser = page.waitForEvent('filechooser');
+  await pane.getByRole('button', { name: 'Attach files', exact: true }).click();
+  await (await chooser).setFiles({ name, mimeType: 'image/png', buffer: image });
+}
+
 const browser = await chromium.launch();
 try {
   for (const width of [412, 1280]) {
     const phone = width === 412;
     const page = await browser.newPage({ ...(phone ? devices['Pixel 7'] : {}), viewport: { width, height: 915 } });
+    await page.addInitScript(() => {
+      window.SpeechRecognition = class {
+        start() {
+          this.onresult({ resultIndex: 0, results: [{ 0: { transcript: 'Dictated fixture' }, isFinal: true }] });
+        }
+        stop() { this.onend(); }
+        abort() {}
+      };
+    });
     const errors = [], posts = [], sent = [];
     let timelineGets = 0, reject = false, arrivals = 0, showReceipts = false, waiting = false, moved = false;
     let startedThread = false, mainExists = true, uploads = false;
@@ -166,7 +194,8 @@ try {
     assert.equal(await panel.locator('.timeline-topics, .timeline-chip').count(), 0);
     assert.equal(await main.getByText('1 new', { exact: true }).count(), 0);
     assert.equal(await panel.evaluate(el => el.scrollWidth - el.clientWidth), 0);
-    if (phone && process.argv[2]) await page.screenshot({ path: process.argv[2], scale: 'css' });
+    const mainShot = process.argv[phone ? 2 : 5];
+    if (mainShot) await page.screenshot({ path: mainShot, scale: 'css' });
     const mainBox = main.getByRole('textbox', { name: 'Message Elm' });
     const oneRow = await mainBox.evaluate(el => el.offsetHeight);
     assert.ok(oneRow >= 40 && oneRow <= 46, `one row: ${oneRow}px`);
@@ -279,22 +308,14 @@ try {
 
     const mainId = await mainBox.getAttribute('id');
     assert.match(mainId, /^timeline-draft-/);
-    await main.getByRole('button', { name: 'Insert emoji', exact: true }).click();
-    await page.locator('.chat-emoji-pop .cep-cell').first().click();
-    assert.match(await mainBox.inputValue(), /\S/);
-    await page.keyboard.press('Escape');
-    await mainBox.fill('');
-    await main.getByTitle(/^Voice dictation/).waitFor();
+    await checkTextControls(page, main, mainBox);
     assert.equal(await main.getByRole('button', { name: 'Take a photo' }).count(), phone ? 1 : 0);
-    const attachment = name => ({ name, mimeType: 'image/png', buffer: image });
-    const chooser = page.waitForEvent('filechooser');
-    await main.getByRole('button', { name: 'Attach files', exact: true }).click();
-    await (await chooser).setFiles(attachment('main.png'));
+    await pickAttachment(page, main, 'main.png');
     const preview = '.agent-image-preview';
     await main.locator(preview).waitFor();
     await main.locator('.create-preview-remove').click();
     await main.locator(preview).waitFor({ state: 'detached' });
-    await main.locator('input[type=file]').first().setInputFiles(attachment('main.png'));
+    await pickAttachment(page, main, 'main.png');
     await main.locator(preview).waitFor();
     await main.getByRole('button', { name: /Windows startup/ }).click();
     await threadBox.waitFor();
@@ -302,10 +323,8 @@ try {
     assert.match(threadId, /^timeline-draft-/);
     assert.notEqual(threadId, mainId);
     assert.equal(await thread.locator(preview).count(), 0);
-    await thread.getByRole('button', { name: 'Insert emoji', exact: true }).waitFor();
-    await thread.getByTitle(/^Voice dictation/).waitFor();
     assert.equal(await thread.getByRole('button', { name: 'Take a photo' }).count(), phone ? 1 : 0);
-    await thread.locator('input[type=file]').first().setInputFiles(attachment('thread.png'));
+    await pickAttachment(page, thread, 'thread.png');
     await thread.locator(preview).waitFor();
     await threadBox.pressSequentially('Check this image');
     const beforeUpload = posts.length;
@@ -323,6 +342,7 @@ try {
       message: 'Check this image\n\n[Screenshot: /smoke/uploads/thread.png]', session_id: 'installer',
       require_existing: true, send_mode: 'queue', typed: { pasted: [] },
     });
+    await checkTextControls(page, thread, threadBox);
     await thread.getByRole('button', { name: 'Back to Main' }).click();
     await main.locator(preview).waitFor();
     assert.equal(await mainBox.inputValue(), '');
@@ -348,7 +368,7 @@ try {
     await panel.waitFor({ state: 'detached' });
     if (phone) await page.locator('.conv-row').first().waitFor();
     assert.deepEqual(errors, []);
-    console.log(`PASS ${width}px: Classic, Main, cards, Back, draft and file isolation, upload retry, typed provenance, quick reply, Split Send, directory, new thread`);
+    console.log(`PASS ${width}px: Main and thread emoji, attach, mic, failed upload and retry. Classic, cards, Back, draft isolation, typed provenance, quick reply, Split Send, directory and new thread also passed.`);
     await page.close();
   }
 } finally {

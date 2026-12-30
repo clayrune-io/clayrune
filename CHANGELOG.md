@@ -6,6 +6,7 @@
 - Open a thread full screen on a phone or beside Main on a wider screen. Each composer keeps its own draft and sends to its own chat. **Threads** opens a searchable list, **New thread** starts a separate chat on the first send, and **Show work** opens the full chat and question forms.
 - Main offers **Move to its own thread** on eligible waiting messages. Back returns from work to the conversation you left, then from a thread to Main and from Main to the chat list.
 - Main and each thread have emoji, file attachment, phone camera and dictation controls. A failed upload keeps the text and files in that box for retry.
+- Generated thread names keep version punctuation and whole words. Threads still waiting for a name can retry once per UTC day within the project limit.
 
 ## [2026-12-29] - One timeline per agent (MC-1327)
 
