@@ -71,6 +71,7 @@ import tempfile
 from datetime import timedelta
 from mc import allowance_state as _allowance_state
 from mc import codex_key_billing as _codex_key  # subscription or API key, per turn
+from mc import codex_text_transform as _codex_transform
 from mc import codex_run_error as _codex_run_error
 from mc import codex_threads as _codex_threads  # where a moved chat is now
 from mc import claude_signin_advisory
@@ -1536,6 +1537,14 @@ def _argv_contains(argv: List[str], run: Tuple[str, ...]) -> bool:
     n = len(run)
     return n > 0 and any(tuple(argv[i:i + n]) == run
                          for i in range(len(argv) - n + 1))
+
+
+def supports_text_transform(runtime: AgentRuntime, *, model: str = '', effort: str = '') -> bool:
+    """Selection hint for callers that must account for a runtime's narrower proof."""
+    if not getattr(runtime, 'tool_free_transform_enforced', False):
+        return False
+    check = getattr(runtime, 'supports_text_transform', None)
+    return bool(check(model=model, effort=effort)) if callable(check) else True
 
 
 def _authorize_text_transform(runtime: AgentRuntime, provider: str, *,
@@ -8606,16 +8615,9 @@ class CodexRuntime(AgentRuntime):
     # Same rationale as GeminiRuntime — blanket 'lean', no model in this
     # catalog is known exempt.
     CONTEXT_PROFILE_DEFAULT = 'lean'
-    # Codex's CLI does not currently expose a certified no-tools transport.
-    # Keep this false until a canary proves the boundary; run_text_transform
-    # therefore refuses Codex before sensitive transform input is delivered.
-    # `_transform_argv`/`transform_evidence` below are prepared and offline-
-    # tested (VENDOR_AGNOSTIC_PROGRAM §8b W1 item 2) so the eventual flip is
-    # a one-line change, not a redesign; Codex is OUT of allowance until
-    # 2026-09-24, so nothing here has been run against the live API — only
-    # command construction and the architecture guard. Flip only after the
-    # §8b checklist's live pass.
-    tool_free_transform_enforced = False
+    # Only the app-server isolated-thread protocol passed MC-1325. Both the
+    # policy gate and oneshot restrict it to the proven configuration.
+    tool_free_transform_enforced = True
     display_name = 'Codex CLI'
     # Static fallback only — used when ~/.codex/models_cache.json is missing,
     # unreadable, or malformed (see model_choices() below, which reads the
@@ -10286,137 +10288,78 @@ class CodexRuntime(AgentRuntime):
     def stop(self, handle: SessionHandle) -> None:
         _mode_a_interrupt(handle)
 
-    # NOT YET CERTIFIED (tool_free_transform_enforced stays False -- see the
-    # class-level comment). `codex exec --help` (codex-cli 0.154.0, checked
-    # 2026-09-18, no prompt sent -- Codex is out of allowance until
-    # 2026-09-24) documents everything this needs offline:
-    #   -s read-only            -- sandbox policy for model-generated shell
-    #                              commands; the only one of the three
-    #                              (read-only/workspace-write/danger-full-access)
-    #                              that cannot write.
-    #   --ignore-user-config    -- does not load $CODEX_HOME/config.toml,
-    #                              which is where this box's real
-    #                              [mcp_servers.*] tables live (node_repl,
-    #                              mail, sequential-thinking, tradingview --
-    #                              verified present in ~/.codex/config.toml
-    #                              2026-09-18); auth still resolves via
-    #                              CODEX_HOME per the flag's own help text.
-    #   --skip-git-repo-check   -- the isolated transform cwd (below) is not
-    #                              a git repo.
-    #   --ephemeral             -- no session file persisted for a call that
-    #                              has nothing to resume.
-    # Explicitly NOT `--dangerously-bypass-approvals-and-sandbox` (this
-    # runtime's interactive/dispatch flag, matching skip-permissions on
-    # every other vendor per VENDOR_AGNOSTIC_PROGRAM §2 -- a transform is a
-    # different profile, not a weaker version of the same one).
-    TRANSFORM_EVIDENCE_ID = 'codex-0.154.0-offline-argv-2026-09-18-PENDING-LIVE-PROOF'
-    TRANSFORM_ISOLATION: Tuple[str, ...] = (
-        '-s', 'read-only', '--ignore-user-config', '--skip-git-repo-check', '--ephemeral',
-    )
-    _transform_cwd: Optional[str] = None
+    def _transform_version(self, model: str, effort: str) -> Optional[str]:
+        if (sys.platform == 'win32' and model == _codex_transform.MODEL
+                and effort == _codex_transform.EFFORT):
+            return self._installed_cli_version()
+        return None
 
-    @classmethod
-    def _transform_cwd_dir(cls) -> str:
-        """Empty, never-a-git-repo cwd so `--skip-git-repo-check` isn't
-        masking a real repo, and so no per-project `[projects.'<path>']`
-        trust_level entry from this box's real config.toml (already bypassed
-        by --ignore-user-config) is even relevant."""
-        if cls._transform_cwd is None:
-            path = Path(tempfile.gettempdir()) / 'clayrune-transform-isolation' / 'codex-cwd'
-            path.mkdir(parents=True, exist_ok=True)
-            cls._transform_cwd = str(path)
-        return cls._transform_cwd
+    @staticmethod
+    def _transform_subscription_selected() -> bool:
+        return (not any(os.environ.get(key) for key in ('CODEX_API_KEY', 'OPENAI_API_KEY', 'CODEX_ACCESS_TOKEN'))
+                and _codex_key.decide().kind == 'subscription')
 
-    def _transform_argv(self, *, model: str = '') -> List[str]:
-        cmd = self._cmd_prefix() + ['exec', '--json', *self.TRANSFORM_ISOLATION]
-        if model:
-            cmd.extend(['-m', model])
-        return cmd
+    def supports_text_transform(self, *, model: str = '', effort: str = '') -> bool:
+        return (self._transform_version(model, effort) == _codex_transform.CLI_VERSION
+                and self._transform_subscription_selected())
 
     def transform_evidence(self, *, model: str = '', effort: str = ''
                            ) -> Tuple[ExecutionIdentity, Readiness, Certification]:
-        """Offline argv-self-check only -- same shape as the other three
-        runtimes, but every capability claim stays UNSUPPORTED until a live
-        canary exists (there is deliberately no such canary yet: Codex is
-        out of allowance, and §8b bars exploring against paid time). This
-        method is unused while tool_free_transform_enforced is False; it
-        exists so flipping that flag later is a one-line change plus a live
-        proof, not a redesign."""
+        """Certify only the CLI version, platform, model and effort from the live proof."""
         now = datetime.now(timezone.utc)
-        fingerprint = hashlib.sha256(
-            json.dumps(self.TRANSFORM_ISOLATION).encode('utf-8')).hexdigest()
+        expires = now + timedelta(minutes=5)
+        version = self._transform_version(model, effort)
+        fingerprint = hashlib.sha256(json.dumps(
+            [_codex_transform.APP_SERVER_ARGS, _codex_transform.THREAD_POLICY],
+            sort_keys=True).encode('utf-8')).hexdigest()
         identity = ExecutionIdentity(
             RequestedEngine('codex', model or '', effort or '', 'default'),
-            'codex-cli', sys.platform, fingerprint)
-        installed = Support.SUPPORTED if (self.resolve_binary() or self._npx_fallback) else Support.UNSUPPORTED
-        readiness = Readiness(identity, installed, Support.UNVERIFIED,
-                              now, now + timedelta(minutes=5))
-        caps = required_capabilities(Profile.TOOL_FREE_TRANSFORM)
+            version or 'unverified', sys.platform, fingerprint)
+        support = Support.SUPPORTED if version == _codex_transform.CLI_VERSION else Support.UNSUPPORTED
+        auth = Support.UNVERIFIED
+        if support is Support.SUPPORTED:
+            try:
+                if self._transform_subscription_selected():
+                    _codex_transform.auth_snapshot()
+                    auth = Support.SUPPORTED
+                else:
+                    auth = Support.UNSUPPORTED
+            except _codex_transform.Refused:
+                auth = Support.UNSUPPORTED
+        readiness = Readiness(identity, support, auth, now, expires)
+        caps = required_capabilities(Profile.TOOL_FREE_TRANSFORM) | {Capability.EFFORT_SELECTION}
         certification = Certification(
             identity, Profile.TOOL_FREE_TRANSFORM,
-            tuple(CapabilityClaim(c, Support.UNVERIFIED) for c in sorted(caps, key=lambda c: c.value)),
-            self.TRANSFORM_EVIDENCE_ID, 'argv-self-check-offline-only', now, now + timedelta(minutes=5))
+            tuple(CapabilityClaim(c, support) for c in sorted(caps, key=lambda c: c.value)),
+            _codex_transform.EVIDENCE_ID, 'live-canaries-and-app-server-acknowledgment', now, expires)
         return identity, readiness, certification
 
     def oneshot(self, *, prompt: str, system_prompt: str = '',
                 model: str = '', max_turns: int = 1,
                 stdin_text: Optional[str] = None,
-                cwd: Optional[str] = None) -> Optional[OneshotResult]:
-        """`cwd` is accepted for interface parity and IGNORED: the transform
-        always runs in `_transform_cwd_dir()` (an empty dir outside any repo).
-        A caller-supplied project cwd cost 19,934 vs 17,216 input tokens on a
-        trivial prompt (measured 2026-10-06; both runs signed in, the second
-        had 7,296 cached tokens, so the gap is indicative, not exact)."""
-        if not self.resolve_binary() and not self._npx_fallback:
+                cwd: Optional[str] = None, effort: str = '',
+                timeout: int = 180, deadline: Optional[float] = None) -> Optional[OneshotResult]:
+        """Use one proven isolated turn in a fresh workspace, independent of caller cwd."""
+        self.last_error = ''
+        if self._transform_version(model, effort) != _codex_transform.CLI_VERSION:
+            self.last_error = 'Codex tool-free transforms require 0.180.0 on Windows, GPT-5.6 Luna at low effort'
+            return None
+        binary = self.resolve_binary()
+        if binary is None or not self._transform_subscription_selected():
+            self.last_error = 'Codex isolated transforms require the proven ChatGPT subscription transport'
             return None
         full = (system_prompt + '\n\n' + prompt).strip() if system_prompt else prompt
         if stdin_text:
             full = f"{full}\n\n---\n\n{stdin_text}"
-        cmd = self._transform_argv(model=model)
-        self.last_error = ''
         try:
-            r = _codex_key.oneshot(
-                cmd, full, cwd=self._transform_cwd_dir(),
-                popen_kwargs={'creationflags': _POPEN_FLAGS, 'startupinfo': _STARTUPINFO})
-            r = r or subprocess.run(
-                cmd, input=full,
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                cwd=self._transform_cwd_dir(),
-                text=True, encoding='utf-8', errors='replace',
-                timeout=180,
-                creationflags=_POPEN_FLAGS, startupinfo=_STARTUPINFO,
-            )
-        except subprocess.TimeoutExpired:
+            return OneshotResult(text=_codex_transform.run(binary, full, timeout, deadline))
+        except TimeoutError:
             self.last_error = 'timeout during Codex text transform'
-            return None
-        except _codex_key.KeyRefused as e:
+        except _codex_transform.Refused as e:
             self.last_error = str(e)
-            return None
-        except Exception as e:
-            self.last_error = f'spawn failed: {e}'
-            return None
-        # stdout is a structured event stream; never classify answer content
-        # (for example, a perfectly valid answer mentioning "quota" or
-        # "429") as a terminal provider error.  Only a nonzero process exit is
-        # authoritative failure here; stderr is diagnostic context then.
-        tail = ((r.stderr or '') + (r.stdout or '')).strip().replace('\n', ' ')
-        if r.returncode != 0:
-            self.last_error = f'rc={r.returncode}: {tail[:300]}'
-            return None
-        last_text = ''
-        for raw_line in (r.stdout or '').splitlines():
-            ev = self.parse_event(raw_line)
-            # parse_event intentionally turns unstructured diagnostics into a
-            # readable ASSISTANT_TEXT for interactive rendering.  A oneshot
-            # transform must be stricter: accept only a genuine structured
-            # assistant event, never a raw error line or JSON fallback.
-            if (ev and ev.type == EventType.ASSISTANT_TEXT
-                    and isinstance(ev.raw, dict)):
-                last_text = ev.payload.get('text', last_text)
-        if not last_text:
-            self.last_error = 'Codex returned no assistant text'
-            return None
-        return OneshotResult(text=last_text)
+        except (OSError, RuntimeError, AttributeError, KeyError, TypeError, ValueError) as e:
+            self.last_error = f'Codex isolated transport failed ({type(e).__name__})'
+        return None
 
     def explain_exit_error(self, rc: int, log_tail: str) -> Optional[str]:
         # First: the "model not supported ... ChatGPT account" 400 contains

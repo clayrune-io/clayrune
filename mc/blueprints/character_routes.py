@@ -55,13 +55,14 @@ class NoCertifiedEngine(RuntimeError):
 _FALLBACK_PROVIDERS = ('claude', 'gemini', 'qwen')
 
 
-def _can_stand_in(provider):
+def _can_stand_in(provider, project):
     """True when `provider` is registered, certified tool-free, and installed."""
     try:
         runtime = _agent_runtime.get_runtime(provider)
-    except KeyError:
+        model = engine_selection.resolve_model_full(provider, state.CONFIG, project).model
+    except (KeyError, engine_selection.EngineSelectionError):
         return False
-    if not getattr(runtime, 'tool_free_transform_enforced', False):
+    if not _agent_runtime.supports_text_transform(runtime, model=model):
         return False
     probe = getattr(runtime, 'resolve_binary', None)
     if callable(probe):
@@ -85,7 +86,7 @@ def _certified_stand_in(project, exclude):
     except engine_selection.EngineSelectionError:
         default = ''
     for provider in (default,) + _FALLBACK_PROVIDERS:
-        if provider and provider != exclude and _can_stand_in(provider):
+        if provider and provider != exclude and _can_stand_in(provider, project):
             return provider
     return ''
 
@@ -97,11 +98,9 @@ def _character_model_call_ex(engine, project, prompt, payload):
     seam. An omitted model means the selected provider's native default; no
     foreign tier or feature-owned CLI command is manufactured here.
 
-    A pinned provider that is not certified for tool-free transforms
-    (`tool_free_transform_enforced` False, e.g. Codex) is NOT refused here: the
-    payload is the user's own persona text, so the call runs on a certified
-    engine instead and `disclosure` says which one answered and why
-    (`{'picked_by', 'fallback_reason'}`; `{}` when the pinned engine answered).
+    An unproven pinned configuration can use a certified engine because the
+    payload is the user's own persona text. `disclosure` gives `picked_by`
+    and `fallback_reason` when a different engine answers.
     This is not a precedent for untrusted input -- workflows and mail_launder
     keep refusing. Raises NoCertifiedEngine when nothing can stand in.
     """
@@ -116,7 +115,7 @@ def _character_model_call_ex(engine, project, prompt, payload):
     )
     effort = str(raw.get('effort') or '').strip()
     pinned = _agent_runtime.get_runtime(resolved.provider)
-    if getattr(pinned, 'tool_free_transform_enforced', False):
+    if _agent_runtime.supports_text_transform(pinned, model=resolved.model, effort=effort):
         text = _agent_runtime.run_text_transform(
             resolved.provider,
             prompt=prompt,

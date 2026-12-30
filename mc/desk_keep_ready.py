@@ -233,7 +233,8 @@ def engine_for(project: dict | None, camp: dict):
     why = _engine_pick.availability_error(engine.provider, engine.model)
     if why:
         return None, 'allowance', why
-    if not getattr(agent_runtime.get_runtime(engine.provider), 'tool_free_transform_enforced', False):
+    if not agent_runtime.supports_text_transform(
+            agent_runtime.get_runtime(engine.provider), model=engine.model, effort=effort):
         return None, 'engine', f'{engine.provider} cannot run a call with every tool switched off'
     used = _weekly_usage(engine.provider)
     ceiling = state.CONFIG.get('engine_pace_ceiling_percent', 85)
