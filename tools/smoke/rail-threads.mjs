@@ -24,17 +24,25 @@ const chats = [
   chat('n-split', 'split', 'move this to its own chat', 4, { spawned_by_session_id: 'main', source: 'split-send' }),
   chat('n-run', 'run', 'Check the links', 5, run),
   chat('n-joined', 'joined', 'Morning report', 6, { trigger_type: 'schedule', human_joined: true }),
-  chat('n-ask', 'ask', 'Weekly review', 7, { ...run, waiting_for_question: true }),
+  chat('n-nightly', 'nightly', 'Nightly check', 7, { trigger_type: 'schedule', waiting_for_question: true }),
 ];
 const topic = (id, title, native = 'n-' + id) => ({ id, title, session: id, native_id: native, provider: 'claude',
   live: false, working: false, waiting: false, time: now });
+const item = (sid, id, who, text, at) => ({ id, topic_id: sid, topic_title: 'Check the links', who, text, time: now + at,
+  needs_reply: false });
+const runs = {
+  run: { topic: { ...topic('run', 'Check the links'), run: true },
+    items: [item('run', 'r2', 'agent', 'All links work.', 1), item('run', 'r1', 'task', 'Check the links on the site', 0)] },
+  nightly: { topic: { ...topic('nightly', 'Nightly check'), run: true }, items: [item('nightly', 's1', 'agent', 'All quiet.', 0)] },
+  fresh: { topic: { ...topic('fresh', 'Compare the two drafts'), run: true }, items: [] },
+};
 
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 915 } });
   page.setDefaultTimeout(10000);
   const errors = [];
-  let feed = true;
+  let feed = true, live = [];
   page.on('pageerror', error => {
     if (!/cdn\.jsdelivr\.net\/npm\/mermaid/.test(error.message)) errors.push(error.message);  // CDN is blocked here
   });
@@ -46,12 +54,14 @@ try {
     if (path === '/api/projects') return route.fulfill({ json: [project] });
     if (path === '/api/config') return route.fulfill({ json: { walkthrough_done: true, setup_completed: true } });
     if (path.endsWith('/conversations')) return route.fulfill({ json: chats });
-    if (path.endsWith('/agent/status')) return route.fulfill({ json: { sessions: [] } });
+    if (path.endsWith('/agent/status')) return route.fulfill({ json: { sessions: live } });
     if (path.endsWith('/agent/log') || path === '/api/characters') return route.fulfill({ json: [] });
     if (path.endsWith('/agent-timeline') && feed) {
-      return route.fulfill({ json: { main_id: 'main', next_cursor: null, items: [], threads: [],
+      const asked = runs[url.searchParams.get('run')], sid = url.searchParams.get('topic');
+      return route.fulfill({ json: { main_id: 'main', next_cursor: null, threads: [],
+        items: asked && sid === asked.topic.id ? asked.items : [],
         topics: [topic('main', 'hello there'), topic('build', 'Red build on Windows'),
-          topic('split', 'Its own chat'), topic('joined', 'Morning report')] } });
+          topic('split', 'Its own chat'), topic('joined', 'Morning report'), ...(asked ? [asked.topic] : [])] } });
     }
     return route.abort();
   });
@@ -79,15 +89,49 @@ try {
   assert.equal(await row('Red build on Windows').locator('.conv-time').textContent(), '1m');
   assert.equal(await row('Main chat').getAttribute('class').then(c => c.includes('active')), true);
 
+  const tabs = rail.locator('.rail-mode [role="tab"]');
+  assert.deepEqual((await tabs.allTextContents()).map(t => t.trim()), ['Chats', 'Channel'], 'threads replace the Topics tab');
   const fold = rail.locator('.rail-runs');
-  assert.match(await fold.locator('summary').textContent(), /Automatic runs\s*2/);
+  assert.equal(await fold.count(), 0, 'Channel does not list runs nobody typed in');
+
+  // A chat another agent starts while the page is open reaches the list through
+  // the status poll, before the server's own row does.
+  live = [{ session_id: 'fresh', claude_session_id: 'n-fresh', status: 'running', started_at: new Date().toISOString(),
+    task: 'Compare the two drafts', trigger_type: 'dispatch', source: 'agent', spawned_by_session_id: 'main', character,
+    log_lines: [], provider: 'claude' }];
+  await page.evaluate(pid => window.fetchAgentStatus(pid), project.id);
+  await page.waitForFunction(pid => conversationsCache[pid].some(c => c.mc_session_id === 'fresh'), project.id);
+  await page.evaluate(pid => window.refreshModalById(pid), project.id);
+  assert.deepEqual(await names(threads), expected, 'a run that has just started stays out of Channel');
+
+  // Chats lists them all, and each one opens in the same layout.
+  await tabs.filter({ hasText: 'Chats' }).click();
+  const chatRow = title => rail.locator('.conv-row').filter({ has: page.getByText(title, { exact: true }) });
+  await chatRow('Check the links').waitFor();
+  assert.equal(await chatRow('Compare the two drafts').count(), 1, 'a new run is named after its task');
+  assert.equal(await rail.getByText('(empty conversation)').count(), 0);
+  assert.equal(await chatRow('Main chat').count(), 1, 'Chats has one row per session too');
+  assert.match(await fold.locator('summary').textContent(), /Scheduled runs\s*1/);
   assert.equal(await fold.locator('.conv-row').first().isVisible(), false);
   assert.equal(await fold.locator('summary').evaluate(el => getComputedStyle(el, '::after').content), '"Waiting for you"',
     'a folded run that asks something says so');
   await fold.locator('summary').click();
   await page.evaluate(pid => window.refreshModalById(pid), project.id);
   assert.equal(await fold.locator('.conv-row').first().isVisible(), true, 'a refresh keeps the fold open');
-  assert.deepEqual((await names(fold.locator('.conv-row'))).sort(), ['Check the links', 'Weekly review']);
+  for (const [title, text] of [['Check the links', 'All links work.'], ['Nightly check', 'All quiet.'], ['Compare the two drafts', '']]) {
+    await chatRow(title).locator('.conv-main').click();
+    const pane = page.locator('mc-agent-timeline.has-detail').filter({ has: page.getByText('Automatic run by Elm') });
+    await pane.filter({ has: page.locator('[data-pane-title]', { hasText: title }) }).waitFor();
+    if (text) await pane.getByText(text).waitFor();
+    assert.equal(await page.locator('.timeline-work-back').count(), 0, `${title} keeps the layout`);
+  }
+  await chatRow('Check the links').locator('.conv-main').click();
+  await page.locator('.timeline-task').getByText('Check the links on the site').waitFor();
+  assert.equal(await page.locator('.timeline-message.is-human').count(), 0, 'its instructions are not shown as typed by the user');
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  live = [];
+  await tabs.filter({ hasText: 'Channel' }).click();
+  await row('Main chat').waitFor();
 
   const build = row('Red build on Windows');
   const buttons = build.locator('> button');
@@ -123,10 +167,11 @@ try {
   await rail.locator('.channel-row').first().click();
   await rail.locator('.channel-expanded .conv-row').first().waitFor();
   assert.equal(await rail.locator('.rail-runs').count(), 0, 'the classic list is unchanged');
+  assert.equal(await tabs.filter({ hasText: 'Topics' }).count(), 1, 'classic keeps Topics');
   assert.ok((await rail.locator('.channel-expanded .conv-label').allTextContents()).includes('hello there'));
   assert.ok(await rail.locator('.channel-expanded .conv-sub:visible').count() > 0);
   assert.deepEqual(errors, []);
-  console.log('PASS thread list: names, main first, folded runs, hover and keyboard buttons, hide, saved names, classic unchanged.');
+  console.log('PASS thread list: names, main first, runs only in Chats and in the same layout, no Topics tab, hover and keyboard buttons, hide, saved names, classic unchanged.');
 } finally {
   await browser.close();
 }

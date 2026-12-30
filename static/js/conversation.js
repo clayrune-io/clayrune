@@ -19,7 +19,7 @@ import { chatEngineFields, chatModelControl, noteEngineSwitch } from './chat-eng
 import { noteLeadChatOpened } from './lead-checkin-settings.js';
 import { chatListSnapshot } from './project-chat-cache.js';
 import { pinNewestLeadChat, railCharacterFromRef } from './rail-project-lead.js';
-import { railFoldHTML, railSlim, railThreads, railTime, railTitle } from './rail-threads.js';
+import { automaticRun, onePerSession, railRunsHTML, railSlim, railThreads, railTime, railTitle } from './rail-threads.js';
 import { voiceChatHTML } from './voice-chat.js';
 import { projectChatCueHTML, projectIdentityAttrs } from './project-chat-identity.js';
 import { closeTimeline, openDefaultTimeline, openTimeline, renameTimeline, resetTimeline, showPlainChat, timelineAgent, timelineEnabled,
@@ -970,13 +970,14 @@ function _desktopPanelHTML(p, activeSessionId, mainClass, mainInner) {
   if (!conversationsCache[p.id] || !window._railSourceStatus?.(p.id, 'conv')) loadConversations(p.id);
   if (!agentLogCache[p.id] || !window._railSourceStatus?.(p.id, 'log')) loadAgentLog(p.id);
   const _railConvos = (_mode === 'chats' && typeof _userInitiatedConvos === 'function')
-    ? _userInitiatedConvos(p.id) : [];
+    ? onePerSession(_userInitiatedConvos(p.id)) : [];
+  const _railRuns = _mode === 'chats' ? _scheduledRuns(p.id) : [];
   const railRows = _mode === 'topics'
     ? _railTopicsHTML(p)
     : _mode === 'channel'
     ? _railChannelHTML(p)
-    : (_railConvos.length
-        ? mobileUserConversationsHTML(p, _railConvos)
+    : (_railConvos.length || _railRuns.length
+        ? mobileUserConversationsHTML(p, _railConvos, { runs: _railRuns })
         : railEmptyStateHTML(p.id, '<div class="agent-rail-empty">No conversations yet.</div>'));
   const _railW = parseInt(localStorage.getItem('mc_rail_w') || '', 10);
   const _railStyle = (_railW >= 200 && _railW <= 560) ? ` style="width:${_railW}px"` : '';
@@ -989,9 +990,9 @@ function _desktopPanelHTML(p, activeSessionId, mainClass, mainInner) {
       <div class="rail-mode" role="tablist">
         <button class="rail-mode-btn${_mode === 'chats' ? ' on' : ''}" role="tab"
           onclick="setRailMode('${window.jsAttr(p.id)}','chats')">Chats</button>
-        <button class="rail-mode-btn${_mode === 'topics' ? ' on' : ''}" role="tab"
+        ${timelineEnabled() ? '' : `<button class="rail-mode-btn${_mode === 'topics' ? ' on' : ''}" role="tab"
           onclick="setRailMode('${window.jsAttr(p.id)}','topics')"
-          title="Subjects across this project's chats, deduplicated">Topics</button>
+          title="Subjects across this project's chats, deduplicated">Topics</button>`}
         <button class="rail-mode-btn${_mode === 'channel' ? ' on' : ''}" role="tab"
           onclick="setRailMode('${window.jsAttr(p.id)}','channel')"
           title="Everyone who's worked in this project">Channel</button>
@@ -1091,6 +1092,7 @@ function agentPanelHTML(p) {
   const snapshot = mobileMode && _mode === 'chats'
     ? chatListSnapshot(p.id, conversationsCache[p.id], agentLogCache[p.id]) : null;
   const _mobileUserConvos = mobileMode ? _userInitiatedConvos(p.id, false, snapshot) : [];
+  const _mobileRuns = mobileMode && _mode === 'chats' ? _scheduledRuns(p.id) : [];
   // In topics mode the list stands on the digest, so an empty conversation list
   // must not collapse the view — otherwise switching to Topics on a project
   // with no user chats drops you into the composer with no way back to the list.
@@ -1098,7 +1100,7 @@ function agentPanelHTML(p) {
   // _mobileUserConvos, so an empty roster must still land on the list (the
   // empty state), not fall through to the composer.
   const _mobileListMode = mobileMode && !activeSession && !wantNew && !_resumeArmed
-    && (_mobileUserConvos.length > 0 || _mode !== 'chats' || snapshot?.loading
+    && (_mobileUserConvos.length > 0 || _mobileRuns.length > 0 || _mode !== 'chats' || snapshot?.loading
         || !window._railSourcesLoaded?.(p.id));
 
   // View chrome: mobile = drill-down list + back bar; desktop = tab strip.
@@ -1112,8 +1114,8 @@ function agentPanelHTML(p) {
         <div class="rail-mode mconv-mode" role="tablist">
           <button class="rail-mode-btn${_mode === 'chats' ? ' on' : ''}" role="tab"
             onclick="setRailMode('${window.jsAttr(p.id)}','chats')">Chats</button>
-          <button class="rail-mode-btn${_mode === 'topics' ? ' on' : ''}" role="tab"
-            onclick="setRailMode('${window.jsAttr(p.id)}','topics')">Topics</button>
+          ${timelineEnabled() ? '' : `<button class="rail-mode-btn${_mode === 'topics' ? ' on' : ''}" role="tab"
+            onclick="setRailMode('${window.jsAttr(p.id)}','topics')">Topics</button>`}
           <button class="rail-mode-btn${_mode === 'channel' ? ' on' : ''}" role="tab"
             onclick="setRailMode('${window.jsAttr(p.id)}','channel')"
             title="Everyone who's worked in this project">Channel</button>
@@ -1126,7 +1128,7 @@ function agentPanelHTML(p) {
         <div class="conv-list-scroll${_mode === 'topics' ? ' mconv-topics' : ''}${_mode === 'channel' ? ' mconv-channel' : ''}">${
           _mode === 'topics' ? _railTopicsHTML(p)
           : _mode === 'channel' ? _railChannelHTML(p)
-          : _mobileUserConvos.length ? mobileUserConversationsHTML(p, _mobileUserConvos)
+          : _mobileUserConvos.length || _mobileRuns.length ? mobileUserConversationsHTML(p, _mobileUserConvos, { runs: _mobileRuns })
           : railEmptyStateHTML(p.id, '<div class="agent-rail-empty">No conversations yet.</div>', snapshot?.loading)}</div>
         <div class="conv-newbtn-bar">
           <button class="conv-newbtn" onclick="newAgentTab('${window.jsAttr(p.id)}')">&#43; New conversation</button>
@@ -2428,6 +2430,15 @@ function _userInitiatedConvos(projectId, includeHidden, snapshot) {
 // bindings aren't reachable from outside the ES module without one.
 window._userInitiatedConvos = _userInitiatedConvos;
 
+// With "Main chat and threads" on, a hired agent's scheduled runs are listed in
+// Chats and nowhere else. The classic view keeps them under the agent in Channel.
+function _scheduledRuns(projectId) {
+  if (!timelineEnabled() || _showHiddenConvos[projectId]) return [];   // the reveal already lists them
+  const hidden = _hiddenConvSet(projectId);
+  return _userInitiatedConvos(projectId, true).filter(c => _isNoiseConvoRow(c)
+    && !_isNoiseConvoRow(c, { channel: true }) && !hidden.has(_convHideKey(c)));
+}
+
 // Cross-reference the durable conversation rows against LIVE agent state so a
 // chat that's currently working or awaiting the user shows it in the list.
 // Keyed by BOTH claude_session_id (a resume reuses it under a fresh mc id) and
@@ -2835,7 +2846,7 @@ function mobileUserConversationsHTML(p, convos, opts) {
     : '';
   return `<div class="conv-list-header"><span class="conv-list-title">Conversations</span><span class="conv-list-count">${convos.length}</span></div>
     <div class="conv-list">${rows}</div>
-    ${opts?.slim ? railFoldHTML(opts.slim, c => _renderConvRow(c, false)) : ''}
+    ${opts?.runs ? railRunsHTML(p.id, opts.runs, c => _renderConvRow(c, false)) : ''}
     ${toggle}`;
 }
 
@@ -3098,14 +3109,14 @@ function _railChannelHTML(p) {
     const _hiddenKeys = _hiddenConvSet(p.id);
     const _all = _userInitiatedConvos(p.id, true).filter(c => _convCharKey(c) === r.key && !_isNoiseConvoRow(c, { channel: true }));
     const _shown = c => !_hiddenKeys.has(_convHideKey(c));
-    const threads = railSlim() ? railThreads(p.id, r.key, _all, _shown, _showHiddenConvos[p.id]) : null;
+    const threads = railSlim() ? railThreads(p.id, _all, _shown, _showHiddenConvos[p.id]) : null;
     const _hiddenHere = threads ? threads.hiddenPool : _all.filter(c => !_shown(c));
     const convos = threads ? threads.threads : _showHiddenConvos[p.id] ? _all : _all.filter(_shown);
     // Rendered whenever this person has ANY chat at all, hidden ones included —
     // otherwise a persona whose every chat is hidden collapses to "no
     // conversations yet" with no toggle left to bring them back.
-    const list = (convos.length || _hiddenHere.length || threads?.slim.folded.length)
-      ? mobileUserConversationsHTML(p, convos, { listKey: p.id + '|ch|' + r.key, hiddenPool: _hiddenHere, slim: threads?.slim })
+    const list = (convos.length || _hiddenHere.length)
+      ? mobileUserConversationsHTML(p, convos, { listKey: p.id + '|ch|' + r.key, hiddenPool: _hiddenHere, slim: !!threads })
       : railEmptyStateHTML(p.id, `<div class="agent-rail-empty">No conversations with ${who} yet.</div>`);
     return rowHTML + `<div class="channel-expanded">${list}</div>`;
   };
@@ -3234,11 +3245,10 @@ let _topicsShowArchived = {};
 // The preference is global (not per project) — it's a way of working, not a
 // property of a project.
 function railMode(pid) {
-  if (_railModeOverride[pid]) return _railModeOverride[pid];
-  try {
-    const v = localStorage.getItem('mc_rail_mode');
-    return (v === 'topics' || v === 'channel') ? v : 'chats';
-  } catch (e) { return 'chats'; }
+  let v = _railModeOverride[pid];
+  try { v = v || localStorage.getItem('mc_rail_mode'); } catch (e) {}
+  // Threads do the job of Topics in "Main chat and threads", which has no such tab.
+  return v === 'channel' || (v === 'topics' && !timelineEnabled()) ? v : 'chats';
 }
 const _railModeOverride = {};
 
@@ -3778,8 +3788,8 @@ async function openConversation(projectId, csid, mcSessionId, isLive, exactChat 
     const row = _userInitiatedConvos(projectId, true).find(c =>
       (csid && (c.claude_session_id === csid || c.provider_session_id === csid)) ||
       (mcSessionId && c.mc_session_id === mcSessionId));
-    if (row && !row.off_record && !row.incognito && !_isNoiseConvoRow(row)
-        && openPersonTimeline(projectId, _convCharKey(row), row, isMobileChatList() ? null
+    if (row && !row.off_record && !row.incognito && !_isNoiseConvoRow(row, { channel: true })
+        && openPersonTimeline(projectId, _convCharKey(row), row, isMobileChatList() && !automaticRun(projectId, row) ? null
           : { session: mcSessionId || csid, native_id: csid, live: isLive })) return;
   }
   if (!exactChat || !window.timelineWorkOpen?.(projectId)) {
@@ -6093,6 +6103,9 @@ async function fetchAgentStatus(projectId) {
           touch: false,
           character: s.character || null,
           identity: s.identity || null,
+          triggerType: s.trigger_type || '',
+          task: s.task || '',
+          spawnedBy: s.spawned_by_session_id || '',
         });
       }
       // Question-form reconciliation (parity with _reconcileAgentBuffer). The

@@ -115,6 +115,7 @@ async function addChatRow(project, parent, record) {
     const from = agentStatusCache[parent] || {};
     window.upsertConversationCache(project, '', record.text, 'running', {
       mcSessionId: record.child, provider: from.provider, live: true, spawnedBy: parent,
+      triggerType: 'manual', source: 'split-send',
       character: from.character, identity: from.identity,
     });
     window.paintChatList(project);

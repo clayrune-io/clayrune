@@ -75,6 +75,7 @@ def agent_timeline(project_id):
         data = timeline.page(project_path=project.get('project_path') or '', agent=agent,
                              rows=rows, live=live, records=records, registry=registry, confirmed=confirmed,
                              sends=authorship, before=before, limit=limit, topic_id=topic,
+                             run=request.args.get('run', '')[:160],
                              main_id=main['session_id'] if main else '', project_id=project_id,
                              name_cache=projects_dir.parent / 'thread-names' / f'{project_id}.json')
     except ExpiredFeed as exc:

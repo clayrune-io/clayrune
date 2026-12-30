@@ -10,7 +10,15 @@ export function newFeed() {
   return { items: [], cursor: null, loaded: false, pending: [], reading: null, lastSeen: 0 };
 }
 
+// What an automatic run was told to do. Nobody typed it in this chat.
+function taskHTML(item) {
+  return `<details data-item="${esc(itemKey(item))}" class="timeline-task"${item.text.length < 400 ? ' open' : ''}>
+    <summary>Instructions <time datetime="${new Date(item.time * 1000).toISOString()}">${esc(clockTime(item.time))}</time></summary>
+    <div class="timeline-message-text is-rich">${window.escPromptWithImages(item.text, false)}</div></details>`;
+}
+
 export function messageHTML(item) {
+  if (item.who === 'task') return taskHTML(item);
   const agent = item.who === 'agent';
   const unknown = item.who === 'unknown';
   return `<article data-item="${esc(itemKey(item))}" class="timeline-message${agent ? '' : ' is-human'}${unknown ? ' is-unknown' : ''}"
@@ -62,6 +70,8 @@ export function mergeFeed(state, view, data, { main, older }) {
 export async function loadFeed(state, view, signal, { main, older = false }) {
   const params = new URLSearchParams({ agent: state.agent });
   if (!main) params.set('topic', view.sid);
+  const { run } = state;
+  if (run) params.set('run', run);
   if (older) params.set('before', JSON.stringify(view.cursor));
   const res = await fetch(`${window.API_BASE || ''}/api/project/${encodeURIComponent(state.project)}/agent-timeline?${params}`, { signal });
   const data = await res.json();
@@ -71,7 +81,9 @@ export async function loadFeed(state, view, signal, { main, older = false }) {
     return loadFeed(state, view, signal, { main });
   }
   if (!res.ok) throw new Error(data.error || 'Conversation history is unavailable.');
-  if (!signal.aborted) mergeFeed(state, view, data, { main, older });
+  if (signal.aborted) return;
+  mergeFeed(state, view, data, { main, older });
+  if (main) state.fedRun = run;
 }
 
 export class FeedView {

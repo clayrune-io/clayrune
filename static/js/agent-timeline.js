@@ -54,15 +54,18 @@ function navHistory(state, method, depth) {
 const allowed = (project, agent) => timelineEnabled() && agent && agent !== 'unnamed:'
   && project !== '_incognito' && project !== 'learn_practice';
 
+// The feed leaves automatic runs out unless one is asked for by name.
+const runOf = focus => focus?.session || focus?.native_id || '';
+
 function mount(project, agent, name, openChat, focus) {
   const key = JSON.stringify([project, agent]);
   closeTimeline(project);
   plain.delete(project);
   const state = visits.get(key) || {
-    key, project, agent, main: newFeed(), threads: new Map(), topics: [], cards: [], mainId: '',
+    key, project, agent, main: newFeed(), threads: new Map(), topics: [], cards: [], mainId: '', run: '',
   };
   Object.assign(state, {
-    name: name || 'Agent', openChat, detail: '', work: false, focus,
+    name: name || 'Agent', openChat, detail: '', work: false, focus, run: runOf(focus),
     threshold: Number(localStorage.getItem(recent + key)) || 0,
   });
   state.main.reading = null;
@@ -78,7 +81,7 @@ export function openTimeline(project, agent, name, openChat, focus = null) {
     if (mobile()) return true;
     const state = current(project);
     if (state.work) window.clearTimelineWorkView?.(project);
-    Object.assign(state, { work: false, detail: '', focus });
+    Object.assign(state, { work: false, detail: '', focus, run: runOf(focus) });
     focusChat(state, false);
   } else {
     const state = mount(project, agent, name, openChat, focus);
@@ -110,9 +113,9 @@ export function showPlainChat(project) {
 }
 window.showPlainChat = showPlainChat;
 
-// Show the clicked chat: its thread, Main itself, or the exact chat when the
-// timeline leaves it out (automatic runs). Topics kept from an earlier visit can
-// miss a new chat, so only a fresh feed may decide that it is not there.
+// Show the clicked chat: its thread, an automatic run, Main itself, or the exact
+// chat when the timeline cannot show it. Topics kept from an earlier visit can
+// miss a new chat, so only a feed that was asked for it may decide that.
 function focusChat(state, fresh) {
   const { focus } = state;
   if (!focus) return false;
@@ -209,7 +212,7 @@ class AgentTimeline extends HTMLElement {
   }
 
   loaded(main) {
-    if (!main || !focusChat(this.state, true)) this.paint();
+    if (!main || !focusChat(this.state, this.state.fedRun === this.state.run)) this.paint();
     else if (this.state.work) refresh(this.state.project);
     else this.showDetail();
   }

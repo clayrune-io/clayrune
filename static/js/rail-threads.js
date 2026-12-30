@@ -1,9 +1,9 @@
 // The chat list beside "Main chat and threads" on a wide window: one line per
-// thread, under the name the thread view gives it, with automatic runs folded
-// away. The classic view and the phone lists do not use this file.
+// thread, under the name the thread view gives it. Runs nobody typed in are only
+// in the Chats list. The classic view does not use this file.
 //
 // conversation.js still draws the rows; this decides which rows, their titles
-// and what is folded. The thread names arrive with the timeline feed, after the
+// and which are left out. The thread names arrive with the timeline feed, after the
 // list is first drawn, so the last known ones are kept per project.
 import { timelineEnabled } from './agent-timeline.js';
 
@@ -34,7 +34,8 @@ const isMain = (project, c) => !!nameFor(project, c)?.main;
 
 // A resumed chat keeps its session id across several transcripts. The thread
 // view shows it once, so the list does too: the newest transcript stands for it.
-function onePerSession(convos) {
+export function onePerSession(convos) {
+  if (!railSlim()) return convos;
   const newest = new Map();
   for (const c of convos) {
     const had = newest.get(c.mc_session_id);
@@ -43,27 +44,28 @@ function onePerSession(convos) {
   return convos.filter(c => !c.mc_session_id || newest.get(c.mc_session_id) === c);
 }
 
-// Nobody typed in it: a timer or another agent started it.
-const automatic = c => !c.human_joined && !!c.trigger_type && c.trigger_type !== 'manual';
+// Nobody typed in it: a timer or another agent started it. The thread view knows
+// first when somebody has, and then it is a thread.
+export const automaticRun = (project, c) => !c.human_joined && !!c.trigger_type
+  && c.trigger_type !== 'manual' && !nameFor(project, c);
 
 // `shown(c)` is false for a chat the user hid. A hidden chat the user asked to
 // see again stays in the plain list, where the reveal is visible.
-export function railThreads(project, key, all, shown, revealed) {
-  const rows = onePerSession(all);
+export function railThreads(project, all, shown, revealed) {
+  const rows = onePerSession(all).filter(c => !automaticRun(project, c));
   const hiddenPool = rows.filter(c => !shown(c));
-  const listed = revealed ? rows : rows.filter(shown);
-  const folded = listed.filter(c => shown(c) && automatic(c));
-  const threads = listed.filter(c => !folded.includes(c));
+  const threads = revealed ? [...rows] : rows.filter(shown);
   threads.sort((a, b) => Number(isMain(project, b)) - Number(isMain(project, a)));
-  return { threads, hiddenPool, slim: { folded, key: `${project}|${key}` } };
+  return { threads, hiddenPool };
 }
 
-export function railFoldHTML({ folded, key }, rowHTML) {
-  if (!folded.length) return '';
-  const rows = folded.map(rowHTML).join('');
+// Scheduled runs, at the end of the Chats list.
+export function railRunsHTML(key, runs, rowHTML) {
+  if (!runs.length) return '';
+  const rows = runs.map(rowHTML).join('');
   const open = openFolds.has(key) || /class="conv-row[^"]* active"/.test(rows);
   return `<details class="rail-runs" data-fold="${esc(key)}"${open ? ' open' : ''}>
-    <summary>Automatic runs<span class="rail-runs-count">${folded.length}</span></summary>
+    <summary>Scheduled runs<span class="rail-runs-count">${runs.length}</span></summary>
     <div class="conv-list">${rows}</div>
   </details>`;
 }
@@ -82,6 +84,7 @@ export function nameRailThreads(state, rail) {
   const names = namesOf(state.project);
   let changed = false;
   for (const topic of state.topics) {
+    if (topic.run) continue;
     const main = topic.id === state.mainId;
     const title = main ? 'Main chat' : topic.title;
     for (const id of [topic.native_id, topic.session]) {

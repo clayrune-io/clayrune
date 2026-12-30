@@ -11,7 +11,7 @@ function panelHTML(state, view, main, topic) {
       <button type="button" class="timeline-back" data-back aria-label="${main ? 'Back to chats' : 'Back to Main'}">
         <span aria-hidden="true">‹</span>${main ? '' : '<span aria-hidden="true">×</span>'}</button>
       <div class="timeline-heading"><strong data-pane-title dir="auto">${esc(title)}</strong>
-        ${main ? '<button type="button" data-waiting hidden></button>' : `<span>Thread with ${esc(state.name)}</span>`}</div>
+        ${main ? '<button type="button" data-waiting hidden></button>' : '<span data-pane-kind></span>'}</div>
       <div class="timeline-header-actions">
         <button type="button" data-work>Show work</button>
         ${main ? '<button type="button" data-directory>Threads</button><button type="button" data-new>New thread</button>' : ''}
@@ -81,6 +81,7 @@ export class TimelinePane {
       line.textContent = `${waiting} ${waiting === 1 ? 'thread' : 'threads'} waiting for you`;
     } else {
       this.node.querySelector('[data-pane-title]').textContent = topic?.title || (view.sid ? 'Thread' : 'New thread');
+      this.node.querySelector('[data-pane-kind]').textContent = `${topic?.run ? 'Automatic run by' : 'Thread with'} ${state.name}`;
     }
     this.feed.paint({ main: this.main, threshold: this.main ? state.threshold : 0,
       working: topic?.working && !topic.waiting,

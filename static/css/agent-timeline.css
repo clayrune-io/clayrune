@@ -201,6 +201,10 @@ mc-agent-timeline button {
 
 .timeline-message.is-unknown .timeline-message-text { background: var(--surface2); }
 
+.timeline-task { align-self: stretch; color: var(--text-dim); font-size: 12px; }
+.timeline-task > summary { padding: 3px 0; cursor: pointer; }
+.timeline-task .timeline-message-text { margin-top: 3px; background: var(--surface2); border-radius: 10px; font-size: 13px; }
+
 .timeline-message-text.is-rich { white-space: normal; }
 .timeline-message-text .agent-line { white-space: pre-wrap; }
 .timeline-message-text .agent-line:empty { min-height: .6em; }

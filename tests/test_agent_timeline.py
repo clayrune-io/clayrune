@@ -113,6 +113,35 @@ def test_projection_membership_history_and_paging(tmp_path, monkeypatch):
     assert not owner.page(**args, topic_id='main')['items']
 
 
+def test_an_automatic_run_is_shown_only_when_asked_for(tmp_path, monkeypatch):
+    character = dict(name='elm', scope='global', agent_name='Elm')
+    rows, paths = [], {}
+    for index, (sid, source, trigger) in enumerate([
+            ('main', None, 'manual'), ('run', 'agent', 'dispatch'), ('private', 'agent', 'dispatch'),
+            ('theirs', 'agent', 'dispatch')], 1):
+        paths[native(index)] = tmp_path / f'{sid}.jsonl'
+        rows.append(dict(session_id=sid, claude_session_id=native(index), source=source, trigger_type=trigger,
+                         character=character if sid != 'theirs' else dict(name='oak'), task=f'Opening {sid}',
+                         ts=stamp(10 * index + 5)))
+        write(paths[native(index)], [record(f'{sid}-ask', index * 10, 'user', f'Opening {sid}'),
+                                     record(f'{sid}-answer', index * 10 + 1, 'assistant', f'Answer {sid}', 'end_turn')])
+    owner = Timeline()
+    monkeypatch.setattr(owner, 'source', lambda p, v, n: owner.transcripts.read(paths[n], v))
+    args = dict(project_path=str(tmp_path), agent='global:elm', rows=rows, live=[], records=[],
+                registry={native(3): 'marked'}, confirmed=set(), sends={}, main_id='main')
+    assert [t['id'] for t in owner.page(**args)['topics']] == ['main']
+    for name in ('run', native(2)):
+        page = owner.page(**args, run=name)
+        assert {t['id']: t['run'] for t in page['topics']} == {'main': False, 'run': True}
+        assert not page['threads'], 'an automatic run gets no card in Main'
+    items = owner.page(**args, run='run', topic_id='run')['items']
+    assert [(i['who'], i['text']) for i in items] == [('agent', 'Answer run'), ('task', 'Opening run')]
+    for name in ('private', native(3), 'theirs', native(4)):
+        assert [t['id'] for t in owner.page(**args, run=name)['topics']] == ['main']
+    joined = owner.page(**{**args, 'confirmed': {'run'}}, run='run')
+    assert {t['id']: t['run'] for t in joined['topics']} == {'main': False, 'run': False}
+
+
 def test_a_message_sent_to_a_working_chat_is_shown(tmp_path):
     def queued(key, at, prompt, mode='prompt', **extra):
         return dict(type='attachment', uuid=key, timestamp=stamp(at), attachment=dict(

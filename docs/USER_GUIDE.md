@@ -628,13 +628,16 @@ the asset cache. No Windows registry change or provider re-login is needed.
   Open an agent from **Channel** or one of their chats from **Chats**.
   - On a wide screen the chat list stays on the left and the project opens on its
     lead's Main chat. Select another agent to switch, or one of their chats to open
-    its thread. Automatic runs open in their own chat. If the project window is too
+    its thread. If the project window is too
     narrow for Main and a thread together, it shows one at a time; maximize it to
     see both.
   - In **Channel**, the list shows one line per thread, with the same name as its card
-    and Main chat first. **Automatic runs** folds away scheduled runs and chats other
-    agents started, unless you have replied in them. It says when one is working or
-    waiting for you. Point at a row, or reach it with the keyboard, for its buttons.
+    and Main chat first. Point at a row, or reach it with the keyboard, for its buttons.
+  - Scheduled runs and chats other agents started are only in **Chats**, unless you
+    have replied in them. **Scheduled runs** is folded at the end of that list and says
+    when one is working or waiting for you. A run opens beside Main like a thread, with
+    the task it was given under **Instructions**.
+  - This view has no **Topics** tab; threads take its place. **Classic** keeps the tab.
   - Main is the agent's ongoing chat. Its messages share the feed with one card per
     other thread. Thread cards move to the bottom when they get a new message.
     **New since you left** marks new activity in Main. Cards show the latest speaker

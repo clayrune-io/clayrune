@@ -38,8 +38,11 @@ def _manual(row: dict, task: str) -> bool:
             and not hidden(task) and not is_helper_opening(task))
 
 
-def inventory(rows, live, records, registry, confirmed, sends, agent, read_source, main_id):
-    """Join every historical row for each MC session before checking privacy."""
+def inventory(rows, live, records, registry, confirmed, sends, agent, read_source, main_id, run=''):
+    """Join every historical row for each MC session before checking privacy.
+
+    `run` names one automatic run to include although nobody has typed in it.
+    """
     ordered = sorted(rows, key=lambda row: row.get('ts') or '') + list(live)
     parents: dict[tuple[str, str], tuple[str, str]] = {}
 
@@ -102,13 +105,16 @@ def inventory(rows, live, records, registry, confirmed, sends, agent, read_sourc
             who == 'human' for group in authored.values() for who, _ in group)
         topics[sid] = dict(rows=entries, person=person, task=task, parent=parent, record=record, authored=authored,
                            automatic=not _manual(opening, task) and not parent,
-                           member=joined or sid == main_id or _manual(opening, task), live=sid in live_ids)
+                           member=joined or sid == main_id or _manual(opening, task), live=sid in live_ids,
+                           run=bool(run) and (run in names or any(
+                               run in _native_ids(r, r.get('provider') or 'claude') for r in entries)))
     # A moved child opens with the human's waiting message even when the
     # automatic parent qualified for neither the timeline nor the roster.
     for value in topics.values():
         if value['record'] or value['parent'] in topics:
             value['member'] = True
-    return {sid: value for sid, value in topics.items() if value['member']}
+        value['run'] = value['run'] and not value['member']
+    return {sid: value for sid, value in topics.items() if value['member'] or value['run']}
 
 
 def _prompt_author(turn: Turn, authored, used: set[tuple[str, int]], seed: bool) -> tuple[str, float | None]:
@@ -174,12 +180,15 @@ def project_topic(sid, topic, read_source):
         who = turn.role
         sent_at = None
         if who == 'prompt':
+            opening = first_prompt
             seed = first_prompt and not topic['automatic']
             automatic_seed = first_prompt and topic['automatic'] and turn.text == topic['task']
             first_prompt = False
-            if automatic_seed:
+            if automatic_seed and not topic['run']:
                 continue
             who, sent_at = _prompt_author(turn, topic['authored'], used, seed)
+            if topic['run'] and (opening or who == 'agent'):
+                who = 'task'
             if who == 'agent':
                 continue
             if who == 'human' and not first_user:
@@ -188,14 +197,14 @@ def project_topic(sid, topic, read_source):
                             text=turn.text, needs_reply=False))
         if sent_at is not None:
             display[-1]['timeline_send_at'] = sent_at
-    label = ' '.join((title or first_user or (topic['task'] if not topic['automatic'] else '')).split())
+    label = ' '.join((title or first_user or (topic['task'] if topic['run'] or not topic['automatic'] else '')).split())
     label = label[:60].rstrip() + ('…' if len(label) > 60 else '') if label else 'Conversation'
     for item in display:
         item['topic_title'] = label
     if waiting and display:
         next((item for item in reversed(display) if item['who'] == 'agent'), display[-1])['needs_reply'] = True
     provider, native = next(reversed(sources), (latest.get('provider') or 'claude', ''))
-    return dict(id=sid, title=label, session=sid, native_id=native, provider=provider,
+    return dict(id=sid, title=label, session=sid, native_id=native, provider=provider, run=topic['run'],
                 live=topic['live'], waiting=waiting, working=working, custom_title=bool(title),
                 time=max((item['time'] for item in display), default=epoch(latest.get('started_at')))), display
 
@@ -231,7 +240,7 @@ class Timeline:
             return None
 
     def page(self, *, project_path, agent, rows, live, records, registry, confirmed, sends, limit=40,
-             before=None, topic_id='', main_id=None, project_id='', name_cache=None):
+             before=None, topic_id='', main_id=None, project_id='', name_cache=None, run=''):
         reads: dict[tuple[str, str], Transcript | None] = {}
 
         def read(provider, native):
@@ -242,14 +251,14 @@ class Timeline:
 
         topics, items, cards, name_inputs = [], [], [], []
         with self.lock:
-            selected = inventory(rows, live, records, registry, confirmed, sends, agent, read, main_id)
+            selected = inventory(rows, live, records, registry, confirmed, sends, agent, read, main_id, run)
             main_id = main_id if main_id in selected else '' if main_id is not None else None
             for sid, entry in selected.items():
                 topic, display = project_topic(sid, entry, read)
                 topics.append(topic)
                 if sid == topic_id or not topic_id and main_id in (None, sid):
                     items.extend(display)
-                if main_id is not None and sid != main_id:
+                if main_id is not None and sid != main_id and not entry['run']:
                     cards.append(thread_card(topic, display))
                     if name_cache is not None and display and not topic['custom_title']:
                         identifiers = tuple(dict.fromkeys(

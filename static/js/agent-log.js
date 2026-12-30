@@ -387,6 +387,7 @@ function upsertConversationCache(projectId, claudeSessionId, lastUser, status, m
     // until a hard refresh re-fetched the server's attributed row).
     if (!e.character && character) e.character = character;
     if (!e.identity && identity) e.identity = identity;
+    if (!e.trigger_type && meta.triggerType) e.trigger_type = meta.triggerType;
     e.live = meta.live !== undefined ? !!meta.live : e.live;
     e.turns = (e.turns || 0) + (label ? 1 : 0);
     if (meta.touch !== false) {
@@ -396,13 +397,15 @@ function upsertConversationCache(projectId, claudeSessionId, lastUser, status, m
       list.unshift(e);
     }
   } else {
+    // Nobody typed the task of an automatic run, so it names the row and no more.
+    const runTask = meta.triggerType && meta.triggerType !== 'manual' ? (meta.task || '').trim() : '';
     list.unshift({
       claude_session_id: claudeSessionId || '',
       provider_session_id: providerSessionId,
       mc_session_id: mcSessionId,
       provider,
       status: status || 'stopped',
-      label: label || '(empty conversation)',
+      label: label || runTask || '(empty conversation)',
       last_user: label,
       first_user: label,
       turns: label ? 1 : 0,
@@ -414,6 +417,8 @@ function upsertConversationCache(projectId, claudeSessionId, lastUser, status, m
       character,
       identity,
       spawned_by_session_id: meta.spawnedBy || '',
+      trigger_type: meta.triggerType || '',
+      source: meta.source || '',
     });
   }
 }
