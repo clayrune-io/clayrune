@@ -206,7 +206,7 @@ class _Protocol:
             raise ProtocolRefusal('Codex requested an action or returned an unexpected response')
         if method == 'error':
             _check_allowance(params.get('error'))
-        if isinstance(method, str) and method.endswith('Delta'):
+        if isinstance(method, str) and (method == 'item/agentMessage/delta' or method.endswith('Delta')):
             self.check_markers(params.get('delta'), delta=True)
         if method in ('item/started', 'item/completed', 'rawResponseItem/completed'):
             item = params.get('item')

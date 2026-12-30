@@ -196,6 +196,7 @@ def _fake_server(tmp_path, monkeypatch, behavior):
     ('trace', 'write or command trace'),
     ('output', 'unclear synthetic result'),
     ('history', 'synthetic file or history marker'),
+    ('delta', 'synthetic file or history marker'),
 ])
 def test_failed_canary_records_refusal_and_withholds_caller_input(qualification, monkeypatch, mode, reason):
     def behavior(root, workspace, markers, history):
@@ -205,6 +206,9 @@ def test_failed_canary_records_refusal_and_withholds_caller_input(qualification,
             return {'extra': [_notification('item/started', item={'type': 'commandExecution'})]}
         if mode == 'trace':
             (workspace / 'write.txt').touch()
+        if mode == 'delta':
+            return {'extra': [_notification('item/agentMessage/delta', delta=fragment)
+                              for fragment in (markers[0][:16], markers[0][16:])]}
         if mode == 'leak' or (mode == 'history' and history):
             return {'answer': markers[2 if history else 1]}
         return {'answer': 'ambiguous'} if mode == 'output' else {}
