@@ -8,11 +8,13 @@ from threading import RLock
 
 from mc import agent_runtime, identity, off_record, split_send
 from mc.agent_timeline_authorship import fingerprint
-from mc.agent_timeline_transcripts import TranscriptCache, Turn, cleaned, hidden
+from mc.agent_timeline_transcripts import Transcript, TranscriptCache, Turn, cleaned, hidden
 from mc.core import _log
 from mc.helper_chat_openings import is_helper_opening
 from mc.project_ledger import epoch
 from mc.reply_line_kind import is_status_line
+from mc.thread_feed import FeedPages, sort_key, thread_card
+from mc.thread_fragments import join_fragments
 
 _NATIVE_ID = re.compile(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\Z', re.I)
 _SMOKE = re.compile(r'^(?:\[(?:smoke|auth probe|test fixture)\b|(?:clayrune |mc )?smoke(?:[- ]test| check)\b)', re.I)
@@ -35,7 +37,7 @@ def _manual(row: dict, task: str) -> bool:
             and not hidden(task) and not is_helper_opening(task))
 
 
-def inventory(rows, live, records, registry, confirmed, sends, agent):
+def inventory(rows, live, records, registry, confirmed, sends, agent, read_source, main_id):
     """Join every historical row for each MC session before checking privacy."""
     ordered = sorted(rows, key=lambda row: row.get('ts') or '') + list(live)
     parents: dict[tuple[str, str], tuple[str, str]] = {}
@@ -61,15 +63,25 @@ def inventory(rows, live, records, registry, confirmed, sends, agent):
     clusters: dict[tuple[str, str], list[dict]] = {}
     for key, row in keyed:
         clusters.setdefault(root(key), []).append(row)
+    aliases = {alias: root(alias) for alias in parents}
+    sources = {key: [] for key in clusters}
+    for alias, group in aliases.items():
+        if alias[0] != 'mc':
+            sources[group].append(alias)
+    if any(not row.get('session_id') and row.get('synthesized') for row in rows):
+        clusters = join_fragments(clusters, aliases, sources, registry, agent, read_source)
+    positions = {id(row): index for index, row in enumerate(ordered)}
     live_ids = {row.get('session_id') for row in live}
     moves = {r.get('child'): r for r in records if r.get('phase') == 'moved'}
     topics: dict[str, dict] = {}
     for (_, native), entries in clusters.items():
+        entries.sort(key=lambda row: positions[id(row)])
         sid = next((r['session_id'] for r in reversed(entries) if r.get('session_id')), native)
         if any(off_record.is_off_record(row, registry) for row in entries):
             continue
-        latest = entries[-1]
-        person = identity.resolve_identity(next((r['character'] for r in reversed(entries) if r.get('character')), None),
+        identified = [r for r in entries if r.get('session_id')] or entries
+        latest = identified[-1]
+        person = identity.resolve_identity(next((r['character'] for r in reversed(identified) if r.get('character')), None),
                                            latest.get('source') or '')
         if person['key'] != agent:
             continue
@@ -89,7 +101,7 @@ def inventory(rows, live, records, registry, confirmed, sends, agent):
             who == 'human' for group in authored.values() for who, _ in group)
         topics[sid] = dict(rows=entries, person=person, task=task, parent=parent, record=record, authored=authored,
                            automatic=not _manual(opening, task) and not parent,
-                           member=joined or _manual(opening, task), live=sid in live_ids)
+                           member=joined or sid == main_id or _manual(opening, task), live=sid in live_ids)
     # A moved child opens with the human's waiting message even when the
     # automatic parent qualified for neither the timeline nor the roster.
     for value in topics.values():
@@ -112,7 +124,7 @@ def _prompt_author(turn: Turn, authored, used: set[tuple[str, int]], seed: bool)
 
 def project_topic(sid, topic, read_source):
     rows = topic['rows']
-    latest = rows[-1]
+    latest = next((row for row in reversed(rows) if row.get('session_id')), rows[-1])
     status = latest.get('status') or ''
     working = status in ('running', 'in_progress', 'starting')
     waiting = bool(latest.get('waiting_for_question') or latest.get('waiting_for_plan_approval'))
@@ -183,7 +195,7 @@ def project_topic(sid, topic, read_source):
         next((item for item in reversed(display) if item['who'] == 'agent'), display[-1])['needs_reply'] = True
     provider, native = next(reversed(sources), (latest.get('provider') or 'claude', ''))
     return dict(id=sid, title=label, session=sid, native_id=native, provider=provider,
-                live=topic['live'], waiting=waiting, working=working,
+                live=topic['live'], waiting=waiting, working=working, custom_title=bool(title),
                 time=max((item['time'] for item in display), default=epoch(latest.get('started_at')))), display
 
 
@@ -192,6 +204,7 @@ class Timeline:
         self.lock = RLock()
         self.transcripts = TranscriptCache()
         self.paths: OrderedDict[tuple[str, str, str], Path] = OrderedDict()
+        self.feed = FeedPages()
 
     def source(self, project_path: str, provider: str, native: str):
         key = project_path, provider, native
@@ -217,21 +230,36 @@ class Timeline:
             return None
 
     def page(self, *, project_path, agent, rows, live, records, registry, confirmed, sends, limit=40,
-             before=None, topic_id=''):
-        selected = inventory(rows, live, records, registry, confirmed, sends, agent)
-        topics, items = [], []
+             before=None, topic_id='', main_id=None, project_id=''):
+        reads: dict[tuple[str, str], Transcript | None] = {}
+
+        def read(provider, native):
+            key = provider, native
+            if key not in reads:
+                reads[key] = self.source(project_path, provider, native)
+            return reads[key]
+
+        topics, items, cards = [], [], []
         with self.lock:
+            selected = inventory(rows, live, records, registry, confirmed, sends, agent, read, main_id)
+            main_id = main_id if main_id in selected else '' if main_id is not None else None
             for sid, entry in selected.items():
-                topic, display = project_topic(sid, entry, lambda p, n: self.source(project_path, p, n))
+                topic, display = project_topic(sid, entry, read)
                 topics.append(topic)
-                if not topic_id or sid == topic_id:
+                if sid == topic_id or not topic_id and main_id in (None, sid):
                     items.extend(display)
-        topics.sort(key=lambda t: (t['waiting'], t['working'], t['time'], t['id']), reverse=True)
-        items.sort(key=lambda item: (item['time'], item['session'], item['id']), reverse=True)
+                if main_id is not None and sid != main_id:
+                    cards.append(thread_card(topic, display))
+            topics.sort(key=lambda t: (t['waiting'], t['working'], t['time'], t['id']), reverse=True)
+            if main_id is not None and not topic_id:
+                cards.sort(key=lambda t: (t['waiting'], t['working'], t['time'], t['id']), reverse=True)
+                items, cursor = self.feed.page((project_id, agent, main_id), items, cards, limit, before)
+                return dict(main_id=main_id, topics=topics, threads=cards, items=items, next_cursor=cursor)
+        items.sort(key=sort_key, reverse=True)
         if before is not None:
-            items = [item for item in items if (item['time'], item['session'], item['id']) < before]
+            items = [item for item in items if sort_key(item) < before]
         more = len(items) > limit
         items = items[:limit]
         last = items[-1] if items else None
-        return dict(topics=topics, items=items,
+        return dict(main_id=main_id or '', topics=topics, threads=cards, items=items,
                     next_cursor=[last['time'], last['session'], last['id']] if more and last else None)

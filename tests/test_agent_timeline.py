@@ -220,7 +220,7 @@ def test_http_privacy_and_unknown_target(tmp_path, monkeypatch):
                         lambda *a, **kw: (_ for _ in ()).throw(AssertionError('unexpected dispatch')))
     client = app.test_client()
     url = '/api/project/timeline-fixture/agent-timeline?agent=global:elm'
-    assert client.get(url).json == dict(items=[], topics=[], next_cursor=None)
+    assert client.get(url).json == dict(main_id='', items=[], topics=[], threads=[], next_cursor=None)
     assert client.get(url + '&before=[]').status_code == 400
     monkeypatch.setattr(agent_routes._off_record, 'snapshot', lambda: None)
     assert client.get(url).status_code == 503

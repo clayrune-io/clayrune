@@ -62,6 +62,8 @@ class Transcript:
     pending: list[Turn] = field(default_factory=list)
     pending_message: str = ''
     final: bool = False
+    opened: bool = False
+    predecessor: tuple[str, str] | None = None
 
     def finish(self, legacy: bool = False):
         if self.pending and (self.final or legacy):
@@ -75,6 +77,11 @@ class Transcript:
         return Turn(self.pending[0].key, last.time, '\n\n'.join(t.text for t in self.pending), 'agent')
 
     def prompt(self, key: str, at: float, raw: str, provider: str):
+        lineage = runtime.handoff_lineage(raw)
+        if not self.opened:
+            self.opened = True
+            if lineage and lineage[1]:
+                self.predecessor = lineage[0], lineage[1]
         # A rollover can be the only transcript to contain a queued message.
         # Read the existing state frame, retaining each carried message's time.
         frame = raw.rpartition(_BLOCK_START)
@@ -96,7 +103,7 @@ class Transcript:
                                            text, 'prompt', carried=True))
         text = cleaned(raw, provider)
         if text and not hidden(text):
-            self.turns.append(Turn(key, at, text, 'prompt', bool(runtime.handoff_lineage(raw))))
+            self.turns.append(Turn(key, at, text, 'prompt', bool(lineage)))
 
     def visible(self, closed: bool) -> list[Turn]:
         if self.pending and (self.final or closed):
@@ -203,7 +210,8 @@ class TranscriptCache:
         # previous complete record without publishing a partly mutated parser.
         transcript = Transcript(offset=cached.offset, turns=list(cached.turns), title=cached.title,
                                 pending=list(cached.pending), pending_message=cached.pending_message,
-                                final=cached.final) if append and cached is not None else Transcript()
+                                final=cached.final, opened=cached.opened,
+                                predecessor=cached.predecessor) if append and cached is not None else Transcript()
         parse = transcript.codex if provider == 'codex' else transcript.claude
         with (runtime.open_codex_rollout(path) if compressed else path.open('rb')) as stream:
             if transcript.offset:

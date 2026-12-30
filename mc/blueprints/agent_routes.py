@@ -70,6 +70,7 @@ from mc import documents_presented as _documents_presented
 from mc import documents_tab as _documents_tab
 from mc.transcript_inventory import share_inventory
 from mc import lead_conversation as _lead_conversation
+from mc import thread_entry as _thread_entry
 from mc.project_ledger_user_turn import track_human_send as _track_ledger_human_send
 from mc import user_prohibitions as _user_prohibitions
 from mc import project_ledger as _ledger, project_ledger_git as _ledger_git
@@ -13506,7 +13507,8 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
         provider_override = prepared_context.assignment['provider']
         model_override = prepared_context.assignment['model']
         effort_override = prepared_context.assignment['effort']
-    elif (_prior == '' or source == _split_send.SOURCE) and not character:
+    elif ((_prior == '' or source == _split_send.SOURCE) and not character
+          or _thread_entry.uses_default_agent(character)):
         # It ran with no persona. Keep it that way — don't hand it the project
         # default just because a resume passed through here.
         character_meta, character_body = None, ''
@@ -14540,10 +14542,19 @@ def agent_dispatch(project_id):
     spawned_by = _dispatch_lineage.spawner_of_record(attributed_caller, notify_session)
     # MC-1155: omit notify_session and the attributed caller is woken anyway.
     notify_session = _dispatch_lineage.callback_target(attributed_caller, notify_session)
-    lead_project = load_project(project_id) if (trigger_type == 'manual' and source != 'agent'
-                  and not (incognito or resume_id or notify_session or desk_launch)) else None
+    interactive_fresh = (trigger_type == 'manual' and source != 'agent'
+                         and not (incognito or resume_id or notify_session or desk_launch))
+    conversation = data.get('conversation', '')
+    if conversation and (conversation not in ('main', 'thread') or not interactive_fresh
+                         or not character or not isinstance(data.get('main_id', ''), str)):
+        return jsonify(error='A fresh interactive conversation and an agent identity are required.'), 400
+    lead_project = load_project(project_id) if interactive_fresh else None
     lead_character = None
-    if lead_project and lead_project.get('default_character') and not lead_project.get('_is_incognito_project'):
+    if conversation and (not lead_project or lead_project.get('_is_incognito_project')):
+        return jsonify(error='This project cannot open a conversation here.'), 404
+    if conversation:
+        request.environ[_thread_entry.MODE] = conversation
+    if not conversation and lead_project and lead_project.get('default_character') and not lead_project.get('_is_incognito_project'):
         from mc.project_ledger_context import is_lead_character
         candidate, _ = _resolve_character(lead_project.get('project_path', ''), character, lead_project)
         if is_lead_character(lead_project, candidate):
@@ -14552,11 +14563,13 @@ def agent_dispatch(project_id):
 
     def dispatch(reuse_session_id: str = '') -> str:
         nonlocal pace_record
-        selected_character, pace_record = _engine_pace_dispatch.prepare(
-            project_id, character, resume_id=resume_id,
-            provider_override=provider_override, model_override=model_override,
-            effort_override=effort_override, config=state.CONFIG,
-            load_project=load_project, resolve_character=_resolve_character)
+        selected_character = character
+        if not conversation:
+            selected_character, pace_record = _engine_pace_dispatch.prepare(
+                project_id, character, resume_id=resume_id,
+                provider_override=provider_override, model_override=model_override,
+                effort_override=effort_override, config=state.CONFIG,
+                load_project=load_project, resolve_character=_resolve_character)
         display_task = task
         if pace_record:
             disclosure = _engine_pace_dispatch.disclosure(selected_character, pace_record)
@@ -14566,7 +14579,8 @@ def agent_dispatch(project_id):
             project_id, claude_task, resume_id,
             incognito=incognito, provider_override=provider_override,
             display_task=display_task, character=selected_character, source=source,
-            trigger_type=trigger_type, trigger_id=desk_launch,
+            trigger_type=trigger_type,
+            trigger_id=_lead_conversation.THREAD_TRIGGER if conversation == 'thread' else desk_launch,
             model_override=model_override, effort_override=effort_override,
             effort_for=provider_override or _effort_origin.engine_of_model(model_override),
             # Refuse an unresolvable fresh persona pick here (MC-925).
@@ -14576,7 +14590,18 @@ def agent_dispatch(project_id):
             cross_provider_handoff=cross_provider_handoff, reuse_session_id=reuse_session_id)
 
     try:
-        if lead_project and lead_character:
+        if conversation == 'main' and lead_project:
+            result = _thread_entry.open_main(
+                DATA_DIR, lead_project, character, data.get('main_id', ''),
+                load_rows=lambda: _load_agent_log(project_id, strict=True),
+                live_rows=lambda: [row for row in agent_sessions.copy().values()
+                                   if row.get('project_id') == project_id],
+                start=dispatch,
+                send=lambda sid: _thread_entry.main_send(project_id, sid, data, task, agent_send))
+            if not isinstance(result, str):
+                return result
+            session_id = result
+        elif lead_project and lead_character:
             result = _lead_conversation.open_or_continue(
                 DATA_DIR, lead_project, lead_character,
                 load_rows=lambda: _load_agent_log(project_id, strict=True),
