@@ -60,6 +60,7 @@ watched   mc/blueprints/agent_routes.py::_read_claude_login_expiry  # claude aut
 watched   mc/blueprints/agent_routes.py::agent_auth_login_remote  # claude auth login
 watched   mc/blueprints/secrets_routes.py::api_secrets_exec  # any command an agent runs with a secret
 watched   mc/blueprints/terminal_routes.py::launch_pipe_session  # any command typed in a terminal pane
+watched   mc/claude_account_connectors.py::_probe  # claude control requests only, no model message
 watched   mc/cli_health_version.py::read_version.probe  # --version
 watched   mc/cli_update.py::_run  # version, npm and update commands
 watched   mc/desk_research.py::_claude_guard_supported  # --version
