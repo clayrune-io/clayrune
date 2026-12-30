@@ -104,6 +104,7 @@ async function scenario(name, { width, scan, refuse = {}, setupDone = false, hol
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message || String(e)));
   const created = [];
+  const mediaJobs = new Set();
   let releaseScan;
   const scanReady = new Promise(resolve => { releaseScan = resolve; });
   if (!holdScan) releaseScan();
@@ -125,6 +126,17 @@ async function scenario(name, { width, scan, refuse = {}, setupDone = false, hol
       return scanReady.then(() => scan === 'fail'
         ? json(route, { ok: false, error: 'disk on fire' }, 500)
         : json(route, scan, scan.ok ? 200 : 500));
+    }
+    const mediaMatch = path.match(/^\/api\/project\/([^/]+)\/media\/import$/);
+    if (mediaMatch) {
+      const id = decodeURIComponent(mediaMatch[1]);
+      if (req.method() === 'POST') {
+        mediaJobs.add(id);
+        return json(route, { state: 'running' }, 202);
+      }
+      if (!mediaJobs.has(id)) return json(route, { state: 'idle' });
+      return json(route, id === 'trading_bot' ? { state: 'failed' }
+        : { state: 'done', added: 12, files: 12, diagrams: 0 });
     }
     const m = path.match(/^\/api\/project\/([^/]+)$/);
     if (m && req.method() === 'POST') {
@@ -275,6 +287,14 @@ try {
       const res = await page.evaluate(() => document.querySelector('#claude-import-root .ci-results').textContent);
       check(/Added 4 projects: mission-control, clayrune-cloud, resume-site, trading-bot/.test(res), 'reports what was added', `results: ${res}`);
       check(/dotfiles not added: Path already used by project "Dots"/.test(res), 'reports the refused project with the server reason', `results: ${res}`);
+      await page.waitForFunction(() => {
+        const result = document.querySelector('.ci-results')?.textContent || '';
+        return /mission-control 12 files from earlier chats/.test(result)
+          && /trading-bot Could not import media from earlier chats/.test(result);
+      });
+      const mediaResult = await page.locator('.ci-results').textContent();
+      check(/trading-bot Could not import media from earlier chats/.test(mediaResult)
+        && /Added 4 projects/.test(mediaResult), 'keeps a media error separate from project creation', mediaResult);
       const after = await rows(page);
       check(after.map(x => x.name).join() === ['dotfiles', 'my_notes', 'old-experiment', 'a-very-long-project-folder-name-that-keeps-going'].join(),
         'added projects left the list; the refused one stayed', `rows after: ${after.map(x => x.name)}`);

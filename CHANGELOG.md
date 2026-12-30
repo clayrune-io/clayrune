@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-29] - Bring in media from earlier chats (MC-1319)
+
+- **Bring in projects** also brings in files and diagrams shared in earlier Claude Code and Codex chats, along with images those Codex chats generated. Each added project shows its media result separately.
+- For an existing project, open **Media** and choose **Bring in media from earlier chats**. The **Files** filter shows the name, type, date, and links to open or download each file.
+
 ## [2026-12-29] - Bring in projects: moved chats and clearer names (MC-1319)
 
 - A Codex chat you moved into a project now counts under that project, and shows in its chat list. The folder the chat started in is no longer offered as a project of its own. **Don't see a project?** says which project the chat continued in and where its earlier files are.

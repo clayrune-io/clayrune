@@ -1220,9 +1220,11 @@ app.register_blueprint(_bp_characters.bp)
 # rule in mc/media.py.
 from mc import media as _media  # noqa: E402
 from mc.blueprints import media_routes as _bp_media  # noqa: E402
+from mc.blueprints import media_import_routes as _bp_media_import  # noqa: E402
 
 _media.wire(_DATA_ROOT)
 app.register_blueprint(_bp_media.bp)
+app.register_blueprint(_bp_media_import.bp)
 
 
 # ── Project endpoints ── moved to mc/blueprints/project_routes.py (1.11).

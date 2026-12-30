@@ -65,6 +65,7 @@ from mc.delegation_delivery import DeliveryStore
 from mc.atomic_json import write_json_atomic
 from mc.project_mutate import Unchanged, mutate_project
 from mc.project_record_path import is_plain_project_id, project_record_path
+from mc.media_path_safety import is_secret_file as _is_secret_file
 from mc.project_safety_settings import refuse_agent_safety_write
 from mc import steward_role_writes as _role_writes
 from mc.project_routing_guard import require_human_routing_write
@@ -1157,6 +1158,8 @@ def delete_project(project_id):
         except OSError as exc:
             _log(f'[project-delete] {project_id}: {exc}')
             return jsonify({'error': 'Project files could not be removed. Retry the deletion.'}), 503
+        from mc.blueprints.media_import_routes import forget_project
+        forget_project(project_id)
         for sid, session in chats:
             if session['status'] == 'running' and session.get('proc'):
                 try:
@@ -2596,29 +2599,6 @@ def serve_image_siblings():
     except StopIteration:
         index = 0
     return jsonify({'files': files, 'index': index})
-
-
-# Secrets denylist for /api/serve-file. Deep links are more exposed than an
-# agent tool-read (logged, cached, shoulder-surfed), so obvious credential
-# material is refused even when it lives inside an allowed root — matches the
-# scope Ron chose (2026-07-15). basename-based; realpath is resolved first so a
-# `..` can't smuggle a name past it.
-_SECRET_EXTS = {'.key', '.pem', '.p12', '.pfx', '.pkcs12', '.keystore', '.jks', '.ppk'}
-_SECRET_NAMES = {'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', '.netrc', '.htpasswd'}
-
-
-def _is_secret_file(real_path):
-    name = os.path.basename(real_path)
-    low = name.lower()
-    if low == '.env' or low.startswith('.env.'):
-        return True
-    if os.path.splitext(low)[1] in _SECRET_EXTS:
-        return True
-    if low in _SECRET_NAMES:
-        return True
-    if 'credential' in low or 'secret' in low:
-        return True
-    return False
 
 
 # Rendered inline, these types execute as a first-party document on

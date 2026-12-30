@@ -54,7 +54,7 @@
  *
  * RUN: node media-gallery.mjs
  */
-import { readFileSync, existsSync, statSync } from 'node:fs';
+import { readFileSync, existsSync, mkdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve, extname } from 'node:path';
 import { chromium } from 'playwright';
@@ -119,6 +119,8 @@ const DIAGRAM_FIXTURE_ITEMS = [
 ];
 
 let mediaItems = scrollFixtureItems();
+let mediaImportStarts = 0;
+let mediaImportPending = false;
 
 // mermaid.js loads on demand from cdn.jsdelivr.net (static/index.html
 // ensureDiagramLibs) — let it hit the real network so the (c) diagram check
@@ -138,7 +140,21 @@ function router(route) {
 
   if (path === '/api/projects') return json(PROJECTS);
   if (path === '/api/config') return json({});
-  if (path === '/api/project/mc_smoke/media') return json({ items: mediaItems, count: mediaItems.length, forward_only: true });
+  if (path === '/api/project/mc_smoke/media') return json({ items: mediaItems, count: mediaItems.length });
+  if (path === '/api/project/mc_smoke/media/import') {
+    if (req.method() === 'POST') {
+      mediaImportStarts++;
+      mediaImportPending = true;
+      return json({ state: 'running' }, 202);
+    }
+    if (!mediaImportPending) return json({ state: 'idle' });
+    mediaItems = [
+      { kind: 'model', path: 'C:/Workshop Media/Bracket model.stl', ts: 1796494020 },
+      { kind: 'document', path: 'C:/Workshop Media/Assembly guide.pdf', ts: 1796407620 },
+      ...MISSING_FIXTURE_ITEMS.slice(0, 1),
+    ];
+    return json({ state: 'done', files: 2, diagrams: 0, skipped: { missing_file: 1 } });
+  }
   if (path.startsWith('/api/serve-image')) {
     // Mirror the real endpoint: a live file serves, a torn-down/deleted one
     // 404s. Otherwise every tile here would 404 (none of these paths are
@@ -322,6 +338,36 @@ try {
     ? ok(`390px: diagram thumbnail has a real size (${diagMobile.svgW.toFixed(0)}x${diagMobile.svgH.toFixed(0)}px)`)
     : fail(`390px: diagram thumbnail collapsed to ${diagMobile.svgW}x${diagMobile.svgH}px`);
   await page.setViewportSize({ width: 1280, height: 900 });
+
+  // Explicit history import and file links, at the requested desktop and phone sizes.
+  mediaImportStarts === 0 ? ok('opening Media does not start a history scan')
+    : fail('opening Media unexpectedly started a history scan');
+  await page.getByRole('button', { name: 'Bring in media from earlier chats' }).click();
+  await page.getByText('Looking for media in earlier chats…').waitFor();
+  await page.getByText('2 files from earlier chats.').waitFor();
+  await page.getByRole('button', { name: 'Files', exact: true }).click();
+  await page.getByText('Bracket model.stl').waitFor();
+  const shotDir = resolve(REPO_ROOT, '_scratch', 'mc-1319-screenshots');
+  mkdirSync(shotDir, { recursive: true });
+  for (const width of [1440, 412]) {
+    await page.setViewportSize({ width, height: 900 });
+    const tiles = page.locator('#media-grid .media-file-tile');
+    const openLink = new URL(await tiles.first().getByRole('link', { name: 'Open' }).getAttribute('href'), ORIGIN);
+    const downloadLink = new URL(await tiles.first().getByRole('link', { name: 'Download' }).getAttribute('href'), ORIGIN);
+    const fits = await page.locator('#media-body').evaluate(el => el.scrollWidth <= el.clientWidth);
+    const showsDate = /\d/.test(await tiles.nth(1).locator('.media-when').textContent());
+    (await tiles.count() === 2 && fits && showsDate && openLink.pathname === '/api/serve-file'
+      && openLink.searchParams.get('inline') === '1' && downloadLink.pathname === '/api/serve-file'
+      && downloadLink.searchParams.get('path') === 'C:/Workshop Media/Bracket model.stl'
+      && !downloadLink.searchParams.has('inline'))
+      ? ok(`${width}px: Files shows name, type, date, and correctly encoded file links`)
+      : fail(`${width}px: incorrect Files layout, metadata, or links`);
+    await page.locator('[data-modal-id="__media"] .modal-content').screenshot({
+      path: resolve(shotDir, `media-${width}.png`),
+    });
+  }
+  mediaImportStarts === 1 ? ok('one POST starts the import, replies refresh the gallery')
+    : fail(`expected one media import POST, saw ${mediaImportStarts}`);
 
   const realErrors = pageErrors.filter(e => !/aborted|net::ERR|Failed to fetch|EventSource/i.test(e));
   realErrors.length === 0 ? ok('no uncaught JS error throughout')

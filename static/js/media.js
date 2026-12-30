@@ -1,13 +1,8 @@
-// ── Media gallery ── diagrams + images the agent produced, per project ───────
-//
+import { isMediaFile, mediaFileTile, mountMediaImport } from './media-import.js';
+
 // Backed by mc/media.py: media is INDEXED as it streams past, not scanned on
 // open (one project's transcripts are 155 MB — a live scan took >100s and is
 // not a request-time operation).
-//
-// FORWARD-ONLY: there is no backfill of history, so the gallery starts empty
-// and fills as you work. The empty state says so — otherwise a blank grid on a
-// project with months of history reads as "broken", which is worse than the
-// honest limitation.
 //
 // Rendering is entirely borrowed: images go to _openImageViewer (zoom/pan/save)
 // and diagrams to the same mermaid pipeline the chat uses
@@ -16,7 +11,7 @@
 // diagram viewer for free.
 
 let _mediaCache = { items: [], loaded: false, loading: false, projectId: null };
-let _mediaFilter = 'all';   // all | diagram | image
+let _mediaFilter = 'all';
 // MC-956: on a project that has been running for months, a large slice of
 // recorded image paths point at scratch dirs and per-agent worktrees that
 // were cleaned up long after the media index recorded them — the file is
@@ -92,6 +87,7 @@ function _mediaRenderBody() {
           <button class="${_mediaFilter==='diagram'?'active':''}" onclick="setMediaFilter('diagram')">Diagrams</button>
           <button class="${_mediaFilter==='image'?'active':''}" onclick="setMediaFilter('image')">Images</button>
           <button class="${_mediaFilter==='video'?'active':''}" onclick="setMediaFilter('video')">Videos</button>
+          <button class="${_mediaFilter==='file'?'active':''}" onclick="setMediaFilter('file')">Files</button>
         </div>
         <label id="media-missing-toggle" style="display:none;font-size:11px;color:var(--text-faint);align-items:center;gap:4px;cursor:pointer">
           <input type="checkbox" ${_mediaShowMissing?'checked':''} onchange="setMediaShowMissing(this.checked)">
@@ -99,8 +95,10 @@ function _mediaRenderBody() {
         </label>
         <span id="media-count" style="font-size:11px;color:var(--text-faint)"></span>
       </div>
+      <div id="media-import" class="media-import"></div>
       <div id="media-grid"></div>
     </div>`;
+  mountMediaImport(body.querySelector('#media-import'), cur, () => loadMedia(true));
   renderMedia();
 }
 
@@ -123,18 +121,22 @@ function setMediaFilter(f) {
   _mediaRenderBody();
 }
 
-async function loadMedia() {
-  const pid = _mediaCache.projectId;
-  if (!pid || _mediaCache.loading) return;
-  _mediaCache.loading = true;
+async function loadMedia(refresh = false) {
+  const cache = _mediaCache;
+  const pid = cache.projectId;
+  if (!pid || (cache.loading && !refresh)) return;
+  const pending = { ...cache, loading: true };
+  _mediaCache = pending;
   try {
     const res = await fetch(API_BASE + `/api/project/${encodeURIComponent(pid)}/media`);
     const data = await res.json();
+    if (_mediaCache !== pending) return;
     _mediaCache = {
       items: Array.isArray(data.items) ? data.items : [],
       loaded: true, loading: false, projectId: pid,
     };
   } catch (e) {
+    if (_mediaCache !== pending) return;
     _mediaCache = { items: [], loaded: true, loading: false, projectId: pid };
   }
   renderMedia();
@@ -158,7 +160,8 @@ function renderMedia() {
     return;
   }
 
-  const byKind = _mediaCache.items.filter(m => _mediaFilter === 'all' || m.kind === _mediaFilter);
+  const byKind = _mediaCache.items.filter(m => _mediaFilter === 'all' || m.kind === _mediaFilter
+    || (_mediaFilter === 'file' && isMediaFile(m)));
   // MC-956: the server now tells us (mc/media.py list_media) whether an
   // image's file still exists — most misses are scratch dirs and per-agent
   // worktrees torn down long after they were indexed, not a bug. Hide those
@@ -175,12 +178,9 @@ function renderMedia() {
   }
 
   if (!rows.length) {
-    // Say WHY it's empty. A blank grid on a project with months of history
-    // otherwise reads as a bug rather than the forward-only design.
     let msg;
     if (!_mediaCache.items.length) {
-      msg = 'No media yet.<br>Diagrams, images and videos the agent produces from now on will collect here.<br>'
-        + '<span style="color:var(--text-faint);opacity:.75">Existing history isn\'t indexed — the gallery starts from today.</span>';
+      msg = 'No media yet. Bring in media from earlier chats to see files and diagrams here.';
     } else if (byKind.length && missingCount === byKind.length) {
       msg = `All ${missingCount} match${missingCount===1?'':'es'} for this filter point at files that no longer exist `
         + '(scratch dirs / agent worktrees cleaned up since they were recorded). '
@@ -195,7 +195,7 @@ function renderMedia() {
   grid.innerHTML = `<div class="media-grid">` + rows.map((m, i) => {
     const when = m.ts ? new Date(m.ts * 1000).toLocaleString() : '';
     const label = esc(m.task || '');
-    if (m.kind === 'video') {
+    if (m.kind === 'video' && _mediaFilter !== 'file') {
       const src = API_BASE + '/api/serve-file?inline=1&path=' + encodeURIComponent(m.path);
       return `<div class="media-tile${m.missing ? ' media-dead' : ''}">
         <div class="media-thumb"><video src="${esc(src)}" controls playsinline preload="none" style="width:100%;height:100%"></video></div>
@@ -212,6 +212,7 @@ function renderMedia() {
         ${label ? `<div class="media-task">${label}</div>` : ''}
       </div>`;
     }
+    if (isMediaFile(m)) return mediaFileTile(m);
     // Diagram: render it for real, through the chat's own mermaid pipeline.
     return `<div class="media-tile media-tile-diagram">
       <div class="media-thumb media-thumb-diagram">${_mermaidPlaceholderHTML(m.source || '')}</div>

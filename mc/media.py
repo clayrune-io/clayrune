@@ -18,8 +18,8 @@ what the chat renders), and the path regex is the SAME one the renderer uses
 (static/js/rich-text.js). If the chat would draw it, we index it; otherwise we
 don't. That is the whole precision story.
 
-FORWARD-ONLY (Ron's call, 2026-07-14): there is no backfill of history. The
-index starts empty and fills as sessions run.
+History can also be added by an explicit import job. Opening the gallery
+only reads the index.
 
 LOAD-BEARING — NOT IN DATA_DIR. `data/projects/` is the project-records dir and
 `load_projects()` treats every *.json in it as a project; a stray file there
@@ -29,11 +29,13 @@ becomes a malformed "project" and 500s the restart endpoints. This writes to
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 import time
 from pathlib import Path
 
+from mc.core import _atomic_write_text
 from mc.media_path_safety import has_network_or_device_prefix
 
 MEDIA_DIR: Path = None  # type: ignore[assignment]
@@ -164,42 +166,62 @@ def record_from_text(project_id: str, session_id: str, text: str,
 
 
 def _key(row: dict) -> str:
-    if row.get('kind') in ('image', 'video'):
-        return str(row['kind']) + ':' + str(row.get('path', ''))
+    if row.get('path'):
+        return 'file:' + os.path.normcase(os.path.normpath(row['path']))
     return 'diagram:' + str(row.get('source', ''))
 
 
-def list_media(project_id: str) -> list[dict]:
-    """Newest first, de-duplicated.
+def _read_rows(path: Path) -> list[dict]:
+    rows: list[dict] = []
+    with path.open(encoding='utf-8') as f:
+        for line in f:
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue  # a torn line from a crash mid-write
+            if isinstance(row, dict):
+                rows.append(row)
+    return rows
 
-    Dedup happens on READ, not on write: the same diagram re-rendered across a
-    retry, or an image re-mentioned later in the conversation, would otherwise
-    stack up identical tiles. Keeping the write path append-only keeps it cheap
-    and lock-light on the hot streaming path.
-    """
-    if MEDIA_DIR is None:
+
+def add_imported(project_id: str, rows: list[dict]) -> list[dict]:
+    """Add missing rows under the same lock as live writers, atomically."""
+    if not rows:
         return []
     path = _index_path(project_id)
-    if not path.exists():
+    with _lock_for(project_id):
+        try:
+            current = _read_rows(path)
+        except FileNotFoundError:
+            current = []
+        seen = {_key(row) for row in current}
+        added = []
+        for row in rows:
+            key = _key(row)
+            if key not in seen:
+                seen.add(key)
+                added.append(row)
+        if added:
+            _atomic_write_text(path, ''.join(json.dumps(row, ensure_ascii=False) + '\n'
+                                            for row in (*current, *added)))
+        return added
+
+
+def list_media(project_id: str) -> list[dict]:
+    """Newest first, de-duplicated across live and imported media."""
+    if MEDIA_DIR is None:
         return []
-    rows: list[dict] = []
     try:
-        with open(path, 'r', encoding='utf-8') as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    rows.append(json.loads(line))
-                except json.JSONDecodeError:
-                    continue    # a torn line from a crash mid-write: skip it
+        rows = _read_rows(_index_path(project_id))
+    except FileNotFoundError:
+        return []
     except OSError as e:
         print(f"[media] read failed for {project_id}: {e}", flush=True)
         return []
 
     seen: set[str] = set()
     out: list[dict] = []
-    for row in reversed(rows):          # newest first
+    for row in sorted(reversed(rows), key=lambda row: row.get('ts') or 0, reverse=True):
         k = _key(row)
         if k in seen:
             continue
@@ -209,7 +231,7 @@ def list_media(project_id: str) -> list[dict]:
         # trips before it knows which tiles to hide. The scratch dirs and
         # per-agent worktrees these paths point at are torn down long after
         # the index entry is written, so this is routine, not corruption.
-        if row.get('kind') in ('image', 'video'):
+        if row.get('path'):
             try:
                 media_path = row.get('path', '')
                 missing = has_network_or_device_prefix(media_path) or not Path(media_path).is_file()
