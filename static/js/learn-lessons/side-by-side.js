@@ -22,6 +22,7 @@
 
 import { inPane } from './in-pane.js';
 import { firstShown, rowTarget, chatOutput, deliverReply, clearPracticeChats } from './practice-chats.js';
+import { openPracticeTimeline, threaded, timelineShows } from './conversation-view.js';
 
 const FIRST = 'project:helper', SECOND = 'project:planner';
 const TYPES = [
@@ -110,6 +111,10 @@ async function prepare(ctx) {
   // out of a chat, so it goes to the list for the first step, and afterwards
   // only if the chat hides the project's menu.
   if (typeof window.switchModalTab === 'function') window.switchModalTab(P.PID, 'agent');
+  if (threaded() && st.id === 'shared') {
+    openPracticeTimeline(P, FIRST, 'Robin');
+    return;
+  }
   if (_phone()) {
     const win = _modal(P.PID);
     const stuck = st.id === 'shared' || !(win && firstShown(win.element, dom, '.modal-menu-btn'));
@@ -127,6 +132,9 @@ function verify(ctx) {
   const { S, P, step: st, dom } = ctx;
   if (st.id === 'shared') {
     const chat = _chat(P, SECOND);
+    if (threaded() && chat && timelineShows(_modal(P.PID), chat.sid)) {
+      return { ok: true, evidence: { session: chat.sid, run: S.runId } };
+    }
     if (!chat || _activeSid(P) !== chat.sid) return null;
     const out = chatOutput(P, dom, chat.sid);
     return out && out.textContent.includes(SECOND_ASK) ? { ok: true, evidence: { session: chat.sid, run: S.runId } } : null;
@@ -147,6 +155,7 @@ function watchTick(ctx) { deliverReply(ctx); }
 // reachable by keyboard).
 function fallback({ P }) {
   const chat = _chat(P, SECOND);
+  if (threaded() && chat) return openPracticeTimeline(P, SECOND, 'Sage', { session: chat.sid });
   if (chat && typeof window.openConversation === 'function') window.openConversation(P.PID, chat.csid, chat.sid, false);
 }
 
@@ -162,6 +171,7 @@ const SWITCH_NOTE = ' The main switch is off here, so real projects still share.
 
 export const sideBySideLesson = {
   id: 'side-by-side-v1', version: 1,
+  conversationView: true,
   title: 'Agents working side by side',
   subtitle: 'When agents can share a folder, and when each needs its own copy.',
   meta: '3 actions · Practice only',

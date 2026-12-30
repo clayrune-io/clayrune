@@ -89,7 +89,8 @@ function _chatRecord(rec, state) {
   const asking = !_answer(state);
   const turns = state.sends.filter((s) => s.kind === 'other').length;
   return {
-    ...rec, log_lines: lines, log_line_ts: lines.map(() => null), num_turns: rec.num_turns + state.sends.length,
+    ...rec, status: asking ? 'idle' : 'completed',
+    log_lines: lines, log_line_ts: lines.map(() => null), num_turns: rec.num_turns + state.sends.length,
     waiting_for_question: asking,
     // A fresh id each time it is asked again, as the server's would be.
     pending_questions: asking ? [{ question_id: `${QID}-${_runId}-${turns}`, questions: [QUESTION] }] : [],
@@ -138,7 +139,7 @@ export const practiceNeedsYou = {
     const state = _load();
     if (!state.armed) return rows;
     return rows.map((r) => (r.mc_session_id !== state.parent ? r
-      : { ...r, waiting_for_question: !_answer(state) }));
+      : { ...r, status: _answer(state) ? 'completed' : 'idle', waiting_for_question: !_answer(state) }));
   },
   route(method, path, body, pid) {
     const state = _load();

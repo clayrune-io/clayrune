@@ -78,7 +78,7 @@ function _parentRecord(rec, state, childRow) {
 function _childRecord(rec, state) {
   const lines = [_say(JOB), CHILD_NOTE + '\n'];
   if (state.done) lines.push(CHILD_REPORT + '\n');
-  return { ...rec, status: state.done ? 'idle' : 'running', process_alive: !state.done,
+  return { ...rec, status: state.done ? 'completed' : 'running', process_alive: !state.done,
     trigger_type: 'dispatch', spawned_by_session_id: state.parent,
     log_lines: lines, log_line_ts: lines.map(() => null) };
 }
@@ -123,7 +123,8 @@ export const practiceHandingOver = {
     if (!state.armed || !state.child) return rows;
     return rows.map((r) => (r.mc_session_id !== state.child ? r : {
       ...r, label: JOB, first_user: JOB, last_user: JOB, turns: 1,
-      spawned_by_session_id: state.parent, status: state.done ? 'idle' : 'running', live: !state.done,
+      trigger_type: 'dispatch', spawned_by_session_id: state.parent,
+      status: state.done ? 'completed' : 'running', live: !state.done,
     }));
   },
   // A follow-up in the parent chat.
@@ -138,7 +139,7 @@ export const practiceHandingOver = {
     const handed = !state.child && ASKED.test(text);
     state.asks.push({ text, handed: handed || !!state.child });
     if (handed) {
-      practiceMainAgent.seedChat(CHILD_REF, JOB);
+      practiceMainAgent.seedChat(CHILD_REF, JOB, '', 'run');
       state.child = (practiceMainAgent.sessions().find((s) => s.seeded && s.ref === CHILD_REF) || {}).sid || '';
     }
     _save(state);

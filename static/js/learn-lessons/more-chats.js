@@ -14,6 +14,8 @@
 
 import { inPane } from './in-pane.js';
 import { firstShown, rowTarget, chatOutput, cachedStatus, deliverReply, clearPracticeChats } from './practice-chats.js';
+import { threaded, viewCopy } from './conversation-view.js';
+import { practiceThread, prepareMoreThreads, resolveMoreThreads, verifyMoreThreads } from './more-chats-threaded.js';
 
 const FIRST = 'project:helper', SECOND = 'project:planner';
 const TYPES = [
@@ -60,9 +62,12 @@ function resolveStep(ctx) {
   const { S, P, step: st, dom } = ctx;
   const win = _modal(P.PID);
   if (!win) return { error: 'missing' };
+  if (threaded()) return resolveMoreThreads(ctx, win, _blockedSid);
   const at = (el, around) => (el ? { ...inPane(el, S.runId + ':' + st.id), around } : { error: 'missing' });
 
   if (st.id === 'second') {
+    const saved = _second(P);
+    if (saved) return rowTarget(ctx, win, saved);
     const sheet = win.element.querySelector('.composer-sheet-overlay.visible .composer-sheet');
     if (sheet) {
       const sel = sheet.querySelector('.composer-character-row select');
@@ -112,6 +117,7 @@ async function prepare(ctx) {
   }
   _openProject(P);
   if (typeof window.fetchAgentStatus === 'function') await window.fetchAgentStatus(P.PID);
+  if (threaded()) return prepareMoreThreads(ctx);
   // Start each step looking at the chat it moves away from. A phone starts on
   // the list: it has no on-screen way back out of a chat (device Back only).
   const from = st.id === 'switch' ? _second(P) : _first(P);
@@ -123,7 +129,7 @@ async function prepare(ctx) {
 }
 
 function prereqRewind({ P, step: st }) {
-  return st.id !== 'second' && !_second(P) ? 0 : -1;
+  return st.id !== 'second' && !(threaded() ? practiceThread(P) : _second(P)) ? 0 : -1;
 }
 
 // The chat is on screen and resolved to the agent it was started with.
@@ -138,6 +144,11 @@ function _onScreen(P, dom, chat, ref) {
 
 function verify(ctx) {
   const { S, P, step: st, dom } = ctx;
+  if (threaded()) {
+    const evidence = verifyMoreThreads(ctx, _modal(P.PID), _blockedSid);
+    if (evidence?.evidence.window) _popped = true;
+    return evidence;
+  }
   const first = _first(P), second = _second(P);
   if (!first || !second) return null;
   if (st.id === 'second') {
@@ -162,9 +173,10 @@ function verify(ctx) {
 
 function watchTick(ctx) {
   const { S, P, step: st, renderBubble } = ctx;
-  if (st.id === 'second') {
+  if (st.id === 'second' && !threaded()) {
+    const saved = _second(P);
     const wrong = _chats(P).some((s) => !s.seeded && s.ref !== SECOND);
-    const notice = wrong && !_second(P) ? NO_PICK : '';
+    const notice = saved ? 'Sage’s chat is ready. Open it to continue.' : wrong ? NO_PICK : '';
     if (notice !== S.notice) { S.notice = notice; renderBubble(true); }
   } else if (st.id === 'popout' && S.mode !== _mode()) {
     S.mode = _mode();
@@ -176,7 +188,7 @@ function watchTick(ctx) {
 // The bubble's button: the same call a row in the chat list makes (rows are not
 // reachable by keyboard).
 function fallback({ P, step: st }) {
-  const chat = st.id === 'switch' ? _first(P) : _otherChat(P);
+  const chat = st.id === 'second' ? _second(P) : st.id === 'switch' ? _first(P) : _otherChat(P);
   if (chat && typeof window.openConversation === 'function') window.openConversation(P.PID, chat.csid, chat.sid, false);
 }
 
@@ -195,45 +207,64 @@ const POPOUT_COPY = {
 
 export const moreChatsLesson = {
   id: 'more-chats-v1', version: 1,
+  conversationView: true,
   title: 'More than one chat',
-  subtitle: 'Keep several chats in one project, each with its own agent.',
+  get subtitle() {
+    return viewCopy('Keep several chats in one project, each with its own agent.',
+      'Keep a Main chat and separate threads with one agent.');
+  },
   meta: '3 actions · Practice only',
   chip: 'Start more chats practice',
   offer: 'Run two chats side by side, each with its own agent, all in practice. Want to try?',
   get done() {
-    return 'One project, two chats, each with its own agent and messages. '
+    return viewCopy('One project, two chats, each with its own agent and messages. ',
+      'Robin has one Main chat and a separate thread. ')
       + (_popped ? 'One now has its own window, which closes when you leave practice. ' : 'No second window was opened here. ')
       + 'Your real projects are untouched.';
   },
   backLabel: 'Back to the project', returnLabel: 'Return to the project', surfaceKey: 'more-chats',
   leftMsg: 'You left the lesson’s window. Your progress is saved.',
-  rewindMsg: 'The second chat is no longer there, so let’s start it again.',
+  get rewindMsg() {
+    return viewCopy('The second chat is no longer there, so let’s start it again.',
+      'Start a thread with Robin to continue in this view.');
+  },
   steps: [
     {
       id: 'second', short: 'Start a second chat',
       get copy() {
+        if (threaded()) return 'Robin has one Main chat. Press New thread, then Send to start a separate conversation with Robin.';
+        if (_second(window.LearnPractice)) return '';
         return 'This project already has a chat with Robin. Start another: press New conversation, '
           + (_phone() ? 'tap Change, choose Sage under Persona, tap Done' : 'choose Sage under Persona')
           + ', then send the message.';
       },
-      ack: 'Two chats now, each with its own agent.',
+      get ack() { return viewCopy('Two chats now, each with its own agent.', 'Robin now has a separate thread.'); },
       nudge: true, needsSurface: true,
+      get fallback() {
+        return !threaded() && _second(window.LearnPractice) ? { label: 'Open Sage’s chat' } : undefined;
+      },
     },
     {
       id: 'switch', short: 'Switch between them',
       get copy() {
+        if (threaded()) return 'Press Back to Main. The thread stays here as a card. Threads lists all of Robin’s threads.';
         return 'Both chats are in the list. Open Robin’s chat to switch back to it.'
           + (_phone() ? ' On a phone, your device’s Back button returns to this list.' : '');
       },
-      ack: 'Robin’s chat kept its own agent and messages. So did Sage’s.',
+      get ack() { return viewCopy('Robin’s chat kept its own agent and messages. So did Sage’s.', 'Main and the thread each kept their messages.'); },
       nudge: true, needsSurface: true,
-      fallback: { label: 'Open Robin’s chat' },
+      get fallback() { return threaded() ? undefined : { label: 'Open Robin’s chat' }; },
     },
     {
       id: 'popout',
       get short() { return _mode() === 'window' ? 'Give a chat its own window' : 'No second window here'; },
-      get copy() { return POPOUT_COPY[_mode()]; },
-      get fallback() { return _mode() === 'window' ? undefined : { label: 'Open that chat' }; },
+      get copy() {
+        if (!threaded()) return POPOUT_COPY[_mode()];
+        if (_phone()) return 'Open the thread card again. On wider screens, Show work opens the chat controls, including Pop Out.';
+        if (_blockedSid) return 'Your browser blocked Pop Out. You can finish here with the thread open.';
+        return 'Open the thread card, press Show work, then press Pop Out in the chat header.';
+      },
+      get fallback() { return threaded() || _mode() === 'window' ? undefined : { label: 'Open that chat' }; },
       ack: '', nudge: true, needsSurface: true,
     },
   ],

@@ -14,6 +14,7 @@
 import { inPane } from './in-pane.js';
 import { RESEARCHER } from '../learn-practice-researcher.js';
 import { REPLY_MARK, firstShown as _shown, cachedStatus as _cached, deliverReply, clearPracticeChats } from './practice-chats.js';
+import { composerTarget, openPracticeTimeline, threaded, timelinePane, timelineShows, viewCopy } from './conversation-view.js';
 
 const EXAMPLE = 'What is in this project?';
 const FIXED_TYPE = RESEARCHER.agent_name + ' is a fixed practice type. Pick helper or planner, so you can name it next.';
@@ -123,6 +124,7 @@ function resolveStep(ctx) {
 
   const win = _modal(P.PID);
   if (!win) return { error: 'missing' };
+  if (threaded()) return composerTarget(ctx, timelinePane(win, 'main'), EXAMPLE);
   const input = _shown(win.element, dom, `#agent-task-${P.PID}`);
   if (input) {
     // A fixture, not the action: a fresh composer starts with an example the
@@ -154,6 +156,10 @@ async function prepare(ctx) {
   }
   _closeOverlays();
   await openSurface(ctx);
+  if (st.id === 'chat' && threaded()) {
+    const ref = _main(P).defaultCharacter();
+    if (_isType(P, ref)) openPracticeTimeline(P, ref, _named(P, ref)?.agent_name || ref);
+  }
   if (st.id === 'identity') {
     if (typeof window.refreshFloor === 'function') await window.refreshFloor();
     const card = document.querySelector(`#floor-body .fl-bench-card[data-fl-type="${_main(P).defaultCharacter()}"]`);
@@ -189,6 +195,8 @@ function verify(ctx) {
   }
   const chat = _leadChat(P);
   if (!chat) return null;
+  if (threaded()) return timelineShows(_modal(P.PID), chat.sid)
+    ? { ok: true, evidence: { session: chat.sid, character: ref, name: agent.agent_name } } : null;
   const out = document.getElementById('agent-output-' + chat.sid);
   const seen = _cached(chat.sid);
   if (!out || !dom.modalFront(P.PID) || !dom.measurable(out)) return null;
@@ -223,6 +231,7 @@ function cleanup() {
 
 export const mainAgentLesson = {
   id: 'main-agent-v1', version: 2,
+  conversationView: true,
   // Old step 1 had yet to edit on the Floor. Old step 2 already did.
   migrateProgress: (record) => record.version === 1
     ? { ...record, version: 2, step: record.step === 2 ? 3 : record.step }
@@ -260,7 +269,10 @@ export const mainAgentLesson = {
     },
     {
       id: 'chat', short: 'Start a chat',
-      copy: 'Press New conversation, then send the message. Your main agent keeps one continuing chat, so your next new message lands back in it.',
+      get copy() {
+        return viewCopy('Press New conversation, then send the message. Your main agent keeps one continuing chat, so your next new message lands back in it.',
+          'Press Send to start Main. This agent has one Main chat. Come back here to continue it.');
+      },
       ack: '', nudge: true, needsSurface: true,
     },
   ],

@@ -36,6 +36,7 @@ window.setConversationView = value => {
   plain.clear();
   if (!timelineEnabled()) for (const project of active.keys()) closeTimeline(project);
   window.refreshModal?.();
+  window.dispatchEvent(new Event('clayrune:conversation-view'));
 };
 
 function current(project) {
@@ -52,7 +53,7 @@ function navHistory(state, method, depth) {
 }
 
 const allowed = (project, agent) => timelineEnabled() && agent && agent !== 'unnamed:'
-  && project !== '_incognito' && project !== 'learn_practice';
+  && project !== '_incognito';
 
 // The feed leaves automatic runs out unless one is asked for by name.
 const runOf = focus => focus?.session || focus?.native_id || '';
@@ -141,6 +142,16 @@ export function closeTimeline(project) {
 export function resetTimeline(project) {
   closeTimeline(project);
   plain.delete(project);
+}
+
+// A practice replay reuses fixture session IDs but starts with an empty feed.
+export function forgetTimeline(project) {
+  resetTimeline(project);
+  for (const [key, state] of visits) {
+    if (state.project !== project) continue;
+    visits.delete(key);
+    localStorage.removeItem(recent + key);
+  }
 }
 
 window.isTimelineOpen = project => active.has(project);

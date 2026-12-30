@@ -162,6 +162,8 @@ A saved practice agent also proves the form steps when the user saves early. Ver
 
 Everything else in this spec stands as written, including every acceptance criterion that does not depend on a server practice store or cross-client lease.
 
+The practice project renders the selected Conversation view. In Main chat and threads, `learn-practice-timeline.js` builds the feed and paged thread cards from browser-local practice chats. Main sends reuse the agent's Main session. New thread sends create a separate session. Both use the practice fetch boundary. Lessons keep stable step IDs and resolve targets for the current view. More than one chat repeats its first action if the saved chat was created in the other view.
+
 ## Lesson 2: Workflows (`workflows-v1`, built 2026-10-02 after Ron accepted the Floor pilot)
 
 Four actions: open a blank canvas from the practice project's Workflows tab, place an Approval gate (drag, or a tap on the toolbar tool), connect the Trigger's dot to it (drag, or the bubble's explicit "Connect it for me"), save. Same browser-only practice store as the Floor: `learn-practice.js` answers `/api/workflows` and `/api/schedules` in the tab; Run, Draft, Schedule and cancel get the "Practice only" refusal. Smoke: `tools/smoke/learn-workflows.mjs`.

@@ -15,6 +15,7 @@ added since the Floor lesson, most of it about agents.
 - A step advances on evidence, never on Next.
 - One file per lesson in `static/js/learn-lessons/`, one smoke per lesson.
 - Every lesson works on desktop and phone, with no provider signed in.
+- Chat lessons follow Classic or Main chat and threads. Keep step IDs and practice evidence compatible across views. Both views run through the browser-only store.
 - A change that moves a lesson's target updates the lesson in the same change.
 
 ## Lessons
@@ -23,7 +24,7 @@ added since the Floor lesson, most of it about agents.
 | --- | --- | --- | --- |
 | 1 | The Floor | Open a figure's chat, hire Nora, then make a scout, give it a name and a face, choose its engine and hire it | v3 (9 actions) |
 | 2 | Your project's main agent | Set the default agent type; open the Floor from the sidebar or phone menu; choose a name and face yourself or use Let it choose; start a chat as that agent | Updated 2026-12-22 (4 actions) |
-| 3 | More than one chat | Start a second chat with a different agent; switch between them; pop one out into its own window | Live since 2026-12-18 (3 actions) |
+| 3 | More than one chat | In Classic, start a chat with another agent. In Main chat and threads, start a thread with the same agent. Switch back, then open the second chat again or pop it out on a wider screen. | 3 actions |
 | 4 | Agents working side by side | Compare sharing one folder with separate copies; turn isolation on; see where the work comes back | Live since 2026-12-18 (3 actions) |
 | 5 | Handing work over | Ask one agent to bring in another; open the child's chat; see the report return to the parent | Live since 2026-12-18 (3 actions) |
 | 6 | When an agent needs you | Answer a question card; use a quick reply; open the background-work row | Live since 2026-12-18 (4 actions) |
@@ -45,3 +46,5 @@ for scenes.
 ## Build order
 
 One lesson at a time: build, smoke, Dave's review, then the next one.
+
+The Learn view matrix runs with `node tools/smoke/learn-floor.mjs matrix`. It covers every lesson at 412 and 1280 pixels in both views. On the phone it uses the Grouped menu. Set `MC_LEARN_MATRIX_SHOTS` to a directory to capture the Main chat and threads steps.

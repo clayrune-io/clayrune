@@ -9,6 +9,7 @@
 
 import { practiceCharacters } from './learn-practice-characters.js';
 import { RESEARCHER, RESEARCHER_REF, currentPracticeRef } from './learn-practice-researcher.js';
+import { practiceMain } from './learn-practice-timeline.js';
 
 const LS_MAIN = 'learn.practice.mainAgent';
 
@@ -75,14 +76,18 @@ function _sessionRecord(s) {
   // A seeded chat may carry its own answer to its first message.
   const cfg = window._globalConfig || {};
   const user = cfg.user_name || cfg.user_display_name || 'User';
-  const lines = [];
-  s.messages.forEach((m, i) => lines.push(`> ${user}: ${m}\n`, ((i === 0 && s.reply) || reply) + '\n'));
+  const lines = [], times = [];
+  s.messages.forEach((m, i) => {
+    lines.push(`> ${user}: ${m}\n`, ((i === 0 && s.reply) || reply) + '\n');
+    const at = Date.parse(s.sentAt?.[i] || s.startedAt) / 1000;
+    times.push(at, at);
+  });
   return {
-    session_id: s.sid, status: 'idle', task: s.messages[0] || 'Practice chat',
+    session_id: s.sid, status: 'completed', task: s.messages[0] || 'Practice chat',
     started_at: s.startedAt, claude_session_id: s.csid, provider_session_id: '', provider: 'claude',
     character: meta,
     identity: meta ? { key: s.ref, name: _who(meta), avatar: meta.avatar || '' } : null,
-    process_alive: false, log_lines: lines, log_line_ts: lines.map(() => null),
+    process_alive: false, log_lines: lines, log_line_ts: times,
     log_epoch: 0, usage: {}, cost_usd: 0, num_turns: s.messages.length,
   };
 }
@@ -100,21 +105,37 @@ function _dispatch(body) {
   if (!task) return _json({ ok: false, error: 'Type a message first.' }, 400);
   const picked = String(body.character || '');
   const ref = picked || state.defaultCharacter;
-  const lead = !!ref && ref === state.defaultCharacter;
-  const prior = lead ? state.sessions.find((s) => s.ref === ref) : null;
+  const mode = body.conversation || '';
+  if (mode && (!['main', 'thread'].includes(mode) || body.source !== 'ui' || !picked
+      || typeof (body.main_id ?? '') !== 'string')) {
+    return _json({ error: 'A fresh interactive conversation and an agent identity are required.' }, 400);
+  }
+  const prior = mode === 'main' ? practiceMain(state.sessions, ref)
+    : !mode && ref && ref === state.defaultCharacter
+      ? state.sessions.find(s => s.ref === ref && s.conversation !== 'thread' && s.conversation !== 'run') : null;
+  if (mode === 'main' && (body.main_id ?? '') !== (prior?.sid || '')) {
+    return _json({ error: 'Main changed while you were writing.' }, 409);
+  }
   if (prior) {
-    prior.messages.push(task);
-    prior.lastAt = new Date().toISOString();
+    if (mode === 'main') prior.conversation = mode;
+    _appendMessage(prior, task);
     _save(state);
     return _json({ ok: true, session_id: prior.sid, reopened_lead: true });
   }
   const n = state.sessions.length + 1;
   const now = new Date().toISOString();
   const s = { sid: 'learn-main-' + n, csid: 'learn-main-' + n + '-transcript', ref, picked: !!picked,
-    messages: [task], startedAt: now, lastAt: now, run_id: _runId };
+    conversation: mode, messages: [task], startedAt: now, lastAt: now, run_id: _runId };
   state.sessions.push(s);
   _save(state);
   return _json({ ok: true, session_id: s.sid });
+}
+
+function _appendMessage(session, message) {
+  session.sentAt ||= session.messages.map(() => session.startedAt);
+  session.lastAt = new Date().toISOString();
+  session.messages.push(message);
+  session.sentAt.push(session.lastAt);
 }
 
 export const practiceMainAgent = {
@@ -134,13 +155,20 @@ export const practiceMainAgent = {
   // A popped-out window reads an armed run; it seeds and writes nothing.
   openGateIfArmed() { if (_load().armed) _openSignInGate(); },
   // A chat that is already there when a lesson starts. Once per run and type.
-  seedChat(ref, task, reply = '') {
+  seedChat(ref, task, reply = '', conversation = '') {
     const state = _load();
-    if (state.sessions.some((s) => s.seeded && s.ref === ref)) return;
+    const previous = state.sessions.find(s => s.seeded && s.ref === ref);
+    if (previous) {
+      if (conversation && previous.conversation !== conversation) {
+        previous.conversation = conversation;
+        _save(state);
+      }
+      return;
+    }
     const now = new Date().toISOString();
     const n = state.sessions.length + 1;
     state.sessions.push({ sid: 'learn-main-' + n, csid: 'learn-main-' + n + '-transcript', ref, picked: true,
-      seeded: true, reply, messages: [task], startedAt: now, lastAt: now, run_id: _runId });
+      seeded: true, reply, conversation, messages: [task], startedAt: now, lastAt: now, run_id: _runId });
     _save(state);
   },
   defaultCharacter() { return _load().defaultCharacter; },
@@ -161,7 +189,7 @@ export const practiceMainAgent = {
   sessionRecords() { return _load().sessions.map(_sessionRecord); },
   conversationRows() {
     return _load().sessions.map((s) => ({
-      claude_session_id: s.csid, mc_session_id: s.sid, status: 'idle',
+      claude_session_id: s.csid, mc_session_id: s.sid, status: 'completed',
       label: s.messages[0], first_user: s.messages[0], last_user: s.messages[s.messages.length - 1],
       turns: s.messages.length, ts_relative: 'now', ts: s.lastAt, live: false, provider: 'claude',
       character: s.ref ? _meta(s.ref, s.picked ? 'picked' : 'project') : null,
@@ -190,6 +218,14 @@ export const practiceMainAgent = {
       return _json({ ok: true });
     }
     if (path === base + '/agent/dispatch') return _dispatch(body);
+    if (path === base + '/agent/send' && body.require_existing) {
+      const session = state.sessions.find(s => s.sid === body.session_id);
+      const msg = String(body.message || '').trim();
+      if (!session || !msg) return _json({ error: 'A practice thread and message are required.' }, 400);
+      _appendMessage(session, msg);
+      _save(state);
+      return _json({ ok: true, session_id: session.sid });
+    }
     return null;
   },
 };

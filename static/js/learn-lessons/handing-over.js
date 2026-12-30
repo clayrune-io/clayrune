@@ -22,6 +22,7 @@
 
 import { inPane } from './in-pane.js';
 import { firstShown, rowTarget, chatOutput, clearPracticeChats } from './practice-chats.js';
+import { openPracticeTimeline, threaded, timelinePane, viewCopy, workTarget } from './conversation-view.js';
 
 const FIRST = 'project:helper';
 const TYPES = [
@@ -101,6 +102,9 @@ function resolveStep(ctx) {
   if (!first) return { error: 'missing' };
 
   if (st.id === 'ask') {
+    const work = workTarget(ctx, win, first.sid);
+    if (work) return work;
+    if (timelinePane(win)?.state.agent === FIRST) return { error: 'loading' };
     const input = firstShown(win.element, dom, `#agent-followup-${first.sid}`);
     if (!input) return rowTarget(ctx, win, first);
     // A fixture, not the action: the box starts with an example the user can
@@ -123,6 +127,8 @@ function resolveStep(ctx) {
   if (!child) return { error: 'missing' };
 
   if (st.id === 'watch') {
+    const work = workTarget(ctx, win, child.sid);
+    if (work) return work;
     // Where a small screen folds the running line away, the bar that unfolds it.
     const open = firstShown(win.element, dom, `.children-running-open[data-child="${child.sid}"]`,
       '.mch-expand');
@@ -130,6 +136,8 @@ function resolveStep(ctx) {
   }
 
   // 'report'
+  const work = workTarget(ctx, win, first.sid);
+  if (work) return work;
   const out = _onScreen(P, dom, first);
   if (out) {
     const row = _reportRow(out);
@@ -158,7 +166,13 @@ async function prepare(ctx) {
   if (typeof window.switchModalTab === 'function') window.switchModalTab(P.PID, 'agent');
   // The last step starts in the second chat, where the step before left off.
   const chat = st.id === 'report' ? _child(P) : first;
-  if (chat && _activeSid(P) !== chat.sid) _openChat(P, chat);
+  if (threaded() && chat) {
+    if (st.id === 'report' && _activeSid(P) !== chat.sid) {
+      await window.openConversation(P.PID, chat.csid, chat.sid, false, true);
+    } else if (!window.timelineWorkOpen?.(P.PID) && st.id !== 'report') {
+      openPracticeTimeline(P, FIRST, 'Robin');
+    }
+  } else if (chat && _activeSid(P) !== chat.sid) _openChat(P, chat);
 }
 
 function prereqRewind({ P, step: st }) {
@@ -239,6 +253,7 @@ function cleanup() {
 
 export const handingOverLesson = {
   id: 'handing-over-v1', version: 1,
+  conversationView: true,
   title: 'Handing work over',
   subtitle: 'Let one agent bring in another, watch it, and get the answer back.',
   meta: '3 actions · Practice only',
@@ -254,22 +269,31 @@ export const handingOverLesson = {
   steps: [
     {
       id: 'ask', short: 'Ask for a second agent',
-      copy: 'Robin can bring in another agent. Press Send to ask for Sage. Say “in a separate chat” when you want to '
-        + 'watch: an agent may also use a quick helper inside its own turn, which has no chat.',
+      get copy() {
+        return viewCopy('Robin can bring in another agent. Press Send to ask for Sage. Say “in a separate chat” when you want to '
+          + 'watch: an agent may also use a quick helper inside its own turn, which has no chat.',
+          'Press Show work, then Send to ask Robin to bring in Sage in a separate chat.');
+      },
       ack: 'Robin wrote Sage a job and did not have to wait for it.',
       nudge: true, needsSurface: true,
     },
     {
       id: 'watch', short: 'Open the second chat',
-      copy: 'Sage has a chat of its own, in the chat list. The line above Robin’s chat says Sage is working: '
-        + 'press Open on it. On a small screen, tap the top bar first to unfold that line.',
+      get copy() {
+        return viewCopy('Sage has a chat of its own, in the chat list. The line above Robin’s chat says Sage is working: '
+          + 'press Open on it. On a small screen, tap the top bar first to unfold that line.',
+          'Tap the top bar if the work row is folded. Press Open beside Sage. If you see Show work, press it to see who sent the task.');
+      },
       ack: 'Sage got the job Robin wrote, not your chat. The note on top says who sent it.',
       nudge: true, needsSurface: true,
     },
     {
       id: 'report', short: 'See the report come back',
-      copy: 'Practice: Sage has now finished, and the report went to Robin’s chat. Press “Open its chat” in the note '
-        + 'on top, then open the “Sage finished” line.',
+      get copy() {
+        return viewCopy('Practice: Sage has now finished, and the report went to Robin’s chat. Press “Open its chat” in the note '
+          + 'on top, then open the “Sage finished” line.',
+          'Press “Open its chat” to return to Robin. Press Show work if it’s visible, then open the “Sage finished” row.');
+      },
       ack: '', nudge: true, needsSurface: true,
     },
   ],

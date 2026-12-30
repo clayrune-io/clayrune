@@ -273,7 +273,8 @@ const _lesson = {
   rewindMsg: 'That practice schedule is gone, so let’s add one again.',
   steps: [
     {
-      id: 'open', short: 'Open Automation',
+      id: 'open',
+      get short() { return window.GroupedSideMenu?.enabled() ? 'Open Schedules' : 'Open Automation'; },
       get copy() {
         if (window.GroupedSideMenu?.enabled()) {
           return `${_narrow() ? 'Open the menu and choose' : 'Choose'} “Work”, then “Schedules”. This is practice and the schedule will never run.`;
@@ -282,7 +283,8 @@ const _lesson = {
           + ' It holds the work that starts on its own. This is practice: nothing here will ever start.';
       },
       ack: 'The schedule list is at the bottom of this window.',
-      nudge: true, fallback: { label: 'Open Automation' },
+      nudge: true,
+      get fallback() { return { label: window.GroupedSideMenu?.enabled() ? 'Open Schedules' : 'Open Automation' }; },
     },
     {
       id: 'create', short: 'Create a schedule',

@@ -30,6 +30,7 @@
 
 import { inPane } from './in-pane.js';
 import { firstShown, rowTarget, chatOutput, clearPracticeChats } from './practice-chats.js';
+import { openPracticeTimeline, threaded, timelineShows, viewCopy, viewTarget, workTarget } from './conversation-view.js';
 
 const FIRST = 'project:helper';
 const TYPES = [
@@ -72,6 +73,12 @@ function resolveStep(ctx) {
   if (!win) return { error: 'missing' };
   const chat = _chat(P);
   if (!chat) return { error: 'missing' };
+  if (threaded()) {
+    const work = workTarget(ctx, win, chat.sid);
+    if (work && st.id !== 'find') return work;
+    const card = firstShown(win.element, dom, `.timeline-card[data-thread="${chat.sid}"]`);
+    if (st.id === 'find' || card && !window.timelineWorkOpen?.(P.PID)) return viewTarget(ctx, card);
+  }
   const out = _onScreen(P, dom, chat);
   if (!out) return { ...rowTarget(ctx, win, chat), around: win.element.querySelector('.modal-content') };
   // The card stays beside the window where there is room: the user has to read
@@ -100,7 +107,7 @@ async function prepare(ctx) {
   const { P, step: st } = ctx;
   _used = true;
   P.mainAgent.arm(TYPES);
-  P.mainAgent.seedChat(FIRST, FIRST_ASK, P.needsYou.ASKING);
+  P.mainAgent.seedChat(FIRST, FIRST_ASK, P.needsYou.ASKING, 'thread');
   const chat = _chat(P);
   P.needsYou.arm(chat.sid);
   if (typeof window.fetchProjects === 'function') await window.fetchProjects();
@@ -110,7 +117,11 @@ async function prepare(ctx) {
   // The first step is finding the waiting chat, so it starts on the list. A wide
   // window opens the newest chat by itself; New chat leaves the list beside an
   // empty box. A phone shows the list alone.
-  if (st.id === 'find') {
+  if (threaded()) {
+    if (st.id === 'find' || !window.timelineWorkOpen?.(P.PID)) {
+      openPracticeTimeline(P, FIRST, 'Robin', st.id === 'find' ? null : { session: chat.sid });
+    }
+  } else if (st.id === 'find') {
     if (!_phone()) window.newAgentTab(P.PID);
     else if (_activeSid(P) && typeof window.mcBackFromConv === 'function') window.mcBackFromConv(P.PID);
   } else if (_activeSid(P) !== chat.sid) _openChat(P, chat);
@@ -130,6 +141,10 @@ function verify(ctx) {
   const { S, P, step: st, dom } = ctx;
   const chat = _chat(P), win = _modal(P.PID);
   if (!chat || !win) return null;
+  if (threaded() && st.id === 'find') {
+    return timelineShows(win, chat.sid)
+      ? { ok: true, evidence: { session: chat.sid, run: S.runId } } : null;
+  }
   const out = _onScreen(P, dom, chat);
   if (!out) return null;
   const s = P.needsYou.state();
@@ -200,45 +215,65 @@ function cleanup() {
 
 export const agentNeedsYouLesson = {
   id: 'agent-needs-you-v1', version: 1,
+  conversationView: true,
   title: 'When an agent needs you',
   subtitle: 'See that an agent is waiting, answer it, and check what it is doing.',
   meta: '4 actions · Practice only',
   chip: 'Start agent questions practice',
   offer: 'See how an agent asks you something, how to answer, and where its background work shows. '
     + 'All in practice. Want to try?',
-  done: 'A waiting agent shows as “Waiting for you” in the chat list, under “Waiting on you” on the Dashboard, '
-    + 'and as “waiting on your answer” on the Floor. It does not pick for you. In a real project, if nobody has the chat open, Clayrune can email you the '
-    + 'question once email is set up. A background job keeps running if you close its chat, and its result comes '
-    + 'back there; restarting Clayrune loses that link. Your real projects are untouched.',
+  get done() {
+    return viewCopy('A waiting agent shows as “Waiting for you” in the chat list, under “Waiting on you” on the Dashboard, '
+      + 'and as “waiting on your answer” on the Floor. It does not pick for you. In a real project, if nobody has the chat open, Clayrune can email you the '
+      + 'question once email is set up. A background job keeps running if you close its chat, and its result comes '
+      + 'back there; restarting Clayrune loses that link. Your real projects are untouched.',
+      'A waiting thread shows “Waiting for you” on its card. The agent also appears under “Waiting on you” on the Dashboard '
+      + 'and as “waiting on your answer” on the Floor. If nobody has the chat open, Clayrune can email you the question once email is set up. '
+      + 'A background job keeps running if you close its chat, and its result comes back there. Restarting Clayrune loses that link.');
+  },
   backLabel: 'Back to the project', returnLabel: 'Return to the project', surfaceKey: 'agent-needs-you',
   leftMsg: 'You left the lesson’s window. Your progress is saved.',
   rewindMsg: 'That part of the practice chat is no longer there, so let’s do it again.',
   steps: [
     {
       id: 'find', short: 'Find the waiting chat',
-      copy: 'Open the chat marked “Waiting for you”. Robin has a question, and that is how the chat list '
-        + 'shows it. This is practice, so no model is running.',
+      get copy() {
+        return viewCopy('Open the chat marked “Waiting for you”. Robin has a question, and that is how the chat list '
+          + 'shows it. This is practice, so no model is running.',
+          'Open Robin’s thread marked “Waiting for you”.');
+      },
       ack: 'The card is the question. Robin has stopped until it is answered.',
       nudge: true, needsSurface: true,
-      fallback: { label: 'Open the waiting chat' },
+      get fallback() { return threaded() ? undefined : { label: 'Open the waiting chat' }; },
     },
     {
       id: 'answer', short: 'Answer the question',
-      copy: 'Pick either answer on the card. One press sends it. “Other…” lets you type your own.',
+      get copy() {
+        return viewCopy('Pick either answer on the card. One press sends it. “Other…” lets you type your own.',
+          'Press Show work, then pick an answer on the question card.');
+      },
       ack: 'Your answer went to Robin as your next message.',
       nudge: true, needsSurface: true,
     },
     {
       id: 'reply', short: 'Send a quick reply',
-      copy: 'Press Continue, above the box. It is a quick reply: one press sends those words, and anything typed '
-        + 'in the box stays. To edit the words first, hold or right-click instead.',
+      get copy() {
+        return viewCopy('Press Continue, above the box. It is a quick reply: one press sends those words, and anything typed '
+          + 'in the box stays. To edit the words first, hold or right-click instead.',
+          'If you see Show work, press it first. Press Continue above the box. It sends those words and keeps what you typed in the box. '
+          + 'Hold or right-click to edit Continue before sending.');
+      },
       ack: 'Sent. Robin left work running in the background and ended its turn.',
       nudge: true, needsSurface: true,
     },
     {
       id: 'background', short: 'Look at the background work',
-      copy: 'Press the row docked above the box. A background job stays there while it runs, and the open row '
-        + 'shows its command, when it started and how long it has run. This one is scripted: no command ran.',
+      get copy() {
+        return viewCopy('Press the row docked above the box. A background job stays there while it runs, and the open row '
+          + 'shows its command, when it started and how long it has run. This one is scripted: no command ran.',
+          'If you see Show work, press it first. Press the row above the box. It shows the job’s command, start time, '
+          + 'and how long it has run. This one is scripted.');
+      },
       ack: '', nudge: true, needsSurface: true,
     },
   ],
