@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-from importlib import import_module
 from typing import Callable
 
 from mc import agent_runtime, secrets_store
@@ -30,7 +29,7 @@ _TEMP_INSTRUCTIONS = '''
 Rows marked "project" are the existing project list. Each proposed group must use exactly one of
 these rows and at least one temp chat. Put unrelated or ambiguous temp chats in "unchanged".
 Leave unmatched projects unchanged and keep the matched project's existing name and description.'''
-_DEFAULT_CLAUDE_MODEL = 'claude-haiku-5-5'
+_DEFAULT_MODELS = {'claude': 'claude-haiku-5-5', 'codex': 'gpt-6-luna'}
 
 
 def _no_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -115,11 +114,7 @@ def refine(inventory: Inventory, result: Composition, *, provider: str, model: s
     if secrets_store.is_locked():
         result.fallback = 'vault_locked'
         return result
-    if not model:
-        # Only the certified Codex runtime reaches this lookup. Use the same
-        # model as its capability proof and isolated app-server request.
-        model = (_DEFAULT_CLAUDE_MODEL if provider == 'claude' else
-                 import_module('mc.codex_text_transform').MODEL)
+    model = model or _DEFAULT_MODELS[provider]
     folders = folders or Folders()
     accepted_any = False
     for temp in (False, True):

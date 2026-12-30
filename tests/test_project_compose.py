@@ -3,10 +3,8 @@ from __future__ import annotations
 import json
 import runpy
 import sqlite3
-import sys
 from contextlib import closing
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -175,13 +173,14 @@ def _fixture(tmp_path):
     return Inventory(chats={chat.id: chat for chat in chats})
 
 
-@pytest.mark.parametrize(('provider', 'model'), [('claude', 'claude-haiku-5-5'), ('codex', 'test-certified-codex')])
+@pytest.mark.parametrize(('provider', 'model'), [('claude', 'claude-haiku-5-5'), ('codex', 'gpt-6-luna')])
 def test_model_batch_meets_renamed_project_redacts_and_caches(tmp_path, monkeypatch, provider, model):
     history = _fixture(tmp_path)
     folders = Folders(tmp_path / 'home')
     calls = []
 
     class FakeRuntime:
+        name = provider
         tool_free_transform_enforced = True
 
         def transform_evidence(self, *, model, effort):
@@ -201,8 +200,6 @@ def test_model_batch_meets_renamed_project_redacts_and_caches(tmp_path, monkeypa
 
     monkeypatch.setattr(secrets_store, 'is_locked', lambda: False)
     monkeypatch.setitem(agent_runtime._RUNTIMES, provider, FakeRuntime())
-    if provider == 'codex':
-        monkeypatch.setitem(sys.modules, 'mc.codex_text_transform', SimpleNamespace(MODEL=model))
     with open_cache(tmp_path / 'compose.sqlite') as cache:
         for run in range(2):
             base = group_by_facts(history, folders=folders)
@@ -230,6 +227,7 @@ def test_compose_sorts_disk_history_without_source_runtime(tmp_path, monkeypatch
         expected[f'{source}:{cid}'] = message
 
     class FakeRuntime:
+        name = provider
         tool_free_transform_enforced = True
 
         def transform_evidence(self, *, model, effort):

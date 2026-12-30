@@ -78,7 +78,11 @@ def split(labels: dict[str, str], *, calibration_projects: frozenset[str] = froz
 
 
 def sample(history: Inventory, labels: dict[str, str]) -> tuple[dict[str, str], set[str]]:
-    """Take up to 24 per project and engine, and mask a third with an anchor left behind."""
+    """Take up to 24 per project and engine, and mask a third with an anchor left behind.
+
+    Only chats with typed text are masked. With its folder hidden, a chat without any
+    has nothing left to identify it, and on real history it stays unsorted.
+    """
     projects: dict[str, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
     for cid, pid in labels.items():
         projects[pid][history.chats[cid].engine].append(cid)
@@ -89,8 +93,9 @@ def sample(history: Inventory, labels: dict[str, str]) -> tuple[dict[str, str], 
         if len(ids) < 2:
             continue
         cohort.update(dict.fromkeys(ids, pid))
-        selected = {cid for stratum in strata for cid in stratum[:len(stratum) // 3]}
-        masked.update(selected or {min(ids, key=_stable)})
+        readable = [[cid for cid in stratum if history.chats[cid].card.first] for stratum in strata]
+        selected = {cid for stratum in readable for cid in stratum[:len(stratum) // 3]}
+        masked.update(selected or sorted((cid for stratum in readable for cid in stratum), key=_stable)[:1])
     return cohort, masked
 
 
@@ -170,4 +175,4 @@ def reachable(history: Inventory, base: Composition, labels: dict[str, str],
 def cohort_counts(history: Inventory, labels: dict[str, str], masked: set[str]) -> dict:
     return dict(engines=Counter(history.chats[cid].engine for cid in labels), masked=len(masked),
                 masked_engines=Counter(history.chats[cid].engine for cid in masked),
-                masked_without_typed_text=sum(not history.chats[cid].card.first for cid in masked))
+                without_typed_text=sum(not history.chats[cid].card.first for cid in labels))
