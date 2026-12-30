@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-29] - Find and use Claude account connectors (MC-1324)
+
+- Attended Claude chats can use account connectors alongside a custom project MCP selection. Open **From your Claude account** in the MCP panel to see connection status and turn individual connectors on or off for the project.
+- Agents can look up the project's connectors and see which engines support them. Unattended chats with a custom MCP selection continue to use the selected local servers.
+
 ## [2026-12-29] - Optional grouped side menu (MC-1321)
 
 - Choose **Grouped** under **Settings → Appearance → Interface → Side menu** to organize desktop and phone navigation into Work and Tools. Classic is the default. The choice applies immediately on the current device.

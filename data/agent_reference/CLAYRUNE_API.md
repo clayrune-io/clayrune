@@ -692,6 +692,19 @@ mutation.
 | POST | `/api/mcp/url/preview` | Preview a remote MCP install URL (well-known metadata). |
 | POST | `/api/mcp/url/install` | Install from URL. |
 | DELETE | `/api/mcp/url/staged` | Drop a staged install. |
+| GET | `/api/project/<id>/connectors?engine=<engine>` | Read the project's local MCP and Claude account connector inventory. `engine` is optional. |
+| PUT | `/api/project/<id>/claude-account-connectors` | Set `{"name":"claude.ai …","enabled":false}` for a custom project MCP selection. Unattended callers are refused. |
+
+Discovery returns `connectors[]` with `name`, `source`, `state`, `enabled`,
+`unattended_enabled` and `engines`. `state` is `configured` for local entries.
+Claude account entries use `connected`, `needs_sign_in`, `checking`, or
+`unavailable`. `catalogue_state` reports `loading`, `ready` or `unavailable`.
+The inventory refreshes asynchronously. Account connectors are available to
+attended Claude launches with a custom selection, subject to the per-project
+switch and Claude's connection state. With the default selection Claude uses
+its native configuration. When the requested engine cannot use an account
+connector, the response points to dispatching an attended Claude chat from the
+dashboard.
 
 ### Built-in `clayrune` MCP server (cross-session messaging)
 

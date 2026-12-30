@@ -5,6 +5,8 @@
 // http, sse. MC manages the files; Claude Code reads them natively at session
 // start.
 
+import { invalidateAccountConnectors, showAccountConnectors } from './claude-account-connectors.js';
+
 let _allMCPCache = { items: [], loaded: false, loading: false };
 let _allMCPFilter = { scope: 'all', project: 'all', search: '' };
 
@@ -158,12 +160,9 @@ function renderAllMCP() {
     }
   }
 
-  if (!rows.length) {
-    container.innerHTML = banner + `<div style="padding:40px 12px;text-align:center;color:var(--text-faint);font-size:12px">No MCP servers match the current filters.<br><span style="font-size:11px">Click "+ New MCP server" to add one.</span></div>`;
-    return;
-  }
-
-  container.innerHTML = banner + rows.map(s => _renderMCPRow(s)).join('');
+  container.innerHTML = banner + (rows.length ? rows.map(s => _renderMCPRow(s)).join('') :
+    `<div style="padding:20px 12px;text-align:center;color:var(--text-faint);font-size:12px">No local MCP servers match the current filters.</div>`);
+  if (f.scope === 'all') showAccountConnectors(container, f.project === 'all' ? '' : f.project, q);
 }
 
 function _renderMCPRow(s) {
@@ -225,6 +224,7 @@ async function _mcpToggleActive(name, newActive) {
       body: JSON.stringify({ enabled: [...activeSet] })
     });
   } catch (e) {}
+  invalidateAccountConnectors(pid);
   _allMCPCache = { items: [], loaded: false, loading: false };
   loadAllMCP();
 }
@@ -238,6 +238,7 @@ async function _mcpResetLoadout() {
       body: JSON.stringify({ enabled: null })
     });
   } catch (e) {}
+  invalidateAccountConnectors(pid);
   _allMCPCache = { items: [], loaded: false, loading: false };
   loadAllMCP();
 }
