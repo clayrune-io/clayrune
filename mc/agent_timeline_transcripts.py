@@ -110,12 +110,22 @@ class Transcript:
         if kind == 'custom-title':
             self.title = str(row.get('customTitle') or '')
             return
+        at = epoch(row.get('timestamp'))
+        key = str(row.get('uuid') or fallback)
+        if kind == 'attachment':
+            # A message that reached a working chat mid-turn has no user row.
+            queued = row.get('attachment')
+            if (isinstance(queued, dict) and queued.get('type') == 'queued_command' and at
+                    and queued.get('commandMode') == 'prompt' and not queued.get('isMeta')):
+                raw = parts(queued.get('prompt'), ('text',))
+                if raw:
+                    self.finish()
+                    self.prompt(key, at, raw, 'claude')
+            return
         message = row.get('message') or {}
         if not isinstance(message, dict):
             return
         content = message.get('content')
-        at = epoch(row.get('timestamp'))
-        key = str(row.get('uuid') or fallback)
         if kind == 'user':
             if runtime.is_stop_hook_feedback(row):
                 if runtime.stop_hook_kind(row) == 'length':
@@ -209,7 +219,7 @@ class TranscriptCache:
                 key = f'{path.name}:{transcript.offset}'
                 transcript.offset += size
                 if not any(token in raw for token in (
-                        '"user"', '"assistant"', '"custom-title"', '"turn_duration"', '"stop_hook_summary"', '"task_complete"',
+                        '"user"', '"assistant"', '"queued_command"', '"custom-title"', '"turn_duration"', '"stop_hook_summary"', '"task_complete"',
                         '"turn_aborted"', '"function_call"', '"custom_tool_call"', '"local_shell_call"')):
                     continue
                 try:

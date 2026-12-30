@@ -136,6 +136,21 @@ try {
     await panel.getByText('Question details unavailable.').waitFor();
     assert.doesNotMatch(await panel.innerText(), /mc:question|private-fixture-key|"questions"/);
     assert.match(await panel.locator('[data-target]').innerText(), /Release review/);
+    const place = () => panel.locator('.timeline-scroll').evaluate(el => ({
+      top: el.scrollTop, room: el.scrollHeight - el.clientHeight, left: el.scrollHeight - el.clientHeight - el.scrollTop }));
+    const settle = () => page.waitForTimeout(300);
+    await settle();
+    const opened = await place();
+    assert.ok(opened.room > 200 && opened.left < 48, `opens at the newest message: ${JSON.stringify(opened)}`);
+    await page.evaluate(pid => window.refreshModalById(pid), project.id);
+    await settle();
+    assert.ok((await place()).left < 48, 'a modal refresh stays at the newest message');
+    await panel.locator('.timeline-scroll').evaluate(el => { el.scrollTop = 60; });
+    await settle();
+    await page.evaluate(pid => window.refreshModalById(pid), project.id);
+    await settle();
+    assert.ok(Math.abs((await place()).top - 60) < 3, 'a modal refresh keeps the reading position');
+    assert.equal(await panel.evaluate(el => el.scrollWidth - el.clientWidth), 0, 'nothing is wider than the view');
     const draft = panel.getByRole('textbox', { name: 'Message' });
     await draft.fill(sentText);
     newer = true;

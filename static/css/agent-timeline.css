@@ -84,6 +84,7 @@ mc-agent-timeline button {
 
 .timeline-scroll {
   overflow: auto;
+  overflow-anchor: none;
   overscroll-behavior: contain;
   background: var(--bg);
 }
@@ -129,6 +130,13 @@ mc-agent-timeline button {
   background: transparent;
   color: var(--accent);
   text-align: left;
+}
+
+.timeline-message-meta button {
+  max-width: min(100%, 17em);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .timeline-message-text {
@@ -178,6 +186,8 @@ mc-agent-timeline button {
 
 .timeline-composer {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 7px;
   padding: 10px 16px 12px;
   border-top: 1px solid var(--border);
@@ -190,7 +200,8 @@ mc-agent-timeline button {
 }
 
 .timeline-target { justify-content: space-between; font-size: 13px; }
-.timeline-target > span { min-width: 0; overflow-wrap: anywhere; }
+.timeline-target > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.timeline-target button { flex: none; }
 
 .timeline-composer textarea, .timeline-composer select {
   min-width: 0;

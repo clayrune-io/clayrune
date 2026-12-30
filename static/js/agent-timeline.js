@@ -43,7 +43,7 @@ export function openTimeline(project, agent, name, openChat) {
   };
   Object.assign(state, {
     threshold: Number(localStorage.getItem(recent + key)) || 0,
-    filter: '', items: [], cursor: null, loaded: false, lastSeen: 0, scrollTop: null,
+    filter: '', items: [], cursor: null, loaded: false, lastSeen: 0, reading: null,
   });
   visits.set(key, state);
   active.set(project, key);
@@ -92,7 +92,7 @@ function messageHTML(item) {
   const time = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const unknown = item.who === 'unknown';
   const agent = item.who === 'agent';
-  return `<article class="timeline-message${agent ? '' : ' is-human'}${unknown ? ' is-unknown' : ''}"
+  return `<article data-item="${esc(itemKey(item))}" class="timeline-message${agent ? '' : ' is-human'}${unknown ? ' is-unknown' : ''}"
     ${unknown ? 'title="Sender unconfirmed"' : ''}>
     <div class="timeline-message-meta">
       <button type="button" data-open="${esc(item.topic_id)}">${esc(item.topic_title)}</button>
@@ -193,8 +193,18 @@ class AgentTimeline extends HTMLElement {
       event.preventDefault();
       void this.send();
     });
-    this.paint(state.scrollTop == null);
-    if (state.scrollTop != null) this.scroll.scrollTop = state.scrollTop;
+    this.paint();
+    // Saved while scrolling: a modal refresh removes this element first, and a
+    // removed scroller always reports 0.
+    this.scroll.addEventListener('scroll', () => {
+      // Our own scroll reports late, after a picture may have grown the page.
+      if (!this.scroll.clientHeight || this.scroll.scrollTop === this.placed) return;
+      this.placed = null;
+      state.reading = this.reading();
+    }, { passive: true });
+    this.resized = new ResizeObserver(() => this.place());
+    this.resized.observe(this.scroll);
+    this.resized.observe(this.messages);
     void this.load();
     this.interval = setInterval(() => {
       if (!document.hidden && this.getClientRects().length) void this.load();
@@ -206,8 +216,31 @@ class AgentTimeline extends HTMLElement {
     clearInterval(this.interval);
     this.abort?.abort();
     this.removeEventListener('click', this.clickTimeline);
-    if (this.state && this.scroll) this.state.scrollTop = this.scroll.scrollTop;
+    this.resized?.disconnect();
     if (this.state?.lastSeen) localStorage.setItem(recent + this.state.key, String(this.state.lastSeen));
+  }
+
+  // The message at the top of the screen, or null at the newest message.
+  reading() {
+    const { scrollHeight, scrollTop, clientHeight } = this.scroll;
+    if (scrollHeight - scrollTop - clientHeight < 48) return null;
+    const top = this.scroll.getBoundingClientRect().top;
+    const item = [...this.messages.querySelectorAll('article')].find(el => el.getBoundingClientRect().bottom > top);
+    return item ? { key: item.dataset.item, offset: item.getBoundingClientRect().top - top } : null;
+  }
+
+  // Hold that message still while pictures load and messages arrive.
+  place() {
+    if (!this.scroll.clientHeight) return;
+    const reading = this.state.reading;
+    if (!reading) this.scroll.scrollTop = this.scroll.scrollHeight;
+    else {
+      const item = [...this.messages.querySelectorAll('article')].find(el => el.dataset.item === reading.key);
+      if (item) {
+        this.scroll.scrollTop += item.getBoundingClientRect().top - this.scroll.getBoundingClientRect().top - reading.offset;
+      }
+    }
+    this.placed = this.scroll.scrollTop;
   }
 
   clickTimeline = event => {
@@ -270,7 +303,7 @@ class AgentTimeline extends HTMLElement {
       reconcileSends(s);
       if (!s.draft && !s.sending) s.target = s.picked || choice(s);
       if (!s.filter) s.lastSeen = s.items.at(-1)?.time || s.lastSeen;
-      if (first || changed || older || s.pending.length !== pendingCount) this.paint(first, older);
+      if (first || changed || older || s.pending.length !== pendingCount) this.paint(first);
       if (!s.sendError) this.error('');
     } catch (error) {
       if (!abort.signal.aborted && this.isConnected) this.error(error.message);
@@ -279,12 +312,8 @@ class AgentTimeline extends HTMLElement {
     }
   }
 
-  paint(first = false, older = false) {
+  paint(first = false) {
     const s = this.state;
-    const scroller = this.scroll;
-    const previousHeight = scroller.scrollHeight;
-    const previousTop = scroller.scrollTop;
-    const atBottom = previousHeight - previousTop - scroller.clientHeight < 48;
     const waiting = s.topics.filter(topic => topic.waiting).length;
     this.querySelector('[data-waiting]').textContent = waiting ? `${waiting} waiting for you` : '';
     const nav = this.querySelector('[data-topics]');
@@ -311,8 +340,8 @@ class AgentTimeline extends HTMLElement {
       this.messageMarkup = html;
       if (this.messages.querySelector('.mermaid-block')) window._renderAllMermaidPlaceholders?.(this.messages);
     }
-    if (older) scroller.scrollTop = previousTop + scroller.scrollHeight - previousHeight;
-    else if (first || atBottom) scroller.scrollTop = scroller.scrollHeight;
+    if (first) s.reading = null;
+    this.place();
     this.paintComposer();
   }
 
@@ -367,6 +396,7 @@ class AgentTimeline extends HTMLElement {
       });
       reconcileSends(s);
       s.draft = '';
+      s.reading = null;
     } catch (error) {
       s.sendError = error.message;
     } finally {

@@ -113,6 +113,53 @@ def test_projection_membership_history_and_paging(tmp_path, monkeypatch):
     assert not owner.page(**args, topic_id='main')['items']
 
 
+def test_a_message_sent_to_a_working_chat_is_shown(tmp_path):
+    def queued(key, at, prompt, mode='prompt', **extra):
+        return dict(type='attachment', uuid=key, timestamp=stamp(at), attachment=dict(
+            type='queued_command', prompt=prompt, commandMode=mode, **extra))
+
+    path = tmp_path / 'chat.jsonl'
+    write(path, [
+        record('ask', 10, 'user', 'Start the build'),
+        record('step', 11, 'assistant', 'Looking at the files.', 'tool_use'),
+        queued('steer', 12, '[Now 2026-01-01 09:00 PST]\n\nUse the second option'),
+        queued('blocks', 13, [dict(type='text', text='And keep it short')]),
+        queued('task', 14, 'Background task ended', 'task-notification'),
+        queued('peer', 15, 'Internal message', isMeta=True),
+        queued('child', 16, '[dispatched agent finished] Builder ended'),
+        record('answer', 17, 'assistant', 'Built with option two.', 'end_turn'),
+    ])
+    turns = TranscriptCache().read(path, 'claude').visible(True)
+    assert [(turn.role, turn.text) for turn in turns] == [
+        ('prompt', 'Start the build'), ('prompt', 'Use the second option'),
+        ('prompt', 'And keep it short'), ('agent', 'Built with option two.')]
+
+
+def test_a_rollover_does_not_repeat_the_answered_message(tmp_path, monkeypatch):
+    paths = {native(n): tmp_path / f'{n}.jsonl' for n in (1, 2)}
+    write(paths[native(1)], [
+        record('ask', 10, 'user', 'Start the build'),
+        dict(type='attachment', uuid='steer', timestamp=stamp(20), attachment=dict(
+            type='queued_command', prompt='Use the second option', commandMode='prompt')),
+    ])
+    write(paths[native(2)], [record('roll', 90, 'user', (
+        '=== Mid-task rollover state ===\n'
+        '--- Message this turn was answering when the roll happened (NOT answered yet; finish it) ---\n'
+        'Start the build\n\n'
+        '--- Unanswered user messages (answer these first) ---\n(none)\n\n'
+        '--- Latest user message (current direction) ---\n'
+        '=== End of mid-task rollover state ===\n' + ROLL_MESSAGE)),
+        record('answer', 95, 'assistant', 'Built.', 'end_turn')])
+    character = dict(name='elm', scope='global', agent_name='Elm')
+    rows = [dict(session_id='main', claude_session_id=native(2), claude_session_ids=[native(1), native(2)],
+                 trigger_type='manual', character=character, task='Start the build', ts=stamp(96))]
+    view = Timeline()
+    monkeypatch.setattr(view, 'source', lambda p, v, n: view.transcripts.read(paths[n], v))
+    page = view.page(project_path=str(tmp_path), agent='global:elm', rows=rows, live=[], records=[],
+                     registry={}, confirmed=set(), sends={}, limit=50)
+    assert sorted(item['text'] for item in page['items']) == ['Built.', 'Start the build', 'Use the second option']
+
+
 def test_uncertain_newline_and_codex_commentary(tmp_path):
     path = tmp_path / 'rollout.jsonl'
     def codex(at, role, text, phase=None):

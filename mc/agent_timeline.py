@@ -133,8 +133,10 @@ def project_topic(sid, topic, read_source):
                 continue
             keys.add(turn.key)
             if turn.role == 'prompt':
-                if turn.carried and (turn.text == latest_prompt or any(
-                        abs(turn.time - at) <= 2 for at in prompts.get(turn.text, ()))):
+                # The answered message is restated at rollover time; a queued one keeps its own.
+                if turn.carried and (turn.text == latest_prompt
+                                     or turn.key.endswith(':carried') and turn.text in prompts
+                                     or any(abs(turn.time - at) <= 2 for at in prompts.get(turn.text, ()))):
                     continue
                 if ordinal == 0 and turn.handoff and turn.text == latest_prompt:
                     continue
