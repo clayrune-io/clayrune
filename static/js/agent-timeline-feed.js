@@ -52,6 +52,10 @@ export function mergeFeed(state, view, data, { main, older }) {
     retained = [];
     view.pending = [];
   }
+  // Before a chat has a transcript the server stands in for its messages under
+  // other ids. Once the real ones arrive, keeping both would show each twice.
+  const real = new Set(snapshot.filter(item => item.kind !== 'thread' && !item.stand_in).map(item => item.session));
+  retained = retained.filter(item => !item.stand_in || !real.has(item.session));
   const combined = new Map([...retained, ...snapshot].map(item => [itemKey(item), item]));
   view.items = [...combined.values()].sort(order);
   if (!view.loaded || older) view.cursor = data.next_cursor;

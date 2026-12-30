@@ -12,6 +12,7 @@
 - Open a thread full screen on a phone or beside Main on a wider screen. Each composer keeps its own draft and sends to its own chat. **Threads** opens a searchable list, **New thread** starts a separate chat on the first send, and **Show work** opens the full chat and question forms.
 - Main offers **Move to its own thread** on eligible waiting messages. Back returns from work to the conversation you left, then from a thread to Main and from Main to the chat list.
 - Main and each thread have emoji, file attachment, phone camera and dictation controls. A failed upload keeps the text and files in that box for retry.
+- The first message of a new thread shows once. An open thread could show it twice until the page was reloaded.
 - Generated thread names keep version punctuation and whole words. Threads still waiting for a name can retry once per UTC day within the project limit.
 - Long thread names are shortened with an ellipsis. They no longer make Main scroll sideways on a phone or push the open thread's buttons out of a narrow window.
 - On a wide window, the view opens by default beside the chat list, starting with the project's lead. Selecting an agent opens their Main chat, and selecting one of their chats opens its thread. Scheduled and other automatic runs open in their own chat. **New conversation** still opens the blank composer.

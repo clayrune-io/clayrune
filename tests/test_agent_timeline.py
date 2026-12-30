@@ -160,6 +160,26 @@ def test_a_rollover_does_not_repeat_the_answered_message(tmp_path, monkeypatch):
     assert sorted(item['text'] for item in page['items']) == ['Built.', 'Start the build', 'Use the second option']
 
 
+def test_messages_shown_before_the_transcript_exists_are_marked(tmp_path, monkeypatch):
+    path = tmp_path / '1.jsonl'
+    character = dict(name='elm', scope='global', agent_name='Elm')
+    rows = [dict(session_id='fresh', claude_session_id=native(1), trigger_type='manual', character=character,
+                 task='Check the build', started_at=stamp(10), ts=stamp(10))]
+    view = Timeline()
+    monkeypatch.setattr(view, 'source', lambda p, v, n: view.transcripts.read(path, v) if path.exists() else None)
+
+    def items():
+        return view.page(project_path=str(tmp_path), agent='global:elm', rows=rows, live=[], records=[],
+                         registry={}, confirmed=set(), sends={}, topic_id='fresh')['items']
+
+    before = items()
+    write(path, [record('ask', 13, 'user', 'Check the build')])
+    after = items()
+    assert [item['text'] for item in before] == [item['text'] for item in after] == ['Check the build']
+    assert before[0]['id'] != after[0]['id']
+    assert before[0]['stand_in'] is True and 'stand_in' not in after[0]
+
+
 def test_uncertain_newline_and_codex_commentary(tmp_path):
     path = tmp_path / 'rollout.jsonl'
     def codex(at, role, text, phase=None):

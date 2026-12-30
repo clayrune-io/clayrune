@@ -70,7 +70,7 @@ try {
     });
     const errors = [], posts = [], sent = [];
     let timelineGets = 0, reject = false, arrivals = 0, showReceipts = false, waiting = false, moved = false;
-    let startedThread = false, mainExists = true, uploads = false;
+    let startedThread = false, transcript = false, mainExists = true, uploads = false;
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', route => {
       const url = new URL(route.request().url());
@@ -138,7 +138,11 @@ try {
           item('installer', 'i1', now - 40, 'agent', 'Checking the Windows installer.'),
         ];
         if (arrivals) threadMessages.push(item('installer', 'i2', now + 1, 'agent', 'The installer passed startup.'));
-        const echoes = showReceipts ? sent.filter(message => message.session === (target || 'main')) : [];
+        // A new thread is served from its log row first, then from its transcript.
+        const first = sent.find(message => message.session === 'fresh');
+        const echoes = showReceipts ? sent.filter(message => message !== first && message.session === (target || 'main')) : [];
+        if (first) threadMessages.push(transcript ? { ...first, id: 'uuid-1', time: first.time + 3 }
+          : { ...first, id: 'fresh:opening', stand_in: true });
         const messages = target ? threadMessages.filter(message => message.session === target) : [...mainMessages, ...threadCards];
         return json({ main_id: mainExists ? 'main' : '', topics, threads: threadCards,
           items: [...messages, ...echoes], next_cursor: null });
@@ -323,6 +327,11 @@ try {
     assert.equal(startedThread, false);
     await thread.getByRole('button', { name: 'Send message' }).click();
     await thread.locator('.timeline-message-text').getByText('Check the build artifacts').waitFor();
+    await thread.locator('[data-item*="fresh:opening"]').waitFor();
+    transcript = true;
+    await thread.locator('[data-item*="uuid-1"]').waitFor();
+    assert.equal(await thread.locator('.timeline-message-text').getByText('Check the build artifacts').count(), 1,
+      'the first message of a new thread shows once');
     assert.equal(posts.length, prior + 1);
     assert.deepEqual(posts.at(-1), {
       task: 'Check the build artifacts', character: 'global:elm', source: 'ui', conversation: 'thread',
