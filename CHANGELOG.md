@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-30] - Titles and Read-only labels in the chat list
+
+- A chat another agent started is titled by its task. Before, every such title began with "From" and the same agent and session ID. The message itself is unchanged.
+- Codex, Gemini and Qwen chats show their own engine again, and **Read-only** only when they cannot be continued. Before, they took the engine of an unrelated run.
+
 ## [2026-12-30] - Learn follows your conversation view
 
 - Learn uses the conversation view you selected in Appearance. In **Main chat and threads**, start Main, make a separate thread, and use **Show work** for question cards and background jobs. Practice still runs entirely in the tab.

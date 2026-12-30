@@ -8,7 +8,7 @@ from threading import RLock
 
 from mc import agent_runtime, identity, off_record, split_send
 from mc.agent_timeline_authorship import fingerprint
-from mc.agent_timeline_transcripts import Transcript, TranscriptCache, Turn, cleaned, hidden
+from mc.agent_timeline_transcripts import Transcript, TranscriptCache, Turn, cleaned, hidden, without_sender
 from mc.core import _log
 from mc.helper_chat_openings import is_helper_opening
 from mc.project_ledger import epoch
@@ -202,7 +202,7 @@ def project_topic(sid, topic, read_source):
             display[-1]['timeline_send_at'] = sent_at
         if stand_in:
             display[-1]['stand_in'] = True
-    label = ' '.join((title or first_user or (topic['task'] if topic['run'] or not topic['automatic'] else '')).split())
+    label = ' '.join((title or first_user or (without_sender(topic['task']) if topic['run'] or not topic['automatic'] else '')).split())
     label = label[:60].rstrip() + ('…' if len(label) > 60 else '') if label else 'Conversation'
     for item in display:
         item['topic_title'] = label

@@ -22,7 +22,7 @@ const chats = [
   chat('n-main', 'main', 'hello there', 2),
   chat('n-main-old', 'main', '(empty)', 3),
   chat('n-split', 'split', 'move this to its own chat', 4, { spawned_by_session_id: 'main', source: 'split-send' }),
-  chat('n-run', 'run', 'Check the links', 5, run),
+  chat('n-run', 'run', 'From Dave (some_project session 4ad1d0337775), 2026-12-30. Check the links', 5, run),
   chat('n-joined', 'joined', 'Morning report', 6, { trigger_type: 'schedule', human_joined: true }),
   chat('n-nightly', 'nightly', 'Nightly check', 7, { trigger_type: 'schedule', waiting_for_question: true }),
 ];

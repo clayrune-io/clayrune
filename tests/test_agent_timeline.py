@@ -136,6 +136,9 @@ def test_an_automatic_run_is_shown_only_when_asked_for(tmp_path, monkeypatch):
         assert not page['threads'], 'an automatic run gets no card in Main'
     items = owner.page(**args, run='run', topic_id='run')['items']
     assert [(i['who'], i['text']) for i in items] == [('agent', 'Answer run'), ('task', 'Opening run')]
+    args['rows'][1]['task'] = 'From Dave (some_project session 4ad1d0337775), 2026-12-30. BUILD the list'
+    page = owner.page(**args, run='run')
+    assert next(t['title'] for t in page['topics'] if t['run']) == 'BUILD the list'
     for name in ('private', native(3), 'theirs', native(4)):
         assert [t['id'] for t in owner.page(**args, run=name)['topics']] == ['main']
     joined = owner.page(**{**args, 'confirmed': {'run'}}, run='run')
