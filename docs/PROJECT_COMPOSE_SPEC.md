@@ -90,7 +90,8 @@ scan raises `ScanCancelled`. The local cache checkpoints completed transcript
 reads so they can be reused on retry. The default cache is under Clayrune's
 local cache directory. Pass a provider only after the user agrees to send
 redacted excerpts.
-Compose uses the Codex transform adapter's certified model as its Codex default.
+Compose defaults to `gpt-6-luna` on Codex. It runs only where that model has
+passed the local isolation check.
 
 Historically generated helper prompts are counted by their exact openings.
 An ordinary workspace keeps its chats even when they have no typed excerpt.
@@ -103,7 +104,8 @@ Run `python tools/project-compose-accuracy.py` for the local baseline. The
 script labels chats by explicit Codex assignments or an unambiguous match to
 a registered Codex or Clayrune project root. It samples both engines, splits
 by entire project, and hides folders, file paths, remotes and assignments for
-a stable subset. The inputs still include the full inventory and unmasked
+a stable subset of the chats that have typed text. Chats without any keep their
+folder, and `without_typed_text` counts them. Quote that count with any score. The inputs still include the full inventory and unmasked
 project anchors. Use `--calibration-project ID` for each previously inspected
 project to keep it out of holdout. Scores count pairs with at least one masked
 chat. A chat without usable evidence can lower the reachable ceiling.
