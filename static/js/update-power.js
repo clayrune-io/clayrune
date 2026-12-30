@@ -268,8 +268,7 @@ async function performClayruneUpdate() {
     }
     // Update succeeded -- clear the sidebar dot + reset the dismissal markers
     // so the NEXT update gets a fresh toast cleanly.
-    const settingsItem = document.querySelector('.sidebar-item[data-nav="settings"]');
-    if (settingsItem) settingsItem.classList.remove('has-update');
+    document.querySelectorAll('.sidebar-item[data-nav="settings"]').forEach(item => item.classList.remove('has-update'));
     localStorage.removeItem('mc_update_dismissed_for');
     localStorage.removeItem('mc_update_remind_after_ts');
   } catch (e) {
@@ -412,8 +411,7 @@ async function performClayruneUpdateWithStash() {
         updateBtn.onclick = () => { closeModalById('__settings'); openPowerDialog(); };
       }
     }
-    const settingsItem = document.querySelector('.sidebar-item[data-nav="settings"]');
-    if (settingsItem) settingsItem.classList.remove('has-update');
+    document.querySelectorAll('.sidebar-item[data-nav="settings"]').forEach(item => item.classList.remove('has-update'));
     localStorage.removeItem('mc_update_dismissed_for');
     localStorage.removeItem('mc_update_remind_after_ts');
   } catch (e) {

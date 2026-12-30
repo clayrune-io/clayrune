@@ -109,7 +109,8 @@ function _positionSettingsModal(win) {
     win.style.top = '0px';
     return;
   }
-  const item = document.querySelector('.sidebar-item[data-nav="settings"]');
+  const item = window.GroupedSideMenu?.enabled()
+    ? window.GroupedSideMenu.target('settings') : document.querySelector('.sidebar-item[data-nav="settings"]');
   if (!item) { centerModalElement(win); return; }   // fallback: shouldn't happen on desktop
   const rect = item.getBoundingClientRect();
   const margin = 12;
@@ -137,6 +138,7 @@ function focusModal(modalId) {
   entry.element.style.zIndex = z;
   entry.element.classList.add('focused');
   focusedModalId = modalId;
+  window.GroupedSideMenu?.syncActive();
 }
 // ── Deep link: ?project=X&session=Y opens the project modal + session tab ───
 // Called from three places:
@@ -273,7 +275,7 @@ function openProjectModal(projectId, restoreState) {
   win.style.zIndex = z;
   openModals.set(projectId, { projectId, element: win, minimized: false, zIndex: z });
   if (!isMobileChatList()) window.ProjectTestRuns?.attach(projectId);
-  mcPushModalHistory();
+  mcPushModalHistory(projectId);
 
   // Apply persistent per-project prefs (size + zoom) before positioning
   const pref = (!_isMobileDevice && window.innerWidth > 960) ? _getModalPref(projectId) : null;
@@ -418,6 +420,8 @@ function closeModalById(modalId) {
     }
     if (topId) focusModal(topId);
   }
+  window.GroupedSideMenu?.closePhoneChild(modalId);
+  window.GroupedSideMenu?.syncActive();
   _saveOpenModalsSnapshot();
   // §1c: revert/refresh the mobile bottom bar immediately so it doesn't linger
   // in project-context (with buttons pointing at a closed modal) until the next
@@ -989,7 +993,7 @@ function minimizeModal(modalId) {
 
   const tray = document.getElementById('minimized-tray');
   const p = entry.projectId ? allProjects.find(x => x.id === entry.projectId) : null;
-  const name = p ? (p.name || p.id) : modalId.replace(/^__/, '').replace(/_/g, ' ');
+  const name = p ? (p.name || p.id) : entry.title || modalId.replace(/^__/, '').replace(/_/g, ' ');
   const statusColor = p ? getStatusColor(p.status) : 'var(--text-faint)';
 
   const chipEl = document.createElement('div');
@@ -1013,6 +1017,7 @@ function minimizeModal(modalId) {
     if (topId) focusModal(topId);
   }
   _saveOpenModalsSnapshot();
+  window.GroupedSideMenu?.syncActive();
 }
 
 function showDesktop() {
@@ -1059,7 +1064,12 @@ function renderCommandResults(query) {
     { text: 'Take Tour', icon: '?', action: () => { toggleCommandPalette(); startTourOrSetup(); } },
     { text: 'Learn with Claydo', icon: '<svg class="menu-svg"><use href="#ic-learn"/></svg>', action: () => { toggleCommandPalette(); openLearn(); } },
   ];
-  const matchingActions = actions.filter(a => !q || a.text.toLowerCase().includes(q));
+  const grouped = window.GroupedSideMenu?.enabled();
+  const available = grouped ? [
+    ...window.GroupedSideMenu.paletteActions(toggleCommandPalette),
+    ...actions.filter(a => a.text === 'Minimize All' || a.text === 'Take Tour'),
+  ] : actions;
+  const matchingActions = available.filter(a => !q || [a.text, ...(a.terms || [])].some(t => t.toLowerCase().includes(q)));
   if (matchingActions.length) {
     results.push({ type: 'group', label: 'Actions' });
     matchingActions.forEach(a => results.push({ type: 'item', ...a }));

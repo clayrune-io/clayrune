@@ -31,7 +31,7 @@ function _floorAvatarHTML(value, size) {
     ? window.avatarHTML(value, size) : '';
 }
 
-async function openFloor() {
+async function openFloor({ offerLearn = true } = {}) {
   if (openModals.has(FLOOR_MODAL)) {
     const entry = openModals.get(FLOOR_MODAL);
     if (entry.minimized) restoreModal(FLOOR_MODAL);
@@ -58,7 +58,9 @@ async function openFloor() {
           onclick="LearnEngine.start('floor-v1','floor-header')">Learn the Floor</button>
         <button class="btn-header-action" style="padding:5px 12px;font-size:11px;margin-right:6px"
           onclick="refreshFloor()">Refresh</button>
-        <button class="btn-header-action" onclick="openFloorPreferences()">Floor defaults</button>
+        ${window.GroupedSideMenu?.actionButton('hivemind') || ''}
+        ${window.GroupedSideMenu?.actionButton('agent-defaults') || ''}
+        <button class="btn-header-action floor-defaults-classic" onclick="openFloorPreferences()">Floor defaults</button>
         <button class="modal-minimize" onclick="minimizeModal('${FLOOR_MODAL}')" title="Minimize">&#x2015;</button>
         <button class="modal-close" onclick="closeFloor()" title="Close">&#10005;</button>
       </div>
@@ -76,7 +78,7 @@ async function openFloor() {
   await refreshFloor();
   // Learn (learn.js) offers the Floor lesson once, on the first fresh opening.
   // Never on a re-focus of an already-open window, and never while practicing.
-  if (window.LearnEngine && window.LearnEngine.onFloorOpened) window.LearnEngine.onFloorOpened();
+  if (offerLearn && window.LearnEngine && window.LearnEngine.onFloorOpened) window.LearnEngine.onFloorOpened();
 }
 
 // The poll is tied to the window, not to the page. A board nobody is looking

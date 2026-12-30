@@ -6,11 +6,14 @@
 let wtActive = false;
 let wtStep = 0;
 let wtDontShow = false;
+const wtGroupedMenu = () => !!window.GroupedSideMenu?.enabled();
+const wtNavTarget = id => wtGroupedMenu() ? window.GroupedSideMenu.target(id) : `[data-nav="${id}"]`;
 
 const WT_STEPS = [
   {
     id: 'sidebar',
     title: 'Sidebar Navigation',
+    groupedBody: '<strong>Home</strong> shows your projects and an <strong>Incognito chat</strong> link. <strong>Inbox</strong> shows updates and <strong>Agents</strong> opens the Floor. <strong>Work</strong> groups tasks, schedules and reports. <strong>Tools</strong> groups shared resources. <strong>Learn</strong> and <strong>Settings</strong> stay at the bottom.',
     body: 'Top of the sidebar: <strong>Dashboard</strong>, <strong>Inbox</strong> (anything waiting on you), <strong>Floor</strong> (every agent, working or idle, across every project — more on that shortly) and <strong>Incognito</strong> (a scratch chat with no memory or rules). Then a workspace group — <strong>Backlog</strong>, <strong>Desk</strong> (the marketing/social surface), <strong>Automation</strong>, <strong>Calendar</strong> and <strong>History</strong>. Less-frequent surfaces (🐝 Hivemind, Skills, Vault, Backup &amp; Restore, Personas, Media, Shared Rules, Processes) sit under <strong>Advanced</strong> — click it to expand. Hover to expand the sidebar itself.',
     target: '#sidebar', pos: 'right',
     skip: () => window.innerWidth <= 960, // hidden on mobile
@@ -52,38 +55,44 @@ const WT_STEPS = [
     id: 'floor',
     title: 'The Floor — every agent, at a glance',
     body: 'The Floor shows every agent session across every project as a figure on a board — working, idle, or blocked. The <strong>Bench</strong> along the side lists every agent type you can hire; drag a figure onto a project (or use its no-drag hire button) to add that type to the project’s roster. Click any figure to open its chat.',
-    target: '[data-nav="floor"]', pos: 'right',
+    target: () => wtNavTarget('floor'), pos: 'right',
     skip: () => window.innerWidth <= 960, // mobile: reachable via the nav drawer
   },
   {
     id: 'desk',
     title: 'The Desk — marketing & social',
     body: 'The <strong>Desk</strong> is Clayrune’s in-house marketing surface: a <strong>Board</strong> for campaigns and ideas, a <strong>Queue</strong> of drafts waiting on your approval, a <strong>Calendar</strong> of what’s scheduled to go out, and a <strong>Ledger</strong> of what’s already been said. Nothing posts without a click from you.',
-    target: '[data-nav="social"]', pos: 'right',
+    target: () => wtNavTarget('social'), pos: 'right',
     skip: () => window.innerWidth <= 960, // mobile: reachable via the nav drawer
   },
   {
     id: 'hivemind-sidebar',
     title: '🐝 Hivemind — multi-agent runs',
+    groupedBody: 'Open <strong>Agents → Agent teams</strong> to see every Hivemind. Each card shows the planner, workers, and run status.',
     body: 'Hivemind is Clayrune’s signature feature: an orchestrator agent decomposes a goal into workstreams, then parallel worker agents tackle them in coordination. The <strong>🐝 Hivemind</strong> sidebar entry shows every hivemind across every project — each card has a planner-to-workers tree, status pill, and stats. Long-idle "active" hiveminds auto-mark themselves <strong>stale</strong> with a Restart control.',
-    target: '[data-nav="hivemind"]', pos: 'right',
+    target: () => wtNavTarget('hivemind'), pos: 'right',
     // Hivemind lives in the sidebar's "Advanced" group, which is collapsed
     // (display:none) by default — without this the step spotlighted a 0x0
     // element and read as a blank screen.
-    onEnter: () => { wtExpandAdvancedSidebar(); },
-    onLeave: () => { wtRestoreAdvancedSidebar(); },
+    onEnter: () => wtGroupedMenu() ? wtOpenNavParent('__floor', () => openFloor({ offerLearn: false })) : wtExpandAdvancedSidebar(),
+    onLeave: () => { wtCloseNavParent(); wtRestoreAdvancedSidebar(); },
     skip: () => window.innerWidth <= 960, // mobile uses bottom-tab; covered separately
   },
   {
     id: 'scheduler',
     title: 'Automation — recurring agents',
+    groupedTitle: 'Schedules for recurring work',
+    groupedBody: 'Open <strong>Work → Schedules</strong> to set up recurring tasks. Each schedule has a <strong>Run Now</strong> button and a <strong>Runs</strong> list. A schedule can also run a multi-step workflow.',
     body: 'The <strong>Automation</strong> sidebar entry sets up tasks that fire on a daily / cron / interval schedule. Each schedule has a <strong>▶ Run Now</strong> button to fire immediately and a <strong>Runs</strong> button that opens an inline panel listing the most recent runs (50 per page). A schedule can also run a multi-step <strong>workflow</strong> — open one to edit it visually on the workflow canvas.',
-    target: '[data-nav="scheduler"]', pos: 'right',
+    target: () => wtNavTarget('scheduler'), pos: 'right',
+    onEnter: () => { if (wtGroupedMenu()) wtOpenNavParent('__side_menu_work', () => window.GroupedSideMenu.open('work')); },
+    onLeave: wtCloseNavParent,
     skip: () => window.innerWidth <= 960, // mobile bottom-tab covers this
   },
   {
     id: 'bottom-tabs',
     title: 'Mobile navigation',
+    groupedBody: 'The bottom bar gives you <strong>Inbox</strong>, <strong>Search</strong>, <strong>+ New project</strong>, <strong>Claydo</strong> and <strong>You</strong> (settings). Open the top-left menu for <strong>Home</strong>, <strong>Agents</strong>, <strong>Work</strong>, <strong>The Desk</strong>, and <strong>Tools</strong>.',
     body: 'The bottom bar is quick access: <strong>Inbox</strong>, <strong>Search</strong>, <strong>+ New project</strong>, <strong>Claydo</strong>, and <strong>You</strong> (settings). Everything else — Dashboard, Floor, Backlog, Desk, Hivemind, Automation, Calendar, History — is one tap away in the ☰ menu, top-left.',
     target: '#bottom-tab-bar', pos: 'top',
     skip: () => window.innerWidth > 960, // only on mobile
@@ -99,6 +108,7 @@ const WT_STEPS = [
   {
     id: 'done',
     title: 'You’re all set',
+    groupedBody: 'Explore the <strong>Clayrune</strong> starter project or create your own with <strong>+ New Project</strong>. Full-install backups and restore points are under <strong>Settings → Backup &amp; restore</strong>. Re-run this tour from Settings → Help or the command palette.',
     body: 'Start by exploring the <strong>Clayrune</strong> starter project or create your own with <strong>+ New Project</strong>. Full-install backups and restore points live under Advanced → Backup; your phone can reach Clayrune too, from Settings → Remote Access. Re-run this tour any time from Settings, the Command Palette (Ctrl+K), or the <strong>?</strong> button in the header.',
     target: null, pos: 'center',
   },
@@ -272,6 +282,20 @@ function wtRestoreAdvancedSidebar() {
   if (tog) tog.classList.remove('expanded');
 }
 
+let wtNavParent = null;
+function wtOpenNavParent(id, open) {
+  wtNavParent = { id, existing: openModals.has(id) };
+  open();
+}
+
+function wtCloseNavParent() {
+  if (!wtNavParent) return;
+  const { id, existing } = wtNavParent;
+  wtNavParent = null;
+  if (existing) minimizeModal(id);
+  else closeModalById(id);
+}
+
 function startWalkthrough() {
   wtActive = true;
   wtStep = 0;
@@ -318,7 +342,7 @@ async function wtShow(idx) {
   document.querySelectorAll('.wt-elevated').forEach(el => el.classList.remove('wt-elevated'));
 
   const targetSel = typeof step.target === 'function' ? step.target() : step.target;
-  let targetEl = targetSel ? document.querySelector(targetSel) : null;
+  let targetEl = typeof targetSel === 'string' ? document.querySelector(targetSel) : targetSel;
 
   // A target that exists in the DOM but has no box (display:none — e.g. the
   // collapsed "Advanced" sidebar group, or a row a media query hides) measures
@@ -458,7 +482,7 @@ async function wtShow(idx) {
   // Body strings are author-controlled hardcoded text (WT_STEPS const), so they
   // can include <strong>/<em> markup. Don't esc() — that would render the tags
   // as literal text. Functions return pre-built HTML and pass through too.
-  const bodyHTML = typeof step.body === 'function' ? step.body() : step.body;
+  const bodyHTML = (wtGroupedMenu() && step.groupedBody) || (typeof step.body === 'function' ? step.body() : step.body);
 
   // Skip-aware progress count: skipped steps shouldn't count toward total or
   // create gaps in the numbering. Otherwise desktop users see 13 → 15 (the
@@ -469,7 +493,7 @@ async function wtShow(idx) {
   const visibleTotal = visibleSteps.length;
 
   card.innerHTML = `
-    <div class="wt-title">${esc(step.title)}</div>
+    <div class="wt-title">${esc((wtGroupedMenu() && step.groupedTitle) || step.title)}</div>
     <div class="wt-body">${bodyHTML}</div>
     <div class="wt-actions">
       <span class="wt-progress">${visiblePos} / ${visibleTotal}</span>

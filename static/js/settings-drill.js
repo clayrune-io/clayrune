@@ -38,6 +38,7 @@ const _settingsRow = (c) =>
   + `<span class="settings-list-chev">&#8250;</span></button>`;
 
 function _settingsCatLabel(key) {
+  if (key === 'help') return 'Help';
   const c = SETTINGS_CATS.find(x => x.key === key);
   return c ? c.label : 'Settings';
 }
@@ -349,6 +350,8 @@ async function _renderSettings() {
     return;
   }
 
+  const sideMenu = window.GroupedSideMenu;
+  const groupedMenu = sideMenu?.enabled();
   const permOptions = [
     ['', 'Default'],
     ['default', 'Default (ask)'],
@@ -440,6 +443,8 @@ async function _renderSettings() {
       </div>
       <div class="settings-group">
         ${SETTINGS_CATS.filter(c => c.group === 2).map(_settingsRow).join('')}
+        ${groupedMenu ? sideMenu.backupRow() + _settingsRow({ key: 'help', label: 'Help',
+          sub: 'Take a tour or send feedback', icon: '<svg class="side-menu-glyph" aria-hidden="true"><use href="#ic-learn"/></svg>' }) : ''}
       </div>
     </div>
     <div id="settings-detail">
@@ -634,6 +639,7 @@ async function _renderSettings() {
 
     <div class="settings-section">
       <div class="settings-section-title">Interface</div>
+      ${sideMenu?.appearanceRow() || ''}
       ${SettingsOwnership.appearanceRow(cfg, {toggle})}
       <div class="settings-row">
         <div><div class="settings-label">Enter Key Behavior</div><div class="settings-hint">How Enter works in agent input</div></div>
@@ -767,10 +773,10 @@ async function _renderSettings() {
 
     <div class="settings-section">
       <div class="settings-section-title">Server</div>
-      <div class="settings-row">
+      ${groupedMenu ? sideMenu.actionRow('power', 'Restart or shut down the Clayrune server.', 'Restart / shut down…') : `<div class="settings-row">
         <div><div class="settings-label">Power</div><div class="settings-hint">Restart to pick up new code or config (open conversations are restored after reconnect), or shut down the Clayrune server completely.</div></div>
         <button class="btn-dispatch" style="background:var(--surface3);border-color:var(--border2);color:var(--text)" onclick="openPowerDialog()">Restart / shut down…</button>
-      </div>
+      </div>`}
       <div class="settings-row">
         <div>
           <div class="settings-label">Background job time limit (minutes)</div>
@@ -797,6 +803,7 @@ async function _renderSettings() {
 
     ${installedAppSettingsHTML()}
 
+    ${groupedMenu ? '</div><div class="settings-detail-pane settings-hidden" data-cat="help"><div class="settings-cat-label">Help</div>' : ''}
     <div class="settings-section">
       <div class="settings-section-title">Help</div>
       <div class="settings-row">
@@ -807,6 +814,7 @@ async function _renderSettings() {
         <div><div class="settings-label">First-run setup</div><div class="settings-hint">Agent connections and essentials — separate from the tour</div></div>
         <button class="btn-dispatch" onclick="closeModalById('__settings');startFirstRun({rerun:true})">Run setup again</button>
       </div>
+      ${groupedMenu ? sideMenu.actionRow('feedback', 'Contact the Clayrune team.') : ''}
     </div>
       </div>
     </div>`;

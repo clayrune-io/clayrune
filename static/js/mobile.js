@@ -985,6 +985,7 @@ function setInboxBadge(n) {
     if (!b) return;
     if (show) { b.textContent = txt; b.hidden = false; } else { b.hidden = true; }
   });
+  window.GroupedSideMenu?.syncUnread(show ? txt : '');
 }
 
 async function updateInboxBadge() {
@@ -1047,6 +1048,7 @@ function openInbox() {
   if (!_mcInboxOpen) {
     try { history.pushState({ mc: 'inbox' }, ''); _mcInboxOpen = true; } catch (e) {}
   }
+  window.GroupedSideMenu?.syncActive();
 }
 // DOM-only close — shared by the header button, row-tap, and the popstate
 // handler (which has already consumed the sentinel, so it must NOT re-unwind).
@@ -1055,6 +1057,7 @@ function _closeInboxUI() {
   if (!el) return;
   el.classList.remove('open');
   el.setAttribute('aria-hidden', 'true');
+  window.GroupedSideMenu?.syncActive();
 }
 function closeInbox() {
   if (_mcInboxOpen) { _mcInboxOpen = false; _mcUnwindHistory(1); }
@@ -1186,8 +1189,9 @@ function _syncBottomBarContext() {
 }
 window._syncBottomBarContext = _syncBottomBarContext;
 
-function mcPushModalHistory() {
+function mcPushModalHistory(projectId) {
   if (!isMobileChatList() || _mcModalHistoryActive) return;
+  if (window.GroupedSideMenu?.pushPhoneProject(projectId)) return;
   try {
     if (_mcGlobalSearchOpen && history.state?.mc === 'gsearch') {
       // Search results replace the search screen. A queued history.back()
@@ -1240,6 +1244,7 @@ function mcPushSurfaceHistory() {
 // modal's opener never pushed one — a bug, or a modal opened by a path this
 // doesn't cover yet) closeModalById is the safe fallback, same as the X.
 function mcModalHeaderBack(modalId) {
+  if (window.GroupedSideMenu?.backFromPhoneChild(modalId)) return;
   // MC-977 mobile G-4: inside the Desk's own sub-pages (campaign, project,
   // piece, ...) the header ← must do what the crumb's "‹ <parent>" does -- pop
   // the Desk's own page stack to where the user came from -- not close the whole
@@ -1288,7 +1293,7 @@ function _mcApplyMobileModalHeader(win) {
   // entry from openProjectModal; idempotent guard inside mcPushSurfaceHistory
   // covers Claydo/new-project calling it a second time here.
   if (modalId.startsWith('__') && modalId !== '__settings') {
-    mcPushSurfaceHistory();
+    if (!window.GroupedSideMenu?.openedPhoneChild(modalId)) mcPushSurfaceHistory();
   }
 }
 window._mcApplyMobileModalHeader = _mcApplyMobileModalHeader;
@@ -1316,6 +1321,10 @@ function _closeMobileDrawerUI() {
   const bd = document.getElementById('mobile-drawer-backdrop');
   if (d)  { d.classList.remove('open'); d.setAttribute('aria-hidden', 'true'); }
   if (bd) bd.classList.remove('open');
+  if (window.GroupedSideMenu?.enabled() && d?.contains(document.activeElement)) {
+    document.getElementById('mc-hamburger-btn')?.focus({ preventScroll: true });
+  }
+  window.GroupedSideMenu?.drawerClosed();
 }
 function openMobileDrawer() {
   const d  = document.getElementById('mobile-drawer');
@@ -1324,14 +1333,17 @@ function openMobileDrawer() {
   // Mirror the current top-level surface as the drawer's active row (visual
   // continuity with the sidebar). dashboard is the default when no sidebar
   // item is marked active.
-  const activeNav = document.querySelector('.sidebar-item.active')?.dataset.nav || 'dashboard';
-  d.querySelectorAll('.mobile-drawer-item').forEach(el => {
-    el.classList.toggle('active', el.dataset.nav === activeNav);
-  });
+  if (!window.GroupedSideMenu?.enabled()) {
+    const activeNav = document.querySelector('.sidebar-item.active')?.dataset.nav || 'dashboard';
+    d.querySelectorAll('.mobile-drawer-item').forEach(el => {
+      el.classList.toggle('active', el.dataset.nav === activeNav);
+    });
+  }
   d.classList.add('open');
   d.setAttribute('aria-hidden', 'false');
   bd.classList.add('open');
   mcPushDrawerHistory();
+  if (window.GroupedSideMenu?.enabled()) window.GroupedSideMenu.drawerOpened();
 }
 function closeMobileDrawer() {
   if (_mcDrawerHistoryActive) {
