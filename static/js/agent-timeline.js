@@ -291,9 +291,9 @@ class AgentTimeline extends HTMLElement {
     refresh(state.project);
   }
 
-  sent(main, { session, fresh, message, at }) {
+  sent(main, { session, fresh, message, at, dispatch }) {
     const { state } = this;
-    if (main) state.mainId = session;
+    if (main && dispatch) state.mainId = session;
     if (fresh) {
       const view = state.threads.get('new');
       view.sid = session;

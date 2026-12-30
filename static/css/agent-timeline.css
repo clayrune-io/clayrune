@@ -1,3 +1,5 @@
+@import url("./agent-timeline-run-controls.css");
+
 .agent-panel.agent-timeline-panel, .agent-3pane .agent-main.agent-timeline-panel {
   padding: 0 !important;
   container: timeline / inline-size;

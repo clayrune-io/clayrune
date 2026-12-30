@@ -2212,7 +2212,7 @@ function updateStopButtonUI(sessionId, status) {
   const pid = cached && cached.projectId;
   const show = pid && (status === 'running' || status === 'idle' || status === 'error');
   const html = show
-    ? `<button class="btn-stop" onclick="stopAgent('${window.jsAttr(pid)}','${esc(sessionId)}')">Stop</button>`
+    ? window.mcSendIntent.stopButtonHTML(pid, sessionId)
     : '';
   const main = document.getElementById(`stop-btn-${sessionId}`);
   if (main) main.innerHTML = html;

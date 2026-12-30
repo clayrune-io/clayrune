@@ -19,15 +19,44 @@ function runningPlaceholder(caps, mobile) {
 
 // Interrupt control, shown beside Send only while a turn is running.
 // Empty string otherwise so the templates can interpolate it unconditionally.
-function interruptButtonHTML(projectId, sessionId, status, mobile) {
+export const interrupt = 'interrupt';
+
+export function interruptButtonHTML(projectId, sessionId, status, mobile, inline = true) {
   if (status !== 'running') return '';
-  const e = (s) => String(s).replace(/[&<>"']/g, (c) => (
-    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const title = 'Stop the current turn and send this now (Esc / Stop just stops)';
-  const call = `sendFollowup('${window.jsAttr(projectId)}','${e(sessionId)}','interrupt')`;
+  const action = inline
+    ? ` onclick="sendFollowup('${window.jsAttr(projectId)}','${window.jsAttr(sessionId)}','${interrupt}')"`
+    : '';
   return mobile
-    ? `<button class="btn-interrupt-send btn-interrupt-send-mobile" type="button" onclick="${call}" title="${title}" aria-label="Interrupt and send">&#9099;</button>`
-    : `<button class="btn-interrupt-send" type="button" onclick="${call}" title="${title}">Interrupt</button>`;
+    ? `<button class="btn-interrupt-send btn-interrupt-send-mobile" type="button"${action} title="${title}" aria-label="Interrupt and send">&#9099;</button>`
+    : `<button class="btn-interrupt-send" type="button"${action} title="${title}">Interrupt</button>`;
+}
+
+export function stopButtonHTML(projectId, sessionId) {
+  const action = sessionId
+    ? ` onclick="stopAgent('${window.jsAttr(projectId)}','${window.jsAttr(sessionId)}')"`
+    : '';
+  return `<button class="btn-stop" type="button"${action}>Stop</button>`;
+}
+
+export function canSendFollowup(cached) {
+  if (cached?.guardianState === 'recovering') {
+    showToast('Session is being recovered \u2014 please wait', 3000);
+    return false;
+  }
+  if (cached?.circuitBreakerTripped) {
+    showToast('Session recovery exhausted \u2014 use "Try Again" or "Start Fresh"', 5000);
+    return false;
+  }
+  return true;
+}
+
+export function postFollowup(projectId, body, { mode, signal } = {}) {
+  const intent = mode === interrupt ? { send_mode: interrupt, ...body } : body;
+  const base = typeof API_BASE === 'string' ? API_BASE : '';
+  return fetch(`${base}/api/project/${encodeURIComponent(projectId)}/agent/send`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(intent), signal,
+  });
 }
 
 // What the server did with a send, from its response. Steer/queue start no new
@@ -37,4 +66,4 @@ function startsNoNewTurn(data) {
   return !!data && (data.route === 'steer' || data.route === 'queue' || data.queued === true);
 }
 
-window.mcSendIntent = { runningPlaceholder, interruptButtonHTML, startsNoNewTurn };
+window.mcSendIntent = { runningPlaceholder, interruptButtonHTML, startsNoNewTurn, stopButtonHTML };

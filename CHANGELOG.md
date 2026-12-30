@@ -14,6 +14,7 @@
 - Main and each thread have emoji, file attachment, phone camera and dictation controls. A failed upload keeps the text and files in that box for retry.
 - The first message of a new thread shows once. An open thread could show it twice until the page was reloaded.
 - While an agent works, the dots in Main and in a thread say what it is doing now, such as "Reading build.log". The command itself is not shown.
+- While Main, a thread, or an automatic run is working, its composer offers **Stop** and **Interrupt**. Interrupt sends that box's message and attachments. If it fails, the draft and files stay in the box.
 - A message moved to its own thread leaves Main, where its card already stands for it. It used to stay at the bottom as "Waiting for its turn".
 - Generated thread names keep version punctuation and whole words. Threads still waiting for a name can retry once per UTC day within the project limit.
 - Long thread names are shortened with an ellipsis. They no longer make Main scroll sideways on a phone or push the open thread's buttons out of a narrow window.

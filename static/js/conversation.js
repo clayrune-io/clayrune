@@ -13,6 +13,7 @@ import { browserChatControlHTML } from './browser-chat-marker.js';
 import { mountSplitSend, rememberSplitId, splitDisplayLine, splitLineIds, trimSplitLines } from './split-send.js';
 import './send-timeout.js';
 import './send-refusal.js';
+import { canSendFollowup, postFollowup, stopButtonHTML } from './send-intent.js';
 import { clearTierFallback } from './tier-fallback-card.js';
 import { engineSendOverride, showLimitOffer } from './engine-offer-card.js';
 import { chatEngineFields, chatModelControl, noteEngineSwitch } from './chat-engine-menu.js';
@@ -1727,7 +1728,7 @@ function agentPanelHTML(p) {
     // terminal cached status (a revived/parked chat) rendered NO Stop button
     // for the whole running turn without this slot to patch.
     const stopBtn = (isRunning || st === 'idle' || st === 'error')
-      ? `<button class="btn-stop" onclick="stopAgent('${window.jsAttr(p.id)}','${esc(activeSessionId)}')">Stop</button>` : '';
+      ? stopButtonHTML(p.id, activeSessionId) : '';
     const stopBtnSlot = `<span id="stop-btn-${esc(activeSessionId)}">${stopBtn}</span>`;
 
     // §4 cold-render: derive the typing indicator declaratively from run-state
@@ -4191,7 +4192,7 @@ function splitPaneHTML(p, sid, isPrimary, hostPid) {
   // split pane's status is patched in place too (updateStopButtonUI targets
   // both ids), so it must not go stale for the running-turn window either.
   const stopBtn = (isRunning || st === 'idle' || st === 'error')
-    ? `<button class="btn-stop" onclick="stopAgent('${window.jsAttr(p.id)}','${esc(sid)}')">Stop</button>` : '';
+    ? stopButtonHTML(p.id, sid) : '';
   const stopBtnSlot = `<span id="stop-btn-split-${esc(sid)}">${stopBtn}</span>`;
   // ✕ closes THIS pane and keeps the other as the single view. Split state is
   // keyed by the HOST project (the modal that owns the split), which for a
@@ -5551,15 +5552,7 @@ async function sendFollowup(projectId, sessionId, sendMode, retryRequest) {
   let sendEcho;
 
   // Guardian guards — prevent piling on during recovery
-  const guardCached = agentStatusCache[sessionId];
-  if (guardCached?.guardianState === 'recovering') {
-    showToast('Session is being recovered \u2014 please wait', 3000);
-    return;
-  }
-  if (guardCached?.circuitBreakerTripped) {
-    showToast('Session recovery exhausted \u2014 use "Try Again" or "Start Fresh"', 5000);
-    return;
-  }
+  if (!canSendFollowup(agentStatusCache[sessionId])) return;
 
   const typed = retryRequest ? undefined : window.mcTyped?.take(input);  // before the field is cleared
   // With files, the words stay on disk until those are through: a reload in between
@@ -5731,9 +5724,6 @@ async function sendFollowup(projectId, sessionId, sendMode, retryRequest) {
   const _sessInc = (agentStatusCache[sessionId] && agentStatusCache[sessionId].incognito)
     || (agentHistory.find(h => h.sessionId === sessionId) || {}).incognito;
   if (getIncognitoFor(projectId) || _sessInc) sendBody.incognito = true;
-  // MC-1086: Send steers/queues mid-turn by default; only the Interrupt
-  // control asks for the old kill-and-resume.
-  if (sendMode === 'interrupt') sendBody.send_mode = 'interrupt';
   _maybeTagMobileClient(sendBody);
   if (retryRequest) Object.assign(sendBody, retryRequest.body);
   // Preserve a slow revive when the network is alive, while still bounding
@@ -5761,11 +5751,8 @@ async function sendFollowup(projectId, sessionId, sendMode, retryRequest) {
     if (delivered) sendEcho?.remove();
     return delivered;
   };
-  fetch(API_BASE + `/api/project/${projectId}/agent/send`, {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify(sendBody),
-    signal: sendTimeout.signal
+  postFollowup(projectId, sendBody, {
+    mode: sendMode, signal: sendTimeout.signal,
   }).then(r => r.json()).then(async data => {
     sendTimeout.finish();
     if (sendEcho?.classList.contains('agent-echo-pending')) {

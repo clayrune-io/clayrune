@@ -651,6 +651,9 @@ the asset cache. No Windows registry change or provider re-login is needed.
     Each box has emoji, attach, camera (phone) and dictation controls. If an upload
     fails, the box keeps your text and files for retry. A waiting message in Main
     can offer **Move to its own thread** when the agent supports moving a queued message.
+  - While Main, a thread, or an automatic run is working, **Stop** ends its current
+    turn. **Interrupt** (⎋ on a phone) ends the turn and sends that box's draft and
+    attachments. If sending fails, the box keeps the text and files for retry.
   - **Show work** and **Answer in chat** open the original chat with tools and
     question forms. Back returns to the view you left. Back from a thread returns
     to Main, and Back from Main opens the chat list.

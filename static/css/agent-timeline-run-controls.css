@@ -1,0 +1,11 @@
+.timeline-run-controls {
+  min-height: 36px;
+}
+
+.timeline-run-controls > :not([hidden]) {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+}
