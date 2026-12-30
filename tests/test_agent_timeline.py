@@ -206,3 +206,27 @@ def test_authorship_records_only_acknowledged_server_attribution(tmp_path, monke
     assert 'timeline_send_at' not in agent and 'timeline_send_at' not in refused
     assert {key: values[0][0] for key, values in recorded.items()} == {
         authorship.fingerprint('Human reply'): 'human', authorship.fingerprint('Agent reply'): 'agent'}
+
+
+def test_a_human_send_pays_for_one_attribution(tmp_path, monkeypatch):
+    app = Flask(__name__)
+    monkeypatch.setattr(agent_routes, 'DATA_DIR', tmp_path / 'projects')
+    monkeypatch.setattr(agent_routes, 'agent_sessions', {'sample': dict(project_id='fixture', session_id='sample')})
+    monkeypatch.setattr(authorship.off_record, 'snapshot', lambda: {})
+    scans = []
+    monkeypatch.setattr(authorship.caller_attribution, 'resolve_send', lambda *a: scans.append(1) or ('manual', ''))
+
+    @app.post('/<project_id>')
+    @authorship.track_accepted('message')
+    @agent_routes._track_ledger_human_send
+    def send(project_id):
+        return jsonify(ok=True, session_id='sample')
+
+    reply = app.test_client().post('/fixture', json={'message': 'Hello'}, headers={'Origin': 'http://fixture.test'})
+    assert reply.json['timeline_send_at']
+    assert scans == [1]
+    app.test_client().post('/fixture', json={'message': 'From a script'})
+    assert scans == [1]
+    sends = authorship.Authorship(tmp_path / 'projects', 'fixture').snapshot()['sample']
+    assert sends[authorship.fingerprint('Hello')][0][0] == 'human'
+    assert sends[authorship.fingerprint('From a script')][0][0] == 'agent'

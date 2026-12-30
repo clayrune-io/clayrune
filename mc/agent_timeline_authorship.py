@@ -8,7 +8,7 @@ from pathlib import Path
 import sqlite3
 import time
 
-from flask import make_response, request
+from flask import g, make_response, request
 
 from mc import caller_attribution, off_record
 from mc.core import _log
@@ -61,7 +61,7 @@ def track_accepted(field: str):
             result = make_response(response)
             if result.status_code >= 300 or not isinstance(body := result.get_json(silent=True), dict):
                 return result
-            sid = body.get('session_id') or data.get('session_id')
+            sid = body.get('session_id')
             if (not isinstance(sid, str) or not sid or body.get('delivered') is False
                     or not (body.get('ok') or body.get('queued'))):
                 return result
@@ -70,8 +70,11 @@ def track_accepted(field: str):
                 session = routes.agent_sessions.get(sid)
                 if (routes.DATA_DIR is not None and session and session.get('project_id') == project_id
                         and not off_record.is_off_record(session)):
-                    trigger, _ = caller_attribution.resolve_send(request, routes.agent_sessions, routes.tracked_processes)
-                    human = bool(request.headers.get('Origin')) and trigger == 'manual'
+                    human = False
+                    if request.headers.get('Origin'):
+                        trigger = g.get('send_trigger') or caller_attribution.resolve_send(
+                            request, routes.agent_sessions, routes.tracked_processes)[0]
+                        human = trigger == 'manual'
                     Authorship(Path(routes.DATA_DIR), project_id).record(sid, message, 'human' if human else 'agent', start)
                     if human and field == 'message':
                         body['timeline_send_at'] = start

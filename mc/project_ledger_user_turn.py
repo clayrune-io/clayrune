@@ -4,7 +4,7 @@ from functools import wraps
 import time
 from typing import Any, Callable
 
-from flask import make_response, request
+from flask import g, make_response, request
 
 from mc import caller_attribution, learning_outcomes_store, off_record, project_ledger, state
 from mc.core import _log
@@ -40,6 +40,7 @@ def track_human_send(handler: Callable[..., Any]) -> Callable[..., Any]:
             sid = body['session_id']
             session = routes.agent_sessions.get(sid, {})
             trigger, _ = caller_attribution.resolve_send(request, routes.agent_sessions, routes.tracked_processes)
+            g.send_trigger = trigger   # agent_timeline_authorship reads it: one socket scan per send
             if trigger == 'manual' and not off_record.is_off_record(session):
                 project_ledger.observe_user_turn(project_id, sid, at)
                 _count_for_outcomes(project_id, sid, at, body.get('route'))
