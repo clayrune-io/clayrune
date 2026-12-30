@@ -342,6 +342,7 @@ function _histSetFilter(f) {
 function _histSetWindow(h) { _histState.hours = h || 168; _histLoad(); }
 
 function openHistory() {
+  window.GroupedSideMenu?.detachSubmenuScreen('__history');
   const modalId = '__history';
   if (openModals.has(modalId)) {
     const entry = openModals.get(modalId);

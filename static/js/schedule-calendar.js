@@ -791,6 +791,7 @@ async function scalToggle(id, enabled) {
 // appeared twice.
 
 async function openSchedulerCalendar() {
+  window.GroupedSideMenu?.detachSubmenuScreen('__calendar');
   const modalId = '__calendar';
   if (openModals.has(modalId)) {
     const entry = openModals.get(modalId);

@@ -432,6 +432,7 @@ function unSnap(modalId) {
   _saveOpenModalsSnapshot();
   _syncMaximizeBtn(modalId);
 }
+window.unSnap = unSnap;
 
 // ── Maximize / restore button (Windows-style) ───────────────────────────────
 // Rides the existing snap machinery: maximize == the 'full' zone (which already
@@ -645,7 +646,7 @@ function modalDragStart(x, y, target) {
   // the CSS dock allow-list: project chats (non-__) + the primary surfaces.
   if (document.body.classList.contains('surface-pages')) {
     const _id = String(win.dataset.modalId || '');
-    const _dockable = win.classList.contains('side-directory') || !_id.startsWith('__') || [
+    const _dockable = win.classList.contains('side-menu-attached') || !_id.startsWith('__') || [
       '__extensions', '__history', '__inbox', '__all_backlog', '__all_social',
       '__scheduler', '__all_hivemind', '__shared_rules', '__processes',
     ].includes(_id);
@@ -677,6 +678,7 @@ function modalDragMove(x, y) {
   if (!modalDrag) return;
   const dx = x - modalDrag.startX;
   const dy = y - modalDrag.startY;
+  if (dx || dy) window.GroupedSideMenu?.detachSubmenuScreen(modalDrag.modalId, true);
 
   // If we started on a snapped modal, hold position until the user has dragged
   // far enough to "tear it off" — then pop it free at the cursor (Aero-Snap
@@ -1054,6 +1056,7 @@ function modalResizeMove(x, y) {
   if (!modalResize) return;
   const s = modalResize;
   const dx = x - s.startX, dy = y - s.startY;
+  if (dx || dy) window.GroupedSideMenu?.detachSubmenuScreen(s.win?.dataset.modalId, true);
   const east = s.dir.includes('e'), west = s.dir.includes('w');
   const south = s.dir.includes('s'), north = s.dir.includes('n');
   let w = s.startW, h = s.startH, left = s.startLeft, top = s.startTop;

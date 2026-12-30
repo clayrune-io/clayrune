@@ -95,7 +95,10 @@ function centerModalElement(win) {
   }
   const w = win.offsetWidth, h = win.offsetHeight;
   const offset = Math.max(0, openModals.size - 1) * 30;
-  win.style.left = Math.max(0, (window.innerWidth - w) / 2 + offset) + 'px';
+  // In Pages the sidebar paints above windows, and the grouped one is wide.
+  const edge = window.GroupedSideMenu?.pagesEdge() || 0;
+  const left = (window.innerWidth + edge - w) / 2 + offset;
+  win.style.left = Math.max(edge, edge ? Math.min(left, window.innerWidth - w) : left) + 'px';
   win.style.top = Math.max(0, (window.innerHeight - h) / 2 + offset) + 'px';
 }
 
@@ -222,6 +225,7 @@ async function _handleDeepLinkFromUrl(rawUrl) {
 function openProjectModal(projectId, restoreState) {
   const p = allProjects.find(x => x.id === projectId);
   if (!p) return;
+  window.GroupedSideMenu?.leaveSubmenu();
 
   // Opening a project = reading it (WhatsApp semantics): clear its unread
   // badge and drop the bold. Re-render so the change shows on return.
@@ -396,6 +400,7 @@ function closeModalById(modalId) {
   const chip = document.getElementById('chip-' + modalId);
   if (chip) chip.remove();
   openModals.delete(modalId);
+  window.GroupedSideMenu?.submenuScreenClosed(modalId);
   window._syncMaximizedBodyClass && window._syncMaximizedBodyClass();
 
   if (entry.projectId && !modalId.startsWith('__')) {
@@ -986,6 +991,7 @@ async function deleteProject(projectId) {
 function minimizeModal(modalId) {
   const entry = openModals.get(modalId);
   if (!entry) return;
+  window.GroupedSideMenu?.detachSubmenuScreen(modalId);
   entry.minimized = true;
   entry.savedScrollTop = entry.element.querySelector('.modal-scroll-body')?.scrollTop || 0;
   entry.element.classList.add('minimized');
@@ -1004,7 +1010,9 @@ function minimizeModal(modalId) {
     <span>${esc(name)}</span>
     <span class="chip-close" onclick="event.stopPropagation(); closeModalById('${esc(modalId)}')" title="Close">&#10005;</span>`;
   chipEl.addEventListener('click', (e) => {
-    if (!e.target.closest('.chip-close')) restoreModal(modalId);
+    if (e.target.closest('.chip-close')) return;
+    window.GroupedSideMenu?.leaveSubmenu();
+    restoreModal(modalId);
   });
   tray.appendChild(chipEl);
 

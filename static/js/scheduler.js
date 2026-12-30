@@ -8,6 +8,7 @@ let schedulerEditId = null; // null = adding new, string = editing existing
 let _schedPaused = false;
 
 async function openScheduler() {
+  window.GroupedSideMenu?.detachSubmenuScreen('__scheduler');
   const modalId = '__scheduler';
   if (openModals.has(modalId)) {
     const entry = openModals.get(modalId);

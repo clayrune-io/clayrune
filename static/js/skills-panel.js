@@ -41,9 +41,14 @@ function _extRenderBody() {
     if (typeof loadDistillerQueue === 'function') loadDistillerQueue();
   }
 }
-function switchExtTab(tab) { _extTab = tab; _extRenderBody(); }
+function switchExtTab(tab) {
+  _extTab = tab;
+  _extRenderBody();
+  window.GroupedSideMenu?.updateSubmenuTab(tab);
+}
 
 function openExtensions(tab) {
+  window.GroupedSideMenu?.detachSubmenuScreen('__extensions');
   _extTab = tab || _extTab || 'skills';
   const modalId = '__extensions';
   if (openModals.has(modalId)) {

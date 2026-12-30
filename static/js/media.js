@@ -26,6 +26,7 @@ let _mediaFilter = 'all';   // all | diagram | image
 let _mediaShowMissing = false;
 
 function openMediaSurface(projectId) {
+  window.GroupedSideMenu?.detachSubmenuScreen('__media');
   const pid = projectId || _mediaCache.projectId
     || (typeof allProjects !== 'undefined' && allProjects[0] && allProjects[0].id) || null;
   if (!pid) { try { showToast('No project to show media for.'); } catch (_) {} return; }

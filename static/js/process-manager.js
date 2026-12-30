@@ -1,6 +1,7 @@
 // ── Process Manager ──────────────────────────────────────────────────────────
 
 async function openProcessManager() {
+  window.GroupedSideMenu?.detachSubmenuScreen('__processes');
   const modalId = '__processes';
   if (openModals.has(modalId)) {
     const entry = openModals.get(modalId);

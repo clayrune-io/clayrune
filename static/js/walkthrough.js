@@ -6,6 +6,7 @@
 let wtActive = false;
 let wtStep = 0;
 let wtDontShow = false;
+let wtRestoreWorkMenu;
 const wtGroupedMenu = () => !!window.GroupedSideMenu?.enabled();
 const wtNavTarget = id => wtGroupedMenu() ? window.GroupedSideMenu.target(id) : `[data-nav="${id}"]`;
 
@@ -85,8 +86,8 @@ const WT_STEPS = [
     groupedBody: 'Open <strong>Work → Schedules</strong> to set up recurring tasks. Each schedule has a <strong>Run Now</strong> button and a <strong>Runs</strong> list. A schedule can also run a multi-step workflow.',
     body: 'The <strong>Automation</strong> sidebar entry sets up tasks that fire on a daily / cron / interval schedule. Each schedule has a <strong>▶ Run Now</strong> button to fire immediately and a <strong>Runs</strong> button that opens an inline panel listing the most recent runs (50 per page). A schedule can also run a multi-step <strong>workflow</strong> — open one to edit it visually on the workflow canvas.',
     target: () => wtNavTarget('scheduler'), pos: 'right',
-    onEnter: () => { if (wtGroupedMenu()) wtOpenNavParent('__side_menu_work', () => window.GroupedSideMenu.open('work')); },
-    onLeave: wtCloseNavParent,
+    onEnter: () => { if (wtGroupedMenu()) wtRestoreWorkMenu = window.GroupedSideMenu.showTourWork(); },
+    onLeave: () => { wtRestoreWorkMenu?.(); wtRestoreWorkMenu = null; },
     skip: () => window.innerWidth <= 960, // mobile bottom-tab covers this
   },
   {
