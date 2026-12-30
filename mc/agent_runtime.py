@@ -1609,7 +1609,8 @@ def run_text_transform(provider: str, *, prompt: str, system_prompt: str = '',
                        certification: Optional[Certification] = None,
                        blockers: tuple[Blocker, ...] = (),
                        timeout: Optional[int] = None,
-                       deadline: Optional[float] = None) -> str:
+                       deadline: Optional[float] = None,
+                       no_session_persistence: bool = False) -> str:
     """Run a provider-selected, non-interactive text transform.
 
     Feature routes should not know a provider's executable or command-line
@@ -1656,6 +1657,10 @@ def run_text_transform(provider: str, *, prompt: str, system_prompt: str = '',
         if 'deadline' not in params and not accepts_kwargs:
             raise RuntimeError(f"Provider '{provider}' does not support transform deadlines")
         kwargs['deadline'] = deadline
+    if no_session_persistence:
+        if 'no_session_persistence' not in params:
+            raise TransformFailure(provider, 'refused', 'Transform cannot guarantee ephemeral history.')
+        kwargs['no_session_persistence'] = True
 
     result = fn(**kwargs)
     if result is None:
@@ -3305,7 +3310,8 @@ class ClaudeRuntime(AgentRuntime):
                 model: str = '', max_turns: int = 1,
                 stdin_text: Optional[str] = None,
                 cwd: Optional[str] = None, effort: str = '',
-                timeout: int = 180, deadline: Optional[float] = None) -> Optional[OneshotResult]:
+                timeout: int = 180, deadline: Optional[float] = None,
+                no_session_persistence: bool = False) -> Optional[OneshotResult]:
         """Non-interactive claude -p call for Scribe / condense / Distiller.
 
         Every caller of this method is a PURE TEXT TRANSFORM: read a transcript,
@@ -3378,6 +3384,8 @@ class ClaudeRuntime(AgentRuntime):
             self.last_error = ''
             return offloaded
         cmd = self._oneshot_argv(model=model, max_turns=max_turns, effort=effort)
+        if no_session_persistence:
+            cmd.append('--no-session-persistence')
         self.last_error = ''
         leg_timeout = (max(1, int(timeout)) if deadline is None else
                       _transform_deadline.remaining(timeout, deadline, fallback=True))

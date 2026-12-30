@@ -32,6 +32,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from mc.core import _log, time_ago
 from mc.harness_text import strip_system_reminders
+from mc.helper_chat_openings import is_helper_opening
 
 EXTS = ('md', 'markdown', 'txt', 'html', 'htm', 'pdf', 'docx', 'doc', 'odt', 'rtf',
         'pptx', 'ppt', 'xlsx', 'xls')
@@ -52,7 +53,7 @@ _ENTRYPOINT_RE = re.compile(r'"entrypoint"\s*:\s*"([^"]*)"')
 # no recorded trigger type.
 _MACHINE_RE = re.compile(
     r'\s*(?:\[Steward cycle\]|\[Position review\]|\[Scheduled|You are |'
-    r'PREVIOUS is the running summary|From \w+ \([^)\n]{0,60}session )')
+    r'From \w+ \([^)\n]{0,60}session )')
 
 # A path merely NAMED under one of these does not count; a [file:] link does.
 _WORKING_DIRS = {'_journal', '_scratch', 'data', 'node_modules', 'build', 'dist',
@@ -119,7 +120,7 @@ class ChatCollector:
 
     def _first_user(self, text: str) -> None:
         if self.machine is None and text.strip():
-            self.machine = bool(_MACHINE_RE.match(text))
+            self.machine = is_helper_opening(text) or bool(_MACHINE_RE.match(text))
 
     @staticmethod
     def _load(line: str) -> Optional[Dict[str, Any]]:

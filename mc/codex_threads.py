@@ -17,6 +17,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
+from mc.codex_sqlite_snapshot import open_snapshot
 from mc.core import _log
 from mc.project_import_about import short_title
 
@@ -49,7 +50,7 @@ def _plain(path: object) -> str:
     return text.removeprefix('\\\\?\\')
 
 
-def _read(codex_dir: Path, optional: tuple[str, ...]) -> list[tuple]:
+def _read(codex_dir: Path, optional: tuple[str, ...], *, snapshot: bool = False) -> list[tuple]:
     """(id, cwd, *optional) for every thread. [] when there is no readable database."""
     database = _newest_database(codex_dir)
     if database is None:
@@ -57,22 +58,23 @@ def _read(codex_dir: Path, optional: tuple[str, ...]) -> list[tuple]:
     in_use = all(database.with_name(database.name + end).exists() for end in ('-wal', '-shm'))
     uri = f'{database.resolve().as_uri()}?mode=ro' + ('' if in_use else '&immutable=1')
     try:
-        with closing(sqlite3.connect(uri, uri=True, timeout=1)) as db:
+        reader = open_snapshot(database) if snapshot else closing(sqlite3.connect(uri, uri=True, timeout=1))
+        with reader as db:
             columns = {row[1] for row in db.execute('PRAGMA table_info(threads)')}
             if not {'id', 'cwd'} <= columns:
                 return []
             wanted = ['id', 'cwd', *(f'substr({c}, 1, 4000)' if c in columns else "''" for c in optional)]
             rows = db.execute(f"SELECT {', '.join(wanted)} FROM threads").fetchall()
-    except sqlite3.Error as e:
+    except (OSError, sqlite3.Error) as e:
         _log(f'[project-import] could not read the Codex chat list {database.name}: {e}', flush=True)
         return []
     return [row for row in rows if isinstance(row[0], str)]
 
 
-def read_threads(codex_dir: Path) -> dict[str, CodexThread]:
+def read_threads(codex_dir: Path, *, snapshot: bool = False) -> dict[str, CodexThread]:
     """{thread id: thread}. Empty when there is no readable database."""
     return {row[0]: CodexThread(_plain(row[1]), next(filter(None, map(short_title, row[2:])), ''))
-            for row in _read(codex_dir, ('name', 'title', 'first_user_message'))}
+            for row in _read(codex_dir, ('name', 'title', 'first_user_message'), snapshot=snapshot)}
 
 
 def current_folder(codex_dir: Path, thread_id: str | None) -> str:

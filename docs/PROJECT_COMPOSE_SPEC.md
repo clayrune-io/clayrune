@@ -81,3 +81,36 @@ engine at low effort, and for no model at all.
 - Precision at least 0.98 and recall at least 0.90.
 - Chats unaccounted for: 0.
 - If the bar is missed, report the misses. Do not lower it or tune to the test set.
+
+### Backend and offline verification
+
+`mc.project_compose.compose_projects()` returns the inventory and composition.
+The caller can pass a progress callback and a cancellation check. A cancelled
+scan raises `ScanCancelled`. The local cache checkpoints completed transcript
+reads so they can be reused on retry. The default cache is under Clayrune's
+local cache directory. Pass a provider only after the user agrees to send
+redacted excerpts.
+Compose uses the Codex transform adapter's certified model as its Codex default.
+
+Historically generated helper prompts are counted by their exact openings.
+An ordinary workspace keeps its chats even when they have no typed excerpt.
+The model sees short rows for the ordinary groups and loose chats with typed
+text. Oversized overviews compare every pair of blocks. A second pass compares
+temp chats with the projects from the first pass. If a call fails, accepted
+replies are kept and the result reports whether it is partial.
+
+Run `python tools/project-compose-accuracy.py` for the local baseline. The
+script labels chats by explicit Codex assignments or an unambiguous match to
+a registered Codex or Clayrune project root. It samples both engines, splits
+by entire project, and hides folders, file paths, remotes and assignments for
+a stable subset. The inputs still include the full inventory and unmasked
+project anchors. Use `--calibration-project ID` for each previously inspected
+project to keep it out of holdout. Scores count pairs with at least one masked
+chat. A chat without usable evidence can lower the reachable ceiling.
+
+The benchmark always reports how many true pairs the planned calls can join
+with ideal replies, within each engine's actual call budget. `--engines
+claude`, `--engines codex` or `--engines both` requests transforms. Both
+partitions must reach 90% before the benchmark can prompt for a vault unlock
+or send excerpts. `--read-only-cache` uses an in-memory copy of an existing
+cache. `--journal` keeps private error examples alongside the aggregate counts.
