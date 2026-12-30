@@ -90,6 +90,7 @@ scan raises `ScanCancelled`. The local cache checkpoints completed transcript
 reads so they can be reused on retry. The default cache is under Clayrune's
 local cache directory. Pass a provider only after the user agrees to send
 redacted excerpts.
+Compose uses the Codex transform adapter's certified model as its Codex default.
 
 Historically generated helper prompts are counted by their exact openings.
 An ordinary workspace keeps its chats even when they have no typed excerpt.

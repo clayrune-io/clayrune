@@ -3,8 +3,10 @@ from __future__ import annotations
 import json
 import runpy
 import sqlite3
+import sys
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -173,7 +175,7 @@ def _fixture(tmp_path):
     return Inventory(chats={chat.id: chat for chat in chats})
 
 
-@pytest.mark.parametrize(('provider', 'model'), [('claude', 'claude-haiku-5-5'), ('codex', 'gpt-6-luna')])
+@pytest.mark.parametrize(('provider', 'model'), [('claude', 'claude-haiku-5-5'), ('codex', 'test-certified-codex')])
 def test_model_batch_meets_renamed_project_redacts_and_caches(tmp_path, monkeypatch, provider, model):
     history = _fixture(tmp_path)
     folders = Folders(tmp_path / 'home')
@@ -199,6 +201,8 @@ def test_model_batch_meets_renamed_project_redacts_and_caches(tmp_path, monkeypa
 
     monkeypatch.setattr(secrets_store, 'is_locked', lambda: False)
     monkeypatch.setitem(agent_runtime._RUNTIMES, provider, FakeRuntime())
+    if provider == 'codex':
+        monkeypatch.setitem(sys.modules, 'mc.codex_text_transform', SimpleNamespace(MODEL=model))
     with open_cache(tmp_path / 'compose.sqlite') as cache:
         for run in range(2):
             base = group_by_facts(history, folders=folders)
@@ -249,7 +253,7 @@ def test_compose_sorts_disk_history_without_source_runtime(tmp_path, monkeypatch
     monkeypatch.setattr(agent_runtime.subprocess, 'Popen', no_subprocess)
     monkeypatch.setattr(secrets_store, 'is_locked', lambda: False)
     result = compose_projects(claude_root=claude_root, codex_root=codex_root, provider=provider,
-                              cache_path=tmp_path / 'compose.sqlite')
+                              model='test-cross-engine-compose', cache_path=tmp_path / 'compose.sqlite')
 
     assert result.inventory.total == result.inventory.files_read == len(expected)
     assert set(result.inventory.chats) == set(expected)
@@ -301,6 +305,7 @@ def test_bad_model_reply_keeps_fact_groups(tmp_path, monkeypatch, reply):
 
 def test_refusal_and_vault_lock_send_no_excerpts(tmp_path, monkeypatch):
     history = _fixture(tmp_path)
+    monkeypatch.setattr(agent_runtime.CodexRuntime, 'tool_free_transform_enforced', False)
     monkeypatch.setattr(secrets_store, 'is_locked', lambda: True)
     monkeypatch.setattr(agent_runtime, 'run_text_transform', lambda *a, **k: pytest.fail('sent excerpts'))
     codex = refine(history, group_by_facts(history), provider='codex')

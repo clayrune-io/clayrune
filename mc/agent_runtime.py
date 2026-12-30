@@ -10335,12 +10335,10 @@ class CodexRuntime(AgentRuntime):
             cls._transform_cwd = str(path)
         return cls._transform_cwd
 
-    def _transform_argv(self, *, model: str = '', effort: str = '') -> List[str]:
+    def _transform_argv(self, *, model: str = '') -> List[str]:
         cmd = self._cmd_prefix() + ['exec', '--json', *self.TRANSFORM_ISOLATION]
         if model:
             cmd.extend(['-m', model])
-        if effort:
-            cmd.extend(['-c', f'model_reasoning_effort={json.dumps(effort)}'])
         return cmd
 
     def transform_evidence(self, *, model: str = '', effort: str = ''
@@ -10371,8 +10369,7 @@ class CodexRuntime(AgentRuntime):
     def oneshot(self, *, prompt: str, system_prompt: str = '',
                 model: str = '', max_turns: int = 1,
                 stdin_text: Optional[str] = None,
-                cwd: Optional[str] = None, effort: str = '', timeout: int = 180,
-                no_session_persistence: bool = False) -> Optional[OneshotResult]:
+                cwd: Optional[str] = None) -> Optional[OneshotResult]:
         """`cwd` is accepted for interface parity and IGNORED: the transform
         always runs in `_transform_cwd_dir()` (an empty dir outside any repo).
         A caller-supplied project cwd cost 19,934 vs 17,216 input tokens on a
@@ -10383,10 +10380,7 @@ class CodexRuntime(AgentRuntime):
         full = (system_prompt + '\n\n' + prompt).strip() if system_prompt else prompt
         if stdin_text:
             full = f"{full}\n\n---\n\n{stdin_text}"
-        if no_session_persistence and '--ephemeral' not in self.TRANSFORM_ISOLATION:
-            self.last_error = 'Codex transform cannot guarantee ephemeral history'
-            return None
-        cmd = self._transform_argv(model=model, effort=effort)
+        cmd = self._transform_argv(model=model)
         self.last_error = ''
         try:
             r = _codex_key.oneshot(
@@ -10397,7 +10391,7 @@ class CodexRuntime(AgentRuntime):
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 cwd=self._transform_cwd_dir(),
                 text=True, encoding='utf-8', errors='replace',
-                timeout=timeout,
+                timeout=180,
                 creationflags=_POPEN_FLAGS, startupinfo=_STARTUPINFO,
             )
         except subprocess.TimeoutExpired:

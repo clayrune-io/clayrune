@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from importlib import import_module
 from typing import Callable
 
 from mc import agent_runtime, secrets_store
@@ -29,7 +30,7 @@ _TEMP_INSTRUCTIONS = '''
 Rows marked "project" are the existing project list. Each proposed group must use exactly one of
 these rows and at least one temp chat. Put unrelated or ambiguous temp chats in "unchanged".
 Leave unmatched projects unchanged and keep the matched project's existing name and description.'''
-_DEFAULT_MODELS = {'claude': 'claude-haiku-5-5', 'codex': 'gpt-6-luna'}
+_DEFAULT_CLAUDE_MODEL = 'claude-haiku-5-5'
 
 
 def _no_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -104,7 +105,7 @@ def refine(inventory: Inventory, result: Composition, *, provider: str, model: s
            folders: Folders | None = None, cancelled: Callable[[], bool] = lambda: False,
            progress: Callable[[ScanProgress], None] = lambda update: None) -> Composition:
     """Explicit opt-in model pass. A refused call or bad reply retains the fact-based result."""
-    if provider not in _DEFAULT_MODELS or max_calls < 0:
+    if provider not in ('claude', 'codex') or max_calls < 0:
         raise ValueError('Choose Claude or Codex and a nonnegative model call budget.')
     if not agent_runtime.get_runtime(provider).tool_free_transform_enforced:
         result.fallback = 'transform_refused: provider has no certified tool-free transform'
@@ -114,7 +115,11 @@ def refine(inventory: Inventory, result: Composition, *, provider: str, model: s
     if secrets_store.is_locked():
         result.fallback = 'vault_locked'
         return result
-    model = model or _DEFAULT_MODELS[provider]
+    if not model:
+        # Only the certified Codex runtime reaches this lookup. Use the same
+        # model as its capability proof and isolated app-server request.
+        model = (_DEFAULT_CLAUDE_MODEL if provider == 'claude' else
+                 import_module('mc.codex_text_transform').MODEL)
     folders = folders or Folders()
     accepted_any = False
     for temp in (False, True):
