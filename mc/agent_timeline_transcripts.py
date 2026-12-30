@@ -9,6 +9,7 @@ import re
 
 from mc import agent_runtime as runtime
 from mc.agent_mail_conversation_line import _MACHINE_PREFIXES
+from mc.agent_timeline_step import CODEX_STEP, claude_step
 from mc.harness_text import strip_system_reminders
 from mc.midturn_rollover import ROLL_MESSAGE, _BLOCK_END, _BLOCK_START, carried_user_text
 from mc.project_ledger import epoch
@@ -64,6 +65,7 @@ class Transcript:
     final: bool = False
     opened: bool = False
     predecessor: tuple[str, str] | None = None
+    step: str = ''
 
     def finish(self, legacy: bool = False):
         if self.pending and (self.final or legacy):
@@ -77,6 +79,7 @@ class Transcript:
         return Turn(self.pending[0].key, last.time, '\n\n'.join(t.text for t in self.pending), 'agent')
 
     def prompt(self, key: str, at: float, raw: str, provider: str):
+        self.step = ''
         lineage = runtime.handoff_lineage(raw)
         if not self.opened:
             self.opened = True
@@ -157,6 +160,7 @@ class Transcript:
                     isinstance(block, dict) and block.get('type') == 'tool_use' for block in blocks):
                 self.pending.clear()
                 self.pending_message = message_id
+                self.step = claude_step(blocks) or self.step
                 return
             text = parts(content, ('text',))
             if text and at:
@@ -180,6 +184,7 @@ class Transcript:
         kind, role = payload.get('type'), payload.get('role')
         if kind in ('function_call', 'custom_tool_call', 'local_shell_call'):
             self.pending.clear()
+            self.step = CODEX_STEP
             return
         if kind != 'message' or not at:
             return
@@ -211,7 +216,7 @@ class TranscriptCache:
         transcript = Transcript(offset=cached.offset, turns=list(cached.turns), title=cached.title,
                                 pending=list(cached.pending), pending_message=cached.pending_message,
                                 final=cached.final, opened=cached.opened,
-                                predecessor=cached.predecessor) if append and cached is not None else Transcript()
+                                predecessor=cached.predecessor, step=cached.step) if append and cached is not None else Transcript()
         parse = transcript.codex if provider == 'codex' else transcript.claude
         with (runtime.open_codex_rollout(path) if compressed else path.open('rb')) as stream:
             if transcript.offset:

@@ -116,7 +116,7 @@ try {
         const topics = [release, installer];
         if (mainExists) topics.push(main);
         if (startedThread) {
-          const fresh = topic('fresh', 'Check the build artifacts', now + 5, { working: true });
+          const fresh = topic('fresh', 'Check the build artifacts', now + 5, { working: true, step: 'Reading build.log' });
           topics.push(fresh);
           threadCards.push(card(fresh, 1, 'Check the build artifacts'));
         }
@@ -316,6 +316,8 @@ try {
     await main.getByRole('status', { name: 'Elm is working' }).waitFor();
     await main.locator('[data-split-message="wait-1"]').getByRole('button', { name: 'Move to its own thread' }).click();
     await main.getByRole('button', { name: /Inspect startup logs/ }).last().waitFor();
+    await main.locator('[data-split-message="wait-1"]').waitFor({ state: 'detached' });
+    assert.equal(await main.getByText('Moved to a new chat').count(), 0, 'a moved message is only its thread card');
     await main.getByRole('button', { name: 'Threads', exact: true }).click();
     const directory = panel.getByRole('region', { name: 'Threads', exact: true });
     await directory.getByRole('searchbox').fill('windows');
@@ -328,6 +330,7 @@ try {
     await thread.getByRole('button', { name: 'Send message' }).click();
     await thread.locator('.timeline-message-text').getByText('Check the build artifacts').waitFor();
     await thread.locator('[data-item*="fresh:opening"]').waitFor();
+    await thread.getByText('Reading build.log', { exact: true }).waitFor();
     transcript = true;
     await thread.locator('[data-item*="uuid-1"]').waitFor();
     assert.equal(await thread.locator('.timeline-message-text').getByText('Check the build artifacts').count(), 1,

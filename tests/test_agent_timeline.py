@@ -209,6 +209,36 @@ def test_messages_shown_before_the_transcript_exists_are_marked(tmp_path, monkey
     assert before[0]['stand_in'] is True and 'stand_in' not in after[0]
 
 
+def test_a_working_chat_names_its_current_step_without_the_command(tmp_path, monkeypatch):
+    path = tmp_path / '1.jsonl'
+    character = dict(name='elm', scope='global', agent_name='Elm')
+    row = dict(session_id='busy', claude_session_id=native(1), trigger_type='manual', character=character,
+               task='Check the build', started_at=stamp(10), ts=stamp(10), status='running')
+    view = Timeline()
+    monkeypatch.setattr(view, 'source', lambda p, v, n: view.transcripts.read(path, v))
+
+    def tool(key, at, name, **given):
+        return dict(type='assistant', timestamp=stamp(at), uuid=key, message=dict(
+            role='assistant', id=key, stop_reason='tool_use',
+            content=[dict(type='tool_use', name=name, input=given)]))
+
+    def step(*rows):
+        write(path, rows)
+        return view.page(project_path=str(tmp_path), agent='global:elm', rows=[row], live=[], records=[],
+                         registry={}, confirmed=set(), sends={}, topic_id='busy')['topics'][0]['step']
+
+    ask = record('ask', 10, 'user', 'Check the build')
+    bash = tool('a', 11, 'Bash', command='deploy --token hunter2', description='Read the build log')
+    read = tool('b', 12, 'Read', file_path='C:\\work\\build.log')
+    assert step(ask) == ''
+    assert step(ask, bash) == 'Read the build log'
+    assert step(ask, bash, read) == 'Reading build.log'
+    assert step(ask, bash, read, tool('c', 13, 'Bash', command='deploy --token hunter2')) == 'Running a command'
+    assert step(ask, bash, read, record('next', 14, 'user', 'And the tests?')) == ''
+    row['status'] = 'completed'
+    assert step(ask, bash) == ''
+
+
 def test_uncertain_newline_and_codex_commentary(tmp_path):
     path = tmp_path / 'rollout.jsonl'
     def codex(at, role, text, phase=None):

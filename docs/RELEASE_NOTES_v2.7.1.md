@@ -14,6 +14,7 @@ After updating, restart Clayrune and reload any open dashboard tab.
 
 - Each agent gets one ongoing Main chat. Their other chats show in it as cards that move to the newest position when a message arrives, and say when a thread needs you.
 - A thread opens full screen on a phone and beside Main in a wide window. Each box keeps its own draft and sends to its own chat.
+- While an agent works, you see its current step next to the dots, such as "Reading build.log".
 - In a wide window the chat list has one line per thread. Scheduled runs and chats other agents started are in **Chats**.
 - Threads take the place of the **Topics** tab in this view.
 - Turn it on in **Settings > Appearance > Interface > Conversation view**. **Classic** stays the default.

@@ -85,6 +85,7 @@ export class TimelinePane {
     }
     this.feed.paint({ main: this.main, threshold: this.main ? state.threshold : 0,
       working: topic?.working && !topic.waiting,
+      step: topic?.step || '',
       empty: this.main ? 'Send a message to start Main.' : view.sid ? 'No messages in this thread.' : 'Send a message to start this thread.',
     });
     if (this.main && state.mainId && (topic?.working || this.splitSession === state.mainId)) {
@@ -104,8 +105,15 @@ export class TimelinePane {
     }, {
       moveLabel: 'Move to its own thread',
       open: this.open,
-      changed: () => this.reload(),
+      changed: record => {
+        // The moved message is now a thread card, so Main drops its own copy.
+        if (record.phase === 'moved') {
+          this.view.pending = this.view.pending.filter(item => item.waiting_message_id !== record.id);
+        }
+        this.reload();
+      },
       hideParent: true,
+      hideMoved: true,
       includeWaitingText: true,
     });
   }

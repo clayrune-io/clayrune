@@ -129,7 +129,7 @@ export class FeedView {
     this.placed = this.scroll.scrollTop;
   }
 
-  paint({ working, threshold = 0, empty, main }) {
+  paint({ working, step = '', threshold = 0, empty, main }) {
     const { view, state } = this;
     const items = [...view.items, ...view.pending].sort(order);
     const now = new Date();
@@ -150,11 +150,17 @@ export class FeedView {
       html += item.kind === 'thread' ? threadCardHTML(item, state) : messageHTML(item);
     }
     if (!items.length) html += `<p class="timeline-empty">${esc(view.loaded || !main && !view.sid ? empty : 'Loading conversation…')}</p>`;
-    if (working) html += `<div class="timeline-working" role="status" aria-label="${esc(state.name)} is working">${dotsHTML}</div>`;
+    if (working) html += `<div class="timeline-working" role="status" aria-label="${esc(state.name)} is working">${dotsHTML}<span data-step></span></div>`;
     if (this.markup !== html) {
       this.messages.innerHTML = html;
       this.markup = html;
       if (this.messages.querySelector('.mermaid-block')) window._renderAllMermaidPlaceholders?.(this.messages);
+    }
+    // Set apart from the markup, so a new step does not redraw every message.
+    const line = this.messages.querySelector('[data-step]');
+    if (line && line.textContent !== step) {
+      line.textContent = step;
+      line.parentElement.setAttribute('aria-label', `${state.name} is working${step ? `: ${step}` : ''}`);
     }
     this.place();
   }

@@ -203,6 +203,10 @@ export function mountSplitSend(project, session, output, render, options = {}) {
     }
     for (const record of records) {
       let bubble = bubbles.get(record.id);
+      if (options.hideMoved && record.phase === 'moved') {
+        bubble?.remove();
+        continue;
+      }
       if (!bubble && record.text && record.phase !== 'picked_up') {
         render(record.text);
         bubble = output.lastElementChild;
