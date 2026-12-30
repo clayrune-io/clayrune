@@ -1,6 +1,6 @@
-.timeline-run-controls {
-  min-height: 36px;
-}
+/* No row at all while idle. The composer sits at the bottom, so when the row
+   appears it takes its space from the feed and the message box does not move. */
+.timeline-run-controls:has(> [hidden]) { display: none; }
 
 .timeline-run-controls > :not([hidden]) {
   display: flex;

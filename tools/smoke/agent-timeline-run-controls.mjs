@@ -105,13 +105,23 @@ try {
     };
     await main.getByText('Review the release notes and check the installer.').waitFor();
     const composer = main.locator('form');
-    const idleBox = await composer.boundingBox();
+    const box = main.locator('.timeline-input');
+    const feed = main.locator('.timeline-scroll');
+    const gap = () => feed.evaluate(el => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight));
+    await page.addStyleTag({ content: '.timeline-main .timeline-scroll::before { content: ""; display: block; flex: none; height: 1500px; }' });
+    await feed.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    const idleBox = await box.boundingBox();
+    const idleHeight = (await composer.boundingBox()).height;
+    assert.equal(await main.locator('.timeline-run-controls').isVisible(), false, 'no empty row while idle');
     assert.equal(await stop(main).count(), 0);
     assert.equal(await interrupt(main).count(), 0);
     working.add('main');
     await reload();
     await interrupt(main).waitFor();
-    assert.deepEqual(await composer.boundingBox(), idleBox, 'working controls do not move or resize the composer');
+    assert.deepEqual(await box.boundingBox(), idleBox, 'working controls do not move the message box');
+    assert.ok((await composer.boundingBox()).height >= idleHeight + 36, 'the row takes space only while working');
+    assert.ok(await feed.evaluate(el => el.scrollHeight > el.clientHeight + 500), 'the feed scrolls');
+    assert.ok(await gap() <= 1, `the newest message stays in view, ${await gap()}px below`);
     await snap('main-working');
 
     const mainBox = main.locator('textarea');
@@ -178,7 +188,7 @@ try {
       ['send:thread', 'stop:thread', 'stop:main', 'send:main', 'send:main', 'send:run', 'stop:run']);
     assert.deepEqual(errors, []);
     await page.close();
-    console.log(`PASS ${width}px: stop and interrupt target Main, thread, and automatic run independently; failed interrupt preserves text and files; composer stays put.`);
+    console.log(`PASS ${width}px: stop and interrupt target Main, thread, and automatic run independently; failed interrupt preserves text and files; no row while idle; message box stays put.`);
   }
 } finally {
   await browser.close();
