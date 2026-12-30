@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-29] - Bring in projects: moved chats and clearer names (MC-1319)
+
+- A Codex chat you moved into a project now counts under that project, and shows in its chat list. The folder the chat started in is no longer offered as a project of its own. **Don't see a project?** says which project the chat continued in and where its earlier files are.
+- A folder the Codex app made for one chat has that chat's title instead of a name like `i-x20-2`, and is marked **Single chat**.
+- Each project shows what its latest chat was about, and search covers it.
+
 ## [2026-12-29] - Bring in projects: easier to find, search, and app names (MC-1319)
 
 - **Bring in projects** is on the dashboard toolbar, in the side menu and phone menu, and in the command palette. In **New Project** it is a card at the top.

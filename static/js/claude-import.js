@@ -127,10 +127,11 @@ function _ciBodyHTML() {
       <input type="checkbox" ${_ci.ticked.has(c.path) ? 'checked' : ''} ${adding ? 'disabled' : ''} data-ci-focus="row:${i}" onchange="claudeImportToggle(${i},this.checked)">
       <span class="ci-main">
         <span class="ci-name">${_ciEsc(c.name)}</span>
+        ${c.about ? `<span class="ci-about" title="${_ciEsc(c.about)}">Latest chat: ${_ciEsc(c.about)}</span>` : ''}
         <span class="ci-path" title="${_ciEsc(c.path)}">${_ciEsc(c.path)}</span>
       </span>
       <span class="ci-meta">
-        <span class="ci-sources">${(c.sources || ['claude']).map(source => CI_SOURCE_LABEL[source]).filter(Boolean).join(' · ')}</span>
+        <span class="ci-sources">${c.single_chat ? 'Single chat · ' : ''}${(c.sources || ['claude']).map(source => CI_SOURCE_LABEL[source]).filter(Boolean).join(' · ')}</span>
         <span>${_ciActivity(c)}</span>
       </span>
     </label>`).join('');

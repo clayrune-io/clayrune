@@ -192,9 +192,14 @@ Plans — extends or organizes that loop.
 Choose **Bring in projects** on the dashboard or in the side menu to find folders
 you used in Claude Code or Codex. Setup and **New Project** offer it too. A folder
 used in both appears once with both labels. A project has the name the Codex app
-shows for it, or the folder name if the app has none. Search by name or folder, or
-show only Claude Code or Codex. Folders you ticked stay ticked while a filter hides
-them.
+shows for it, or the folder name if the app has none. The line under the name says
+what the latest chat was about. Search by name, folder or that line, or show only
+Claude Code or Codex. Folders you ticked stay ticked while a filter hides them.
+
+The Codex app makes a dated folder for each chat you start outside a project. Import
+names such a folder after its chat and marks it **Single chat**. If you later moved
+the chat into a project, it counts under that project, and **Don't see a project?**
+says where the chat went and where its earlier files are.
 
 If a project from your apps is not in the list, search for its name or open
 **Don't see a project?** to see why. It may already be in Clayrune, or it may be kept

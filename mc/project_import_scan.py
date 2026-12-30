@@ -110,18 +110,33 @@ class FolderActivity:
     timestamp: float
     session_count: int
     sources: set[str]
+    about: str = ''   # what the latest chat was about
+    name: str = ''    # for a folder an app made for one chat: that chat's title
+
+
+@dataclass
+class ContinuedChat:
+    """A chat that left the folder an app made for it and went on in `into`."""
+    path: str
+    title: str
+    into: str
 
 
 @dataclass
 class ScanHistory:
     folders: dict[str, FolderActivity] = field(default_factory=dict)
+    continued: list[ContinuedChat] = field(default_factory=list)
     skipped: Counter[str] = field(default_factory=lambda: Counter(dict.fromkeys(_SKIP_REASONS, 0)))
 
-    def add(self, key: str, path: str, timestamp: float, count: int, sources: set[str]) -> None:
+    def add(self, key: str, path: str, timestamp: float, count: int, sources: set[str],
+            about: str = '', name: str = '') -> None:
         prior = self.folders.get(key)
         if prior is None:
-            self.folders[key] = FolderActivity(path, timestamp, count, sources.copy())
+            self.folders[key] = FolderActivity(path, timestamp, count, sources.copy(), about, name)
         else:
+            if about and (timestamp > prior.timestamp or not prior.about):
+                prior.about = about
+            prior.name = prior.name or name
             prior.timestamp = max(prior.timestamp, timestamp)
             prior.session_count += count
             prior.sources.update(sources)
@@ -142,20 +157,23 @@ def scan_result(histories: Iterable[ScanHistory], registered_ids: Iterable[str],
     """Merge the histories. `names` maps a folder key to the name a desktop app shows for it."""
     names = names or {}
     combined = ScanHistory()
+    chat_titles: dict[str, str] = {}
     for history in histories:
+        chat_titles.update({folder_key(c.path): c.title for c in history.continued})
         combined.skipped.update(history.skipped)
         for key, c in history.folders.items():
-            combined.add(key, c.path, c.timestamp, c.session_count, c.sources)
+            combined.add(key, c.path, c.timestamp, c.session_count, c.sources, c.about, c.name)
 
     ordered = sorted(combined.folders.items(), key=lambda item: (-item[1].timestamp, item[1].path))
     taken = set(registered_ids)
     candidates = []
     for key, c in ordered[:MAX_CANDIDATES]:
-        name = names.get(key) or Path(c.path).name or c.path
+        name = names.get(key) or c.name or chat_titles.get(key) or Path(c.path).name or c.path
         candidates.append({
             'path': c.path, 'name': name, 'id': _unique_id(name, taken),
             'last_activity': datetime.fromtimestamp(c.timestamp, tz=timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
             'session_count': c.session_count, 'sources': sorted(c.sources),
+            'about': '' if c.about == name else c.about, 'single_chat': bool(c.name) and key not in names,
         })
     return {'candidates': candidates, 'total': len(ordered),
             'truncated': len(ordered) > len(candidates), 'skipped': dict(combined.skipped)}

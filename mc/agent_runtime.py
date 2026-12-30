@@ -72,6 +72,7 @@ from datetime import timedelta
 from mc import allowance_state as _allowance_state
 from mc import codex_key_billing as _codex_key  # subscription or API key, per turn
 from mc import codex_run_error as _codex_run_error
+from mc import codex_threads as _codex_threads  # where a moved chat is now
 from mc import claude_signin_advisory
 from mc import cli_health_version
 from mc import cli_notice as _cli_notice  # Claude Code's own notices as chat lines
@@ -7316,6 +7317,14 @@ def _codex_same_path(a: Optional[str], b: Optional[str]) -> bool:
     return ra == rb
 
 
+def codex_chat_in_project(cwd: Optional[str], thread_id: Optional[str], project_path: Optional[str]) -> bool:
+    """Whether a chat started in this project, or was moved into it in the Codex app."""
+    if _codex_same_path(cwd, project_path):
+        return True
+    now = _codex_threads.current_folder(_CODEX_HOME.parent, thread_id)
+    return bool(now) and now != cwd and _codex_same_path(now, project_path)
+
+
 # Matches no real MCP server name (`assembleMcpServers()`/`getMcpServers()`
 # never emit one) — see QwenRuntime.build_command's docstring for why this
 # replaces `--bare` for closing the native project-`.mcp.json` leak.
@@ -9373,10 +9382,10 @@ class CodexRuntime(AgentRuntime):
         # transcript that belongs to a different project's chat history.
         any_readable_cwd = False
         for f in reversed(matches):
-            cwd, _ = _codex_read_meta(f)
+            cwd, thread_id = _codex_read_meta(f)
             if cwd:
                 any_readable_cwd = True
-                if _codex_same_path(cwd, project_path):
+                if codex_chat_in_project(cwd, thread_id, project_path):
                     return f
         return matches[-1] if not any_readable_cwd else None
 
@@ -9409,14 +9418,16 @@ class CodexRuntime(AgentRuntime):
         if not project_path:
             return []
         matches: List[Tuple[Path, float, int, str]] = []
-        same_project: Dict[str, bool] = {}
+        same_project: Dict[str, bool] = {}   # by folder; a moved chat has a second one
         for f in _codex_rollout_files():
             cwd, thread_id = _codex_read_meta(f)
             if not thread_id or not cwd:
                 continue
-            if cwd not in same_project:
-                same_project[cwd] = _codex_same_path(cwd, project_path)
-            if not same_project[cwd]:
+            now = _codex_threads.current_folder(_CODEX_HOME.parent, thread_id) or cwd
+            for folder in (cwd, now):
+                if folder not in same_project:
+                    same_project[folder] = _codex_same_path(folder, project_path)
+            if not (same_project[cwd] or same_project[now]):
                 continue
             try:
                 st = f.stat()

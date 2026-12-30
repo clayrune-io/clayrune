@@ -1,7 +1,8 @@
 """Match what the desktop apps show against the import list.
 
 Gives the import list the app's own names, adds app projects that have a folder
-but no history yet, and explains every app project that is not in the list.
+but no history yet, and explains every app project that is not in the list. A chat
+that was moved into a project is explained too: its first folder is not a project.
 """
 from __future__ import annotations
 
@@ -36,6 +37,13 @@ def apply_app_projects(apps: AppProjects, filters: FolderFilters, histories: Ite
         if key not in known:
             extra.add(key, project.path, project.updated, 0, {'codex'})
     left_out += [{'name': name, 'path': '', 'reason': 'chatgpt_account'} for name in apps.account]
+    app_names = {folder_key(p.path): p.name for p in apps.local}
+    for chat in (chat for history in histories for chat in history.continued):
+        if folder_key(chat.path) in known:
+            continue  # also used from Claude Code, so it is in the list
+        key = folder_key(chat.into)
+        left_out.append({'name': chat.title or Path(chat.path).name, 'path': chat.path, 'reason': 'continued',
+                         'into': in_clayrune.get(key) or app_names.get(key) or Path(chat.into).name})
     return extra, names, left_out
 
 

@@ -30,6 +30,7 @@ from itertools import islice
 from pathlib import Path
 from typing import Iterable, Optional
 
+from mc.project_import_about import claude_chat_title
 from mc.project_import_scan import FolderFilters, ScanHistory, encode_claude_path, folder_key, scan_result
 
 # A transcript line can carry a pasted image (megabytes). The `cwd` of a session
@@ -152,5 +153,6 @@ def scan_history(filters: FolderFilters, *, claude_home: Path | None = None) -> 
         if reason:
             skipped[reason] += 1
             continue
-        history.add(key, cwd, stamped[0][0], len(stamped), {'claude'})
+        about = claude_chat_title([f for _, f in stamped[:_MAX_TRANSCRIPTS_TRIED]], _HEAD_BYTES)
+        history.add(key, cwd, stamped[0][0], len(stamped), {'claude'}, about)
     return history

@@ -71,7 +71,10 @@ const CANDIDATES = NAMES.map((name, i) => ({
 const SCAN_OK = { ok: true, candidates: CANDIDATES, total: CANDIDATES.length, truncated: false,
   skipped: { missing: 3, registered: 1, worktree: 2, install_dir: 0, home_or_root: 1, no_cwd: 0,
     clayrune_data: 1, temp: 2, claude_working: 1, system_dir: 1, codex_empty_chat: 19 } };
-const APPS = { ...SCAN_OK, claude_app: true, app_projects: [
+const TITLED = CANDIDATES.map((c, i) => i === 1 ? { ...c, about: 'Compare <hosting> plans for the winter launch and write up every option in detail' }
+  : i === 3 ? { ...c, single_chat: true } : c);
+const APPS = { ...SCAN_OK, candidates: TITLED, claude_app: true, app_projects: [
+  { name: 'Build a mouse bridge', path: '/home/smoke/Codex/2026-11-09/i-x20-2', reason: 'continued', into: 'Workshop' },
   { name: 'Orchard', path: '/home/smoke/work/orchard-app', reason: 'registered', clayrune_name: 'Orchard Club' },
   { name: 'smoke', path: '/home/smoke', reason: 'home_or_root' },
   { name: 'Garden planner', path: '', reason: 'chatgpt_account' },
@@ -387,6 +390,12 @@ try {
       check(await count() === '5 of 8 selected (4 hidden by the filter)', 'picks hidden by the filter are counted', `count: ${await count()}`);
       check(Math.abs((await dialogGeometry(page)).height - height) <= 60, 'the window keeps its height while filtering',
         `height ${height} -> ${(await dialogGeometry(page)).height}`);
+      await search.fill('hosting winter');
+      check(await names() === 'clayrune-cloud' && await page.locator(`${MODAL} .ci-about`).textContent() === `Latest chat: ${TITLED[1].about}`,
+        'a row says what its latest chat was about, and search finds it', `rows: ${await names()}`);
+      await search.fill('mouse bridge');
+      check(/this chat continued in Workshop, so add that instead\. Its earlier files are in \/home\/smoke\/Codex/.test(
+        await page.locator(`${MODAL} .ci-matches`).textContent()), 'a moved chat points to the project it continued in', 'moved chat not explained');
       await search.fill('garden');
       const answer = await page.locator(`${MODAL} .ci-matches`).textContent();
       check(await names() === '' && /Garden planner: in your ChatGPT account, with no folder/.test(answer.replace(/\s+/g, ' ')),
@@ -403,7 +412,7 @@ try {
 
       await page.click(`${MODAL} .ci-explain summary`);
       const why = (await page.locator(`${MODAL} .ci-explain`).innerText()).replace(/\s+/g, ' ');
-      check(['4 from your apps are not listed', 'Orchard: already in Clayrune as Orchard Club', 'smoke: it is your whole home folder',
+      check(['5 from your apps are not listed', 'Orchard: already in Clayrune as Orchard Club', 'smoke: it is your whole home folder',
         'Garden planner, Tax <2026>', 'kept in your Claude account', 'Also left out of the folder history'].every(text => why.includes(text)),
       'the panel explains registered, home, ChatGPT and Claude account projects', `panel: ${why}`);
       const listHeight = (await dialogGeometry(page)).listHeight;

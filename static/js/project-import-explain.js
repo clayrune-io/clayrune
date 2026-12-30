@@ -35,6 +35,9 @@ function why(project) {
     return project.clayrune_name && project.clayrune_name !== project.name
       ? `already in Clayrune as ${project.clayrune_name}` : 'already in Clayrune';
   }
+  if (project.reason === 'continued') {
+    return `this chat continued in ${project.into}, so add that instead. Its earlier files are in ${project.path}`;
+  }
   if (project.reason === 'chatgpt_account') return 'in your ChatGPT account, with no folder on this computer';
   return BLOCKED[project.reason] || 'its folder cannot be used';
 }
@@ -44,7 +47,7 @@ const line = (project) => `<li><strong>${esc(project.name)}</strong>: ${esc(why(
 // Shown under the list while searching, so a name typed from the app gets an answer.
 export function explainMatches(data, text) {
   if (!text.trim()) return '';
-  const hits = notListed(data).filter((p) => matchesText(text, p.name, p.path || '', p.clayrune_name || ''));
+  const hits = notListed(data).filter((p) => matchesText(text, p.name, p.path || '', p.clayrune_name || '', p.into || ''));
   return hits.length ? `<div class="ci-matches" role="status">Found in your apps, but not available to add:
     <ul>${hits.map(line).join('')}</ul></div>` : '';
 }

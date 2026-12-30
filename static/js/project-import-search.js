@@ -17,7 +17,7 @@ export function matchesText(text, ...fields) {
 
 export function isShown(candidate, filter) {
   return (filter.source === 'all' || sourcesOf(candidate).includes(filter.source))
-    && matchesText(filter.text, candidate.name, candidate.path);
+    && matchesText(filter.text, candidate.name, candidate.path, candidate.about || '');
 }
 
 export const searchBox = (filter) => `<label class="ci-search">
