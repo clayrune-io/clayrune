@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-30] - Save stays visible in Learn on phones (MC-1330)
+
+- On a phone, the expanded lesson card leaves room for the agent editor and its Save button while you scroll the fields.
+- Practice returns empty test runs, browser sessions and quick replies locally.
+
 ## [2026-12-30] - Titles and Read-only labels in the chat list
 
 - A chat another agent started is titled by its task. Before, every such title began with "From" and the same agent and session ID. The message itself is unchanged.

@@ -28,9 +28,16 @@
   body.lrn-practicing .mobile-drawer { top: var(--lrn-strip); }
   body.lrn-practicing #toast-container { top: calc(var(--lrn-strip) + 6px); }
 
-  /* A dialog keeps its title in view while it scrolls in the room above the card. */
-  body.lrn-practicing .mc-dialog-overlay { top: var(--lrn-strip); bottom: var(--lrn-dialog-bottom, 0px); }
+  /* Viewport dialogs share the space above the card, including editors with
+     a fixed action bar and their own scrolling fields. */
+  body.lrn-practicing :is(.mc-dialog-overlay, .persona-editor) {
+    top: var(--lrn-strip); bottom: var(--lrn-dialog-bottom, 0px);
+  }
   body.lrn-practicing .mc-dialog { max-height: calc(100% - 8px); }
+  body.lrn-practicing .persona-editor-inner {
+    max-height: calc(100% - 8px);
+    min-height: min(300px, calc(100% - 8px));
+  }
   body.lrn-practicing .mc-dialog-header {
     position: sticky; top: -16px; z-index: 2; background: var(--surface);
   }

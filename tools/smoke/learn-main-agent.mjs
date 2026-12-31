@@ -490,6 +490,104 @@ section('3', '390 touch', async () => {
   await h.ctx.close();
 });
 
+async function saveLayout(page) {
+  return page.evaluate(() => {
+    const save = document.getElementById('pe-save');
+    const r = save.getBoundingClientRect();
+    const card = document.getElementById('lrn-bubble');
+    const b = card.getBoundingClientRect();
+    const body = card.querySelector('.lrn-body');
+    const points = [[r.left + 2, r.top + 2], [r.right - 2, r.bottom - 2],
+      [r.left + r.width / 2, r.top + r.height / 2]];
+    return { r: r.toJSON(), b: b.toJSON(), x: points[2][0], y: points[2][1],
+      hits: points.map(([x, y]) => save.contains(document.elementFromPoint(x, y))),
+      expanded: body.getBoundingClientRect().height > 0 && body.innerText.trim().length > 0
+        && b.top >= 24 && b.bottom <= innerHeight && b.left >= 0 && b.right <= innerWidth };
+  });
+}
+
+for (const mode of ['classic', 'timeline']) {
+  for (const scroll of ['top', 'bottom']) {
+    const tag = `390-${mode}-${scroll}`;
+    section(tag, `390 touch: Save with the editor scrolled to the ${scroll}, ${mode}`, async () => {
+      const h = await newPage(browser, { width: 390, height: 844, touch: true,
+        storage: { mc_conversation_view: mode } });
+      const { page } = h;
+      try {
+        await boot(h);
+        check(await page.evaluate(async () => (await import('/static/js/agent-timeline.js')).timelineEnabled()) === (mode === 'timeline'),
+          `${tag}: the selected conversation view is active`);
+        await start(page);
+        await waitStep(page, 0);
+        await chooseDefault(page, 'touch', noCheck);
+        await openFloorStep(page, 'touch', noCheck);
+        await page.tap(PENCIL);
+        await cueOn(page, '#pe-name-pick', 'Let it choose for Goes by');
+        await page.fill('#pe-agent-name', 'Robin');
+        const pane = page.locator('.persona-editor .pe-scroll');
+        const scrollToEdge = async () => {
+          await pane.evaluate((el, edge) => { el.scrollTop = edge === 'top' ? 0 : el.scrollHeight; }, scroll);
+          const edge = await pane.evaluate(el => ({ top: el.scrollTop, max: el.scrollHeight - el.clientHeight }));
+          check(edge.max > 0 && (scroll === 'top' ? edge.top < 1 : edge.top >= edge.max - 1),
+            `${tag}: the fields are at the ${scroll}`, JSON.stringify(edge));
+        };
+        await scrollToEdge();
+        await page.waitForTimeout(500);   // two placement ticks after scrolling
+        if (SHOT_DIR) await page.screenshot({ path: resolve(SHOT_DIR, `learn-main-agent-${tag}-face.png`) });
+        const choosing = await saveLayout(page);
+        check(choosing.expanded, `${tag}: the lesson card stays readable while choosing a face`, JSON.stringify(choosing));
+        check(choosing.hits.every(Boolean), `${tag}: Save is clear while the cue is on the fields`,
+          `${tag}: the lesson card covers Save while choosing a face: ${JSON.stringify(choosing)}`);
+        await page.fill('#pe-avatar', 'fig:librarian');
+        await scrollToEdge();
+        await cueOn(page, '#pe-save', 'Save changes');
+        if (SHOT_DIR) await page.screenshot({ path: resolve(SHOT_DIR, `learn-main-agent-${tag}-save.png`) });
+        const layout = await saveLayout(page);
+        check(layout.expanded, `${tag}: the expanded lesson card is readable`, JSON.stringify(layout));
+        check(layout.hits.every(Boolean), `${tag}: Save is visible across the entire button`, JSON.stringify(layout));
+        await page.touchscreen.tap(layout.x, layout.y);
+        await waitStep(page, 3, 'active', 4000);
+        check((await stored(page)).agent?.agent_name === 'Robin', `${tag}: tapping Save advances the lesson`);
+        check(!serverWrites(h).length && !practiceOnWire(h).length, `${tag}: the editor stays in the browser`);
+      } finally { await h.ctx.close(); }
+    });
+  }
+}
+
+section('practice-reads', 'Practice side reads have the same empty shape as the live routes', async () => {
+  const h = await newPage(browser);
+  const { page } = h;
+  try {
+    await boot(h);
+    await start(page);
+    const data = await page.evaluate(async (pid) => {
+      const call = async (path, method = 'GET') => {
+        const r = await fetch(`/api/project/${pid}${path}`, { method });
+        return { status: r.status, body: await r.json() };
+      };
+      const poll = await call('/test-runs?limit=100&view=poll');
+      return { runs: await call('/test-runs'), poll,
+        delta: await call(`/test-runs?limit=100&view=poll&since=${poll.body.revision}`),
+        browser: await call('/browser/status'), replies: await call('/quick-replies'),
+        nested: await call('/test-runs/missing'), write: await call('/quick-replies', 'PUT') };
+    }, PID);
+    const empty = (reply, shape) => reply.status === 200 && Object.keys(reply.body).length === shape.length
+      && shape.every(key => Array.isArray(reply.body[key]) && reply.body[key].length === 0);
+    check(empty(data.runs, ['runs']), '/test-runs has an empty run list', JSON.stringify(data.runs));
+    const { revision, page_size, ...initial } = data.poll.body;
+    check(typeof revision === 'string' && revision.length > 0 && page_size === 0
+      && empty({ ...data.poll, body: initial }, ['runs', 'flows']), 'test-run poll sees an empty first page', JSON.stringify(data.poll));
+    const { revision: next, page_size: size, delta, ...changes } = data.delta.body;
+    check(next === revision && size === 0 && delta === true
+      && empty({ ...data.delta, body: changes }, ['runs', 'flows', 'removed_flows']), 'test-run poll sees an empty delta', JSON.stringify(data.delta));
+    check(empty(data.browser, ['sessions']), '/browser/status has an empty session list', JSON.stringify(data.browser));
+    check(empty(data.replies, ['global', 'project', 'hidden']), '/quick-replies has three empty lists', JSON.stringify(data.replies));
+    check(data.nested.status === 404 && data.write.status === 403 && data.write.body.practice_only,
+      'nested test-run GET and quick-reply PUT still refused', JSON.stringify([data.nested, data.write]));
+    check(!serverWrites(h).length && !practiceOnWire(h).length, 'none of the practice requests reached the server', JSON.stringify(h.server.calls));
+  } finally { await h.ctx.close(); }
+});
+
 section('4', 'Keyboard through profile, editor and chat, with a sidebar click', async () => {
   const h = await newPage(browser);
   await boot(h);

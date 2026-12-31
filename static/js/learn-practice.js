@@ -34,6 +34,7 @@ import { practiceBacklog } from './learn-practice-backlog.js';
 import { practiceTimer } from './learn-practice-timer.js';
 import { practiceWorkflowRun } from './learn-practice-workflow-run.js';
 import { practiceTimeline, resetPracticeTimeline } from './learn-practice-timeline.js';
+import { practiceSideRead } from './learn-practice-side-reads.js';
 import { forgetTimeline } from './agent-timeline.js';
 import { RESEARCHER, RESEARCHER_REF, currentPracticeRef } from './learn-practice-researcher.js';
 
@@ -320,6 +321,8 @@ function _route(method, url, init) {
       if (sub === '/backlog' || sub === '/social/queue') return _json([]);
       if (sub === '/workflows') return _json({ workflows: [] });
       if (sub === '/terminal/status') return _json({ sessions: [] });
+      const sideRead = method === 'GET' && practiceSideRead(sub, u.searchParams);
+      if (sideRead) return _json(sideRead);
       _unhandled.push({ method, path });
       return _json({ error: 'Not available in practice.', practice_only: true }, 404);
     }

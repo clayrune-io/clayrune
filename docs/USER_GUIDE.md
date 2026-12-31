@@ -130,7 +130,7 @@ Lessons follow **Settings > Appearance > Conversation view**. With **Main chat a
 
 Then make your own scout. Fill **Goes by** and **Face** yourself or use **Choose name & face** for a ready-made practice example. Choose a vendor and model, save the scout and hire it from the Bench. Practice needs no vendor sign-in. Hiring assigns the scout to the project. Once you give them tasks, several agents in a project can work on different jobs at the same time.
 
-In **Your main agent**, set the default agent type, open **Floor** from the sidebar or phone menu, and use the agent's pencil to give it a name and face. Enter them yourself or press **Let it choose** for each. The practice buttons give ready-made examples. Outside practice, the agent's model chooses. Save any manual edits and close the editor, then start a chat with your main agent.
+In **Your main agent**, set the default agent type, open **Floor** from the sidebar or phone menu, and use the agent's pencil to give it a name and face. Enter them yourself or press **Let it choose** for each. The practice buttons give ready-made examples. Outside practice, the agent's model chooses. On a phone, **Save changes** stays below the scrolling fields and above the lesson card. Save any manual edits and close the editor, then start a chat with your main agent.
 
 ### Starter experts on the Floor
 

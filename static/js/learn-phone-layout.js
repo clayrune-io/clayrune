@@ -19,7 +19,9 @@ export function phoneStrip() {
 }
 
 export function dialogOnPhone() {
-  return _phone() ? document.querySelector('.mc-dialog-overlay.visible .mc-dialog') : null;
+  if (!_phone()) return null;
+  return document.querySelector('.mc-dialog-overlay.visible .mc-dialog')
+    || document.querySelector('.persona-editor .persona-editor-inner');
 }
 
 // `card` is the lesson card, already docked. The room it takes is read from
