@@ -535,6 +535,10 @@ class _Ctx:
 
 _ONE = frozenset({1})
 _ASSIGN = re.compile(r'^[A-Za-z_]\w*=')
+# PATH decides which program a bare name runs; a proxy variable decides who
+# answers a localhost URL. With either set, the command text no longer says
+# what was observed.
+_ASSIGN_VOIDS = re.compile(r'^(?:PATH|(?:HTTPS?|ALL)_PROXY)=', re.I)
 _DURATION = re.compile(r'^\d+(?:\.\d+)?[smhd]?$')
 _PLAIN_NAME = re.compile(r'^[\w.+-]+$')
 
@@ -1147,6 +1151,29 @@ _URL = re.compile(
     r'(?::(?P<port>\d{1,5}))?(?P<path>[/?#].*)?$', re.I)
 _LOCAL_HOSTS = frozenset({'localhost', '[::1]', '0.0.0.0'})
 _DOMAIN = re.compile(r'^[a-z0-9-]+(?:\.[a-z0-9-]+)+$', re.I)
+# The local routes whose answer is the server's own state, and nothing an
+# agent or a person wrote. Closed, and matched on the WHOLE route: each
+# handler was read before its route was listed, and a route nobody read is not
+# here. Left out on purpose, because the answer carries written text:
+# /api/processes (command_preview is the task text), /api/system/restart/status
+# (task_preview, hivemind title), /api/projects (activity log, next backlog
+# item), /api/schedules (task text), /api/floor and every agent/... route (task
+# text, log lines, job output). The root `/` is out too: it is a page, and this
+# module cannot tell Clayrune's port from a dev server's.
+LOCAL_LIVE_ROUTES = frozenset({
+    '/api/config',                  # the editable settings and their values
+    '/api/version',                 # deploy hash of the served assets
+    '/api/system/heartbeat',        # started_at, pid, uptime
+    '/api/system/status',           # cached model, CLI version, rate limit, alarms
+    '/api/system/update/status',    # commit, branch, commits behind
+    '/api/engine/preferences',      # providers, defaults, allowance
+    '/api/agent/providers',         # runtimes installed, versions, sign-in state
+    '/api/browser/profiles',        # profile names, sizes, which is in use
+})
+# Routes that hand back what a third-party page shows.
+_LOCAL_PAGE_ROUTES = frozenset({
+    '/api/browser/read', '/api/browser/read-digest', '/api/browser/agent-read',
+    '/api/browser/elements', '/api/browser/screenshot'})
 # Local routes by path segment. These hand back text somebody wrote earlier
 # (a chat, a plan, a backlog item, a served file), not the state of anything.
 _LOCAL_DOC_SEGMENTS = frozenset({
@@ -1162,15 +1189,17 @@ _BROWSER_READ = re.compile(r'/api/browser/read(?:-digest)?(?:[/?#]|$)')
 
 def url_kind(url: str) -> Optional[Verdict]:
     """The kind of a GET of `url`, or None when the target cannot be read off
-    the text (a variable, a file:// URL). A GET of the local server is live,
-    except the routes that hand back memory, written text, or a file."""
+    the text (a variable, a file:// URL). A GET of the local server is live
+    only for a route on `LOCAL_LIVE_ROUTES`; any other local route is a doc,
+    a memory read, or a third-party page."""
     u = url.strip().strip('"\'')
     m = _URL.match(u)
     if not m:
         return None
     scheme = (m.group('scheme') or '').lower()
     host = m.group('host').lower()
-    route = re.split(r'[?#]', m.group('path') or '/', maxsplit=1)[0].lower()
+    exact = re.split(r'[?#]', m.group('path') or '/', maxsplit=1)[0]
+    route = exact.lower()
     # A variable in the host or the route: which route it is cannot be read.
     if any(c in host + route for c in '$%{`'):
         return None
@@ -1184,16 +1213,24 @@ def url_kind(url: str) -> Optional[Verdict]:
     segments = frozenset(route.split('/'))
     if 'memory' in segments:
         return Verdict('memory', 'http:local-memory')
+    # The whole route as typed: no prefix, no trailing slash, no other case.
+    # Anything else is a different route, or a 404 page that exits 0.
+    if exact in LOCAL_LIVE_ROUTES:
+        return Verdict('live', 'http:local')
+    if route in _LOCAL_PAGE_ROUTES:
+        return Verdict('external', 'http:browser-page')
     if segments & _LOCAL_DOC_SEGMENTS:
         return Verdict('doc', 'http:local-doc')
     if segments & _LOCAL_FILE_SEGMENTS:
         # the file served may be a doc or a memory file: nothing stronger
         return Verdict('doc', 'http:local-file')
-    return Verdict('live', 'http:local')
+    # A route nobody read the handler of. It may relay task text, log lines or
+    # command output, so it is never a check.
+    return Verdict('doc', 'http:local-other')
 
 
 _CURL_SHORT_FLAGS = frozenset('sSfLkviIGNqg46#0')
-_CURL_SHORT_VALUE = {'H': 'ok', 'w': 'ok', 'm': 'ok', 'A': 'ok', 'e': 'ok', 'x': 'ok',
+_CURL_SHORT_VALUE = {'H': 'ok', 'w': 'ok', 'm': 'ok', 'A': 'ok', 'e': 'ok', 'x': 'route',
                      'u': 'ok', 'b': 'ok', 'r': 'ok', 'X': 'method', 'd': 'body',
                      'F': 'body', 'T': 'body', 'o': 'out'}
 _CURL_LONG_FLAGS = _fs(
@@ -1205,9 +1242,9 @@ _CURL_LONG_FLAGS = _fs(
     '--progress-bar')
 _CURL_LONG_VALUE = {
     '--header': 'ok', '--write-out': 'ok', '--max-time': 'ok', '--connect-timeout': 'ok',
-    '--user-agent': 'ok', '--referer': 'ok', '--proxy': 'ok', '--user': 'ok',
+    '--user-agent': 'ok', '--referer': 'ok', '--proxy': 'route', '--user': 'ok',
     '--cookie': 'ok', '--range': 'ok', '--retry': 'ok', '--retry-delay': 'ok',
-    '--retry-max-time': 'ok', '--resolve': 'ok', '--noproxy': 'ok', '--cacert': 'ok',
+    '--retry-max-time': 'ok', '--resolve': 'route', '--noproxy': 'ok', '--cacert': 'ok',
     '--max-redirs': 'ok', '--oauth2-bearer': 'ok', '--url': 'url',
     '--request': 'method', '--output': 'out', '--data': 'body', '--data-raw': 'body',
     '--data-binary': 'body', '--data-urlencode': 'body', '--data-ascii': 'body',
@@ -1215,8 +1252,9 @@ _CURL_LONG_VALUE = {
 
 
 def _curl(args: Sequence[str]) -> Verdict:
-    """GET or HEAD only, nothing written to disk. Every option is on a closed
-    list; one this module does not know makes the call a self-write."""
+    """GET or HEAD only, nothing written to disk, straight to the host the URL
+    names. Every option is on a closed list; one this module does not know
+    makes the call a self-write."""
     method = ''
     body = get = False
     urls: List[str] = []
@@ -1232,6 +1270,9 @@ def _curl(args: Sequence[str]) -> Verdict:
             urls.append(val)
         elif role == 'out' and val.lower() not in _NULL_SINKS:
             return 'http:writes-file'
+        elif role == 'route':
+            # -x, --proxy, --resolve: the URL no longer says who answers
+            return 'http:rerouted'
         return None
 
     for a in args:
@@ -1269,7 +1310,7 @@ def _curl(args: Sequence[str]) -> Verdict:
     verb = method.upper()
     if verb == 'POST' and len(urls) == 1:
         v = url_kind(urls[0])
-        if v and v.kind != 'external' and _BROWSER_READ.search(urls[0].lower()):
+        if v and v.rule == 'http:browser-page' and _BROWSER_READ.search(urls[0].lower()):
             return Verdict('external', 'http:browser-read')
     if verb not in ('', 'GET', 'HEAD'):
         return _write('http:method')
@@ -1544,7 +1585,7 @@ _PS_WEB_SWITCH = _fs('usebasicparsing', 'skipcertificatecheck', 'passthru',
                      'skipheadervalidation', 'allowunencryptedauthentication',
                      'noproxy', 'resume', 'skiphttperrorcheck')
 _PS_WEB_WRITES = _fs('body', 'infile', 'outfile', 'form', 'custommethod',
-                     'sessionvariable', 'passthru', 'resume')
+                     'sessionvariable', 'passthru', 'resume', 'proxy')
 _PS_PARAM = re.compile(r'^-[A-Za-z][\w]*(?::.*)?$')
 
 
@@ -1655,6 +1696,8 @@ def _segment(words: List[str], ctx: _Ctx, depth: int = 0) -> Verdict:
         return _write('shell:too-deep')
     if ctx.dialect == 'posix':
         while words and _ASSIGN.match(words[0]):
+            if _ASSIGN_VOIDS.match(words[0]):
+                return _write('shell:path-assignment')
             words = words[1:]
     if not words:
         return Verdict(_NEUTRAL, 'assignment')
@@ -1674,12 +1717,16 @@ def _segment(words: List[str], ctx: _Ctx, depth: int = 0) -> Verdict:
     if prog == 'env' and ctx.dialect == 'posix':
         rest = list(args)
         while rest and _ASSIGN.match(rest[0]):
+            if _ASSIGN_VOIDS.match(rest[0]):
+                return _write('shell:path-assignment')
             rest = rest[1:]
         if not rest:
             return Verdict('live', 'host:info')
         if rest[0].startswith('-'):
             return _write('shell:unknown-command')
         return _segment(rest, ctx, depth + 1)
+    if prog == 'export' and any(_ASSIGN_VOIDS.match(a) for a in args):
+        return _write('shell:path-assignment')
     if prog == 'command' and ctx.dialect == 'posix':
         if args[:1] in (['-v'], ['-V']):
             return ctx.listing([], 'fs:listing', _ONE)

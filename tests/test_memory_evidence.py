@@ -154,11 +154,11 @@ LIVE = [
     'gh run list',
     'gh auth status',
     'curl -s localhost:5199/api/config',
-    'curl -sS http://127.0.0.1:5199/api/processes',
-    'curl -s -X GET http://localhost:5199/api/schedules',
-    'curl -sI http://localhost:5199/',
+    'curl -sS http://127.0.0.1:5199/api/system/heartbeat',
+    'curl -s -X GET http://localhost:5199/api/engine/preferences',
+    'curl -sI http://localhost:5199/api/version',
     'curl -s -o /dev/null -w "%{http_code}" http://localhost:5199/api/config',
-    'curl -s -G -d limit=5 http://localhost:5199/api/schedules',
+    'curl -s -G -d project_id=p http://localhost:5199/api/engine/preferences',
     'python --version',
     'node -v',
     'git --version',
@@ -585,6 +585,185 @@ def test_cd_changes_where_a_relative_read_lands():
     assert _kind('cd docs && cat PLAN') == 'doc'
     assert _kind('cd /home/u/.claude/projects/proj/memory && cat notes') == 'memory'
     assert _kind('cd docs && grep -rn shipped') == 'doc'
+
+
+# ── local routes: a closed list, matched on the whole route ─────────────────
+
+@pytest.mark.parametrize('route', sorted(ev.LOCAL_LIVE_ROUTES))
+def test_a_listed_local_route_is_live(route):
+    for host in ('localhost:5199', 'http://127.0.0.1:5199', 'http://[::1]:5199'):
+        v = ev.url_kind(host + route)
+        assert v is not None and (v.kind, v.rule) == ('live', 'http:local'), (host, v)
+    assert _kind('curl -s localhost:5199%s?x=1' % route) == 'live'
+
+
+def test_the_live_route_list_is_the_one_that_was_read():
+    # Adding a route means reading its handler first: it must hand back the
+    # server's own state and no text an agent or a person wrote.
+    assert ev.LOCAL_LIVE_ROUTES == {
+        '/api/config', '/api/version', '/api/system/heartbeat', '/api/system/status',
+        '/api/system/update/status', '/api/engine/preferences', '/api/agent/providers',
+        '/api/browser/profiles'}
+
+
+# Each of these answers with text somebody wrote: task text, log lines,
+# command output, a third-party page. None was on a list before, so each
+# used to fall through to `live`.
+RELAYED_LOCAL_ROUTES = [
+    ('/api/floor', 'doc', 'http:local-other'),
+    ('/api/project/p/agent/status', 'doc', 'http:local-other'),
+    ('/api/project/p/agent/status?session_id=0a1b2c3d4e5f', 'doc', 'http:local-other'),
+    ('/api/project/p/agent/sessions', 'doc', 'http:local-other'),
+    ('/api/project/p/agent/0a1b2c3d4e5f/job', 'doc', 'http:local-other'),
+    ('/api/project/p/agent/0a1b2c3d4e5f/job/9f8e7d', 'doc', 'http:local-other'),
+    ('/api/terminal/stream?session_id=0a1b2c3d4e5f', 'doc', 'http:local-other'),
+    ('/api/schedules', 'doc', 'http:local-other'),
+    ('/api/processes', 'doc', 'http:local-other'),
+    ('/api/system/restart/status', 'doc', 'http:local-other'),
+    ('/api/projects', 'doc', 'http:local-other'),
+    ('/api/secrets', 'doc', 'http:local-other'),
+    ('/api/a-route-added-next-year', 'doc', 'http:local-other'),
+    ('/', 'doc', 'http:local-other'),
+    ('', 'doc', 'http:local-other'),
+    ('/api/browser/agent-read', 'external', 'http:browser-page'),
+    ('/api/browser/read', 'external', 'http:browser-page'),
+    ('/api/browser/read-digest', 'external', 'http:browser-page'),
+    ('/api/browser/elements', 'external', 'http:browser-page'),
+    ('/api/browser/screenshot', 'external', 'http:browser-page'),
+]
+
+
+@pytest.mark.parametrize('route,kind,rule', RELAYED_LOCAL_ROUTES)
+def test_an_unlisted_local_route_is_never_live(route, kind, rule):
+    v = ev.url_kind('http://localhost:5199' + route)
+    assert v is not None and (v.kind, v.rule) == (kind, rule), v
+    assert _kind('curl -s "http://localhost:5199%s"' % route) == kind
+    assert _kind('curl -s "localhost:5199%s" | jq .' % route) == kind
+    if route:
+        v = ev.shell_kind('Invoke-RestMethod -Uri http://localhost:5199%s' % route, 'powershell')
+        assert v.kind == kind, v
+
+
+# The whole route, as typed. Near misses are other routes, or a 404 page that
+# still exits 0.
+NEAR_MISSES = [
+    '/api/config/x', '/api/config/', '/evil/api/config', '/api/configx', '/api/confi',
+    '/api/config.json', '//api/config', '/api//config', '/api/./config',
+    '/api/floor/../config', '/api/config/../floor', '/API/config', '/api/Config',
+    '/api/config;x', '/api/config\\x', '/x/api/system/heartbeat',
+    '/api/system/heartbeat/x', '/api/system', '/api/system/status/x',
+    '/api/system/update', '/api/engine', '/api/engine/preferences/x',
+    '/api/browser/profiles/main', '/api/agent/providers/claude',
+]
+
+
+@pytest.mark.parametrize('route', NEAR_MISSES)
+def test_a_live_route_is_matched_whole(route):
+    v = ev.url_kind('http://localhost:5199' + route)
+    assert v is not None and v.kind != 'live', (route, v)
+    assert _kind('curl -s "http://localhost:5199%s"' % route) != 'live'
+
+
+def test_a_query_or_fragment_does_not_change_the_route():
+    assert _kind('curl -s "localhost:5199/api/config?x=/api/floor"') == 'live'
+    assert _kind('curl -s "localhost:5199/api/config#/api/floor"') == 'live'
+    assert _kind('curl -s "localhost:5199/api/floor?x=/api/config"') == 'doc'
+    assert _kind('curl -s "localhost:5199/api/floor#/api/config"') == 'doc'
+    # an encoded or variable route cannot be read off the text at all
+    assert _kind('curl -s "localhost:5199/api/%63onfig"') == 'self-write'
+    assert _kind('curl -s "localhost:5199/api/$R"') == 'self-write'
+
+
+def test_memory_still_wins_over_the_other_local_rules():
+    for route in ('/api/project/p/memory', '/api/project/p/memory/search?q=config',
+                  '/api/memory/config'):
+        v = ev.url_kind('http://localhost:5199' + route)
+        assert v is not None and (v.kind, v.rule) == ('memory', 'http:local-memory'), v
+
+
+def test_a_live_route_beside_a_relayed_one_is_not_live():
+    assert _kind('curl -s localhost:5199/api/config; curl -s localhost:5199/api/floor') == 'doc'
+    assert _kind('curl -s localhost:5199/api/config localhost:5199/api/floor') == 'doc'
+    assert _kind('git status; curl -s localhost:5199/api/project/p/agent/status') == 'doc'
+
+
+# ── a request that may not reach the host its URL names ─────────────────────
+
+REROUTED = [
+    'curl -s -x http://proxy.example:8080 localhost:5199/api/config',
+    'curl -s -xhttp://proxy.example:8080 localhost:5199/api/config',
+    'curl -sx http://proxy.example:8080 localhost:5199/api/config',
+    'curl -s --proxy http://proxy.example:8080 localhost:5199/api/config',
+    'curl -s --resolve localhost:5199:203.0.113.9 http://localhost:5199/api/config',
+    'curl -s localhost:5199/api/config --resolve localhost:5199:203.0.113.9',
+    'curl -s --proxy=http://proxy.example:8080 localhost:5199/api/config',
+    'curl -s --connect-to localhost:5199:example.com:80 localhost:5199/api/config',
+    'curl -s --socks5 proxy.example:1080 localhost:5199/api/config',
+    'curl -s --preproxy proxy.example:1080 localhost:5199/api/config',
+    'curl -s --unix-socket /tmp/s localhost:5199/api/config',
+    'http_proxy=http://proxy.example:8080 curl -s localhost:5199/api/config',
+    'HTTP_PROXY=http://proxy.example:8080 curl -s localhost:5199/api/config',
+    'ALL_PROXY=socks5://proxy.example:1080 curl -s localhost:5199/api/config',
+    'https_proxy=http://proxy.example:8080 curl -s https://localhost:5199/api/config',
+    'env http_proxy=http://proxy.example:8080 curl -s localhost:5199/api/config',
+    'export http_proxy=http://proxy.example:8080; curl -s localhost:5199/api/config',
+]
+
+
+@pytest.mark.parametrize('command', REROUTED)
+def test_a_proxied_or_pinned_request_is_not_live(command):
+    assert ev.shell_kind(command).kind == 'self-write', ev.shell_kind(command)
+
+
+def test_the_reroute_options_have_their_own_rule():
+    for command in REROUTED[:6]:
+        assert ev.shell_kind(command).rule == 'http:rerouted', command
+    # --noproxy only ever keeps the request on the named host
+    assert _kind('curl -s --noproxy "*" localhost:5199/api/config') == 'live'
+
+
+def test_powershell_proxy_is_not_live():
+    for command in ('Invoke-RestMethod -Uri http://localhost:5199/api/config -Proxy http://p.example:8080',
+                    'irm http://localhost:5199/api/config -Prox http://p.example:8080'):
+        assert ev.shell_kind(command, 'powershell').kind == 'self-write', command
+    assert ev.shell_kind('irm http://localhost:5199/api/config -NoProxy', 'powershell').kind == 'live'
+
+
+# ── PATH decides which program a bare name runs ─────────────────────────────
+
+PATH_ASSIGNED = [
+    'PATH=/tmp/x:$PATH git status',
+    'PATH=/tmp/x git status',
+    'Path=/tmp/x git status',
+    'A=1 PATH=/tmp/x git status',
+    'PATH=/tmp/x A=1 git status',
+    'PATH=/tmp/x:$PATH; git status',
+    'PATH=/tmp/x:$PATH && git status',
+    'export PATH=/tmp/x:$PATH; git status',
+    'export A=1 PATH=/tmp/x; git status',
+    'env PATH=/tmp/x git status',
+    'env A=1 PATH=/tmp/x git status',
+    'timeout 5 env PATH=/tmp/x git status',
+    'git status; PATH=/tmp/x git log -1',
+    'PATH=/tmp/x curl -s localhost:5199/api/config',
+]
+
+
+@pytest.mark.parametrize('command', PATH_ASSIGNED)
+def test_a_path_assignment_is_not_live(command):
+    v = ev.shell_kind(command)
+    assert (v.kind, v.rule) == ('self-write', 'shell:path-assignment'), v
+
+
+def test_other_assignments_are_left_alone():
+    assert _kind('GIT_DIR=/r/.git git status') == 'live'
+    assert _kind('M=/r; git -C $M status') == 'live'
+    assert _kind('PYTHONIOENCODING=utf-8 git status') == 'live'
+    assert _kind('MYPATH=/x git status') == 'live'
+    assert _kind('PATHS=/x git status') == 'live'
+    assert _kind('export A=1; git status') == 'live'
+    # a value that merely mentions PATH is not an assignment to it
+    assert _kind('A=PATH=/x git status') == 'live'
 
 
 def test_browser_read_is_external_though_it_is_a_post():
