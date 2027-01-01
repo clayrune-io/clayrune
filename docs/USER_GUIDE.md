@@ -1945,6 +1945,15 @@ OS policy; on Linux, the sleep inhibitor can also block manual suspend, so turn
 this setting off first to allow normal sleep. A closed desktop window only
 releases the lock if it also stops the server.
 
+### Pick chats back up after a restart
+
+Use **Settings > System > Runtime and availability > Pick chats back up after a restart**
+to let active Claude chats in streaming mode keep working through a Clayrune
+server restart and reconnect afterwards. The switch is off by default and
+requires your dashboard passcode. Turning it on takes effect immediately for
+new Claude processes. Wait for active chats to finish before turning it off
+and restarting, or you may lose an unfinished reply.
+
 ### Installed App updates
 
 **Settings > System > Installed App > Force update service worker** checks for a new worker and reloads when one activates. It briefly pauses this tab's live chat streams; agents keep running. An unchanged worker shows **Already up to date** and streams reconnect. A check blocked for 12 seconds shows a timeout and enables retry; closing other Clayrune tabs can free browser connection slots.

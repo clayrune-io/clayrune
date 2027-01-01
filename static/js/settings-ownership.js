@@ -1,5 +1,6 @@
 import { renderTierFallbackSetting } from './tier-fallback-settings.js';
 import { worktreeIsolationSettingRow } from './settings-worktree-isolation.js';
+import { restartPickupSettingRow } from './settings-restart-pickup.js';
 
 // Ownership of relocated Settings controls. Data stays in its original
 // store; only its editor moves. Existing passcode and unattended gates apply.
@@ -25,7 +26,8 @@ function systemExtras(cfg, {toggle}) { return `
         </div>
         ${toggle('sticky_agent_settings', cfg.sticky_agent_settings)}
       </div>
-      ${worktreeIsolationSettingRow(cfg, {toggle})}</div>`; }
+      ${worktreeIsolationSettingRow(cfg, {toggle})}
+      ${restartPickupSettingRow(cfg, {toggle})}</div>`; }
 function securityRow(cfg, {toggle}) { return `      <div class="settings-row" id="codex-sandbox-row">
         <div>
           <div class="settings-label">Sandbox unattended Codex runs</div>

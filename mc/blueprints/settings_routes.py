@@ -57,7 +57,7 @@ from flask import Blueprint, abort, current_app, jsonify, request
 from mc import provider_preferences
 from mc import state
 from mc import browser_agent_read, browser_operate, browser_operate_auth, browser_route_access
-from mc import engine_tier_fallback, retry_budgets, retry_capabilities
+from mc import agent_shim_client, engine_tier_fallback, retry_budgets, retry_capabilities
 from mc import quick_replies
 from mc.characters import clean_avatar
 from mc.atomic_json import write_json_atomic
@@ -247,6 +247,7 @@ _CONFIG_EDITABLE_KEYS = {
     # Per-agent worktree isolation (b264200a). Read at dispatch — takes effect
     # for the next agent started, no respawn or restart needed.
     'worktree_isolation_enabled',
+    'agent_survive_restart_enabled',
     # Generalized steward-fence arming (UNATTENDED_AGENT_PERMISSIONS_AUDIT).
     # Read live by steward/fence.py (via GET /api/session/trigger-type,
     # which piggybacks this flag) on every PreToolUse call — no respawn or
@@ -403,6 +404,7 @@ def _upload_limit_bytes():
 def get_config():
     """Return editable config plus read-only retry capability metadata."""
     return jsonify({**{k: state.CONFIG.get(k) for k in _CONFIG_EDITABLE_KEYS},
+                    'agent_survive_restart_enabled': agent_shim_client.enabled(state.CONFIG),
                     browser_operate.CONFIG_KEY: browser_operate.enabled(),
                     engine_tier_fallback.CONFIG_KEY: engine_tier_fallback.get_mode(state.CONFIG),
                     retry_budgets.CONFIG_KEY: retry_budgets.durations(state.CONFIG),
@@ -438,6 +440,9 @@ def update_config():
                        ), 403
     if not isinstance(data, dict):
         return jsonify({'error': 'send a JSON object'}), 400
+    if ('agent_survive_restart_enabled' in data
+            and type(data['agent_survive_restart_enabled']) is not bool):
+        return jsonify({'error': 'agent_survive_restart_enabled must be true or false'}), 400
     operate_proof = None
     if browser_operate.CONFIG_KEY in data:
         refused = browser_route_access.refuse_dashboard('change unattended browser operate')

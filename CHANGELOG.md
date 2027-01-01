@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2027-01-01] - Pick Claude chats back up after a server restart (MC-1150)
+
+- Turn on **Pick chats back up after a restart** under **Settings > System > Runtime and availability** with your dashboard passcode. It is off by default and takes effect for new Claude processes as soon as you save. Turning it off before restarting can interrupt an unfinished reply.
+
 ## [2026-12-30] - Save stays visible in Learn on phones (MC-1330)
 
 - On a phone, the expanded lesson card leaves room for the agent editor and its Save button while you scroll the fields.
