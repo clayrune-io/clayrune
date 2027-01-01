@@ -45,6 +45,7 @@ from mc.terminal_delivery import TerminalDeliveryGate
 from mc.delivery_attempt import DeliveryAttempt
 from mc import incognito_registry as _incognito_registry
 from mc import session_row_store as _session_row_store
+from mc import resume_cwd as _resume_cwd
 from mc import runtime_turn_ownership as _runtime_turn_ownership
 from mc import behavior_tail, dispatched_handoff, split_send_note
 from mc import claude_paths as _claude_paths
@@ -7375,11 +7376,14 @@ def _codex_same_path(a: Optional[str], b: Optional[str]) -> bool:
 
 def codex_chat_in_project(cwd: Optional[str], thread_id: Optional[str], project_path: Optional[str], *,
                           rollout: Path | None = None) -> bool:
-    """Authorize lookup from the original workspace or the current listing folder."""
+    """Authorize lookup from the original workspace, one of this project's own
+    agent worktrees, or the current listing folder."""
     if _codex_same_path(cwd, project_path):
         return True
     if not thread_id or not project_path:
         return False
+    if cwd and _resume_cwd.is_worktree(cwd, project_path):
+        return True
     catalog = _read_codex_catalog(_CODEX_HOME.parent)
     thread = catalog.threads.get(thread_id)
     if thread is None:

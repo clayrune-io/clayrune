@@ -8,6 +8,7 @@ from contextlib import closing
 import pytest
 
 from mc import agent_runtime, codex_project_catalog, codex_projects_scan, codex_threads
+from mc.agent_timeline import Timeline
 from mc.codex_project_catalog import read_catalog
 from mc.project_import_about import short_title
 from mc.project_import_scan import FolderFilters, folder_key
@@ -96,6 +97,22 @@ def test_chat_list_shows_a_moved_chat_in_its_project(homes, moved):
     assert runtime.transcript_path(str(project), 'first') is None
     assert runtime.transcript_path(str(chat), 'fork') is not None  # an older link still opens
     assert not agent_runtime.codex_chat_in_project(str(chat), 'fork', str(homes.home))
+
+
+def test_an_agent_worktree_chat_belongs_to_its_project_only(homes, tmp_path):
+    project, other = tmp_path / 'workshop', tmp_path / 'other'
+    tree = project / '.clayrune' / 'agents' / 'a1b2c3'
+    nested = tree / 'docs'
+    for folder in (nested, other):
+        folder.mkdir(parents=True)
+    _rollout(homes.codex, tree, sid='run')
+    _rollout(homes.codex, nested, sid='nested')
+    runtime, timeline = agent_runtime.get_runtime('codex'), Timeline()
+    assert runtime.transcript_path(str(project), 'run') is not None
+    assert timeline.source(str(project), 'codex', 'run') is not None
+    for folder, sid in ((other, 'run'), (project, 'nested')):
+        assert runtime.transcript_path(str(folder), sid) is None
+        assert timeline.source(str(folder), 'codex', sid) is None
 
 
 def test_reading_threads_writes_nothing_and_survives_odd_databases(tmp_path):

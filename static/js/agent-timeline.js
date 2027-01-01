@@ -1,3 +1,4 @@
+import { draftId, hasFiles } from './agent-timeline-box.js';
 import { newFeed } from './agent-timeline-feed.js';
 import { listThreads } from './agent-timeline-cards.js';
 import { TimelinePane } from './agent-timeline-thread.js';
@@ -227,14 +228,16 @@ class AgentTimeline extends HTMLElement {
       sent: result => this.sent(main, result) };
   }
 
-  // Asked once per visit, so leaving the run for an empty Main stays possible.
+  // Asked until a run is found, which can be after the person was opened. Then not
+  // again in this visit, so leaving the run for an empty Main stays possible.
   openOnlyRun() {
     const { state } = this;
     if (!state.liveRun || state.mainId || state.topics.length || state.detail || state.work) return false;
+    if (state.main.draft?.trim() || state.main.sending || hasFiles(draftId(state, state.main, true))) return false;
     const run = state.liveRun();
-    state.liveRun = null;
-    if (run) Object.assign(state, { focus: run, run: runOf(run) });
-    return !!run;
+    if (!run) return false;
+    Object.assign(state, { liveRun: null, focus: run, run: runOf(run) });
+    return true;
   }
 
   loaded(main) {

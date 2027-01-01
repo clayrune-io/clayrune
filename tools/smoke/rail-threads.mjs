@@ -118,8 +118,23 @@ try {
     await page.evaluate(pid => window.fetchAgentStatus(pid), project.id);
     await page.evaluate(pid => window.refreshModalById(pid), project.id);
   };
-  await settle([live[0], solo]);
   const ash = rail.locator('.channel-row').filter({ hasText: 'Ash' }), elm = rail.locator('.channel-row').filter({ hasText: 'Elm' });
+  // Opened before the run is known: it is shown once it starts, but not over a draft.
+  const fed = () => page.waitForResponse(r => r.url().includes('/agent-timeline?agent=global%3Aash'));
+  const side = page.locator('mc-agent-timeline.has-detail');
+  await ash.click();
+  await page.getByText('Send a message to start Main.').waitFor();
+  const box = page.locator('mc-agent-timeline textarea').first();
+  await box.fill('half a thought');
+  await settle([live[0], solo]);
+  await fed();
+  await fed();
+  assert.equal(await side.count(), 0, 'a run that starts does not take over a draft');
+  assert.equal(await box.inputValue(), 'half a thought');
+  await box.fill('');
+  await side.getByText('Reading the sample.').waitFor();
+  await elm.click();
+  await row('Main chat').waitFor();
   await ash.click();
   await row('Draft three concepts').waitFor();
   await page.locator('mc-agent-timeline.has-detail').filter({ has: page.getByText('Automatic run by Ash') })
