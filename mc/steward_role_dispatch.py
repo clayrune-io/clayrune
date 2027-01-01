@@ -23,6 +23,7 @@ from mc import regular_chat, steward_role_model as model, steward_role_task as c
 from mc.steward_role_state import RoleStateStore
 from mc import steward_role_comms as comms
 from mc import steward_role_children as child_work
+from mc import native_chat_freshness
 from mc.core import _log, now_iso
 
 
@@ -415,7 +416,9 @@ class SchedulerServices:
     def deliver(self, project: dict, row: dict, task: str, prepared: Prepared,
                 previous: dict | None) -> tuple[str, str]:
         pid = project['id']
-        with self.scheduler.get_manager(pid).lock:
+        manager = self.scheduler.get_manager(pid)
+        refresh = None
+        with manager.lock:
             if prepared.successor:
                 predecessor = prepared.predecessor_session_id
                 if not predecessor or not _closed(self.observe(pid, predecessor)):
@@ -428,12 +431,15 @@ class SchedulerServices:
                 live = state.agent_sessions.get(sid)
                 if live and live.get(regular_chat.KEY):
                     raise RoleBusy('role chat was converted during preparation')
-                if live and not _closed(live):
+                if live and (live.get(native_chat_freshness.REFRESHING) or not _closed(live)):
                     raise RoleBusy('role session became busy during preparation')
                 from mc import api_credits_session
                 if live and live.get('mode') == 'B' and live.get('process_alive'):
                     api_credits_session.end_idle_child_if_stopped(live)
                 if live and live.get('mode') == 'B' and live.get('process_alive'):
+                    if native_chat_freshness.claim_scheduled_refresh(live, project.get('project_path', '')):
+                        refresh = live
+                if live and live.get('mode') == 'B' and live.get('process_alive') and refresh is None:
                     proc = live.get('proc')
                     if proc is None or proc.poll() is not None:
                         raise model.RoleError('role process exited before append; recovery held')
@@ -446,6 +452,10 @@ class SchedulerServices:
                     if self.scheduler._record_usage_breakdown_turn_started:
                         self.scheduler._record_usage_breakdown_turn_started(live)
                     return sid, 'appended'
+        if refresh is not None:
+            native_chat_freshness.resume_scheduled(refresh, manager, self.scheduler._revive_from_agent_log,
+                                                   task, project, role_context=prepared)
+            return refresh['session_id'], 'revived'
         # Context/worktree preparation and provider startup must not pin the
         # project manager lock. Their existing launch paths acquire it locally.
         if previous:
@@ -497,8 +507,7 @@ def _append_ack(session: dict, task: str, timeout: float = 10) -> None:
     def write() -> None:
         try:
             with session['stdin_lock']:
-                session['proc'].stdin.write(json.dumps({'type': 'user', 'message': {
-                    'role': 'user', 'content': task}}) + '\n')
+                session['proc'].stdin.write(native_chat_freshness.user_packet(session, task))
                 session['proc'].stdin.flush()
         except Exception as exc:
             errors.append(exc)

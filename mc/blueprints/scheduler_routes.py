@@ -45,6 +45,7 @@ import time as _time
 import uuid
 
 from mc import api_credits_session as _credits_session
+from mc import native_chat_freshness as _native_chat_freshness
 from flask import Blueprint, jsonify, request
 
 from mc import obs, regular_chat as _regular_chat
@@ -1390,13 +1391,14 @@ def _scheduled_continue(p, project_id, session_id, task):
     pp = p.get('project_path', '')
     mgr = get_manager(project_id)
     mgr.ensure_guardian()
+    refresh = None
     with mgr.lock:
         existing = agent_sessions.get(session_id)
         if existing and existing.get('project_id') == project_id:
             if existing.get(_regular_chat.KEY):
                 return None
             status = existing.get('status')
-            if status == 'running':
+            if status == 'running' or existing.get(_native_chat_freshness.REFRESHING):
                 return 'busy'
             proc = existing.get('proc')
             alive = (existing.get('mode') == 'B'
@@ -1405,6 +1407,9 @@ def _scheduled_continue(p, project_id, session_id, task):
                      and proc.poll() is None
                      and _pid_is_alive(proc.pid))
             if alive and _credits_session.end_idle_child_if_stopped(existing):
+                alive = False
+            if alive and _native_chat_freshness.claim_scheduled_refresh(existing, pp):
+                refresh = existing
                 alive = False
             if alive:
                 assert proc is not None
@@ -1428,10 +1433,7 @@ def _scheduled_continue(p, project_id, session_id, task):
                 # existing scheduler hook owns that usage checkpoint.
                 if _record_usage_breakdown_turn_started is not None:
                     _record_usage_breakdown_turn_started(existing)
-                stdin_msg = json.dumps({
-                    "type": "user",
-                    "message": {"role": "user", "content": task},
-                }) + '\n'
+                stdin_msg = _native_chat_freshness.user_packet(existing, task)
 
                 def _write_stdin(delivery_proc=proc):
                     error = None
@@ -1460,6 +1462,10 @@ def _scheduled_continue(p, project_id, session_id, task):
                 threading.Thread(target=_write_stdin, daemon=True).start()
                 _log_agent_activity(project_id, f"Scheduled run (appended): {task[:100]}")
                 return 'appended'
+    if refresh is not None:
+        _native_chat_freshness.resume_scheduled(refresh, mgr, _revive_from_agent_log,
+                                                task, p, scheduled=True)
+        return 'revived'
     # Not live (purged / dead / Mode A) — revive from log; this reuses the same
     # session_id so the UI tab stays addressed (see _revive_from_agent_log).
     if not pp or not Path(pp).is_dir():
