@@ -192,6 +192,7 @@ import mc.cold_review_runner as _cold_review_runner  # MC-1165: cold review befo
 import mc.memory_turn as _memory_turn      # MC-944 per-turn memory delivery (§9.6)
 import mc.unattended_consumer as _unattended_consumer  # ML4: who is READING (_UNATTENDED_LOOP_RULE)
 from mc import native_followup_context as _native_followup_context
+from mc import native_chat_freshness as _native_chat_freshness
 import mc.behavior_tail as _behavior_tail  # per-turn conduct-rule tail (extends §9.6's split)
 import mc.turn_clock as _turn_clock          # per-turn "Now ... since your last reply" stamp + gap briefing
 import mc.negation_interrupt as _negation_interrupt  # MC-944 plan-time negation interrupt (§5.4)
@@ -6910,6 +6911,7 @@ def _read_agent_stream_b(proc, session):
                     _note_claude_sid(session, msg['session_id'])
                 floor_probe.observe(session, msg, _agent_runtime._find_claude_transcript,
                                     _agent_runtime.normalize_context_tokens)
+                _native_chat_freshness.note_assistant(session, my_proc, msg)
                 _split_routes.observe(session, my_proc, msg)
                 # See Mode A reader: refresh the system-status cache.
                 _capture_system_init(msg)
@@ -8199,7 +8201,7 @@ def _desk_redirect_revival(project_id, session_id, entry):
 
 @_with_window_stack
 def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=True, role_context=None,
-                           notify_session='', caller_session_id='', scheduled=False,
+                           notify_session='', caller_session_id='', scheduled=False, native_refresh=None,
                            _window: contextlib.ExitStack = None):  # pyright: ignore[reportArgumentType]  # supplied by _with_window_stack
     """Revive a finalized/purged session by spawning a fresh process with -r <claude_session_id>.
 
@@ -8231,11 +8233,13 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
     Raises ReviveDeliveryError when the process spawned but the message could
     not be written to it (Mode B); the revive is rolled back first.
     """
-    if not state.CONFIG.get('agent_revive_from_log', True):
+    if native_refresh is None and not state.CONFIG.get('agent_revive_from_log', True):
         return None
 
     log = _load_agent_log(project_id)
     entry = next((e for e in log if e.get('session_id') == session_id), None)
+    if native_refresh is not None:
+        entry = _native_chat_freshness.revival_entry(entry, native_refresh)
     if not entry:
         return None
     if entry.get(_regular_chat.KEY) and (scheduled or role_context is not None):
@@ -8298,7 +8302,9 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
     _borrowed_cwd = _resume_cwd.borrowed_log_cwd(entry, pp, claude_sid)
     _revive_wt = ('' if _borrowed_cwd else _isolated_launch.owned_worktree(
         p, session_id, logged=bool(entry.get('worktree_isolated'))))
-    _revive_cwd = _borrowed_cwd or _revive_wt or _resume_cwd_for(pp, claude_sid) or pp
+    _revive_cwd = _borrowed_cwd or _revive_wt or (
+        (_resume_cwd_for(pp, claude_sid) or pp) if native_refresh is None
+        else _session_cwd(native_refresh, pp, message))
     _revive_isolated = bool(_revive_wt) or _resume_cwd.is_worktree(_revive_cwd, pp)
 
     use_streaming = p.get('use_streaming_agent', state.CONFIG.get('use_streaming_agent', False))
@@ -8314,11 +8320,12 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
     # blanked. A persona is resolved once, at spawn, and is immutable for the
     # chat's lifetime — so any entry of this conversation that names one names
     # THE one.
-    _revive_character = None
+    _revive_character = native_refresh.get('character') if native_refresh is not None else None
     _revive_char_body, _revive_char_name, _revive_char_skills = '', '', []
     try:
-        _prior = _prior_character(project_id, claude_sid)
-        if _prior:
+        if native_refresh is not None:
+            _revive_char_body, _revive_char_name, _revive_char_skills = _session_character_parts(p, native_refresh)
+        elif _prior := _prior_character(project_id, claude_sid):
             _revive_character, _revive_char_body = _resolve_character(pp, _prior, p)
             _revive_char_name = (_revive_character or {}).get('agent_name') or ''
             _revive_char_skills = (_revive_character or {}).get('skills') or []
@@ -8337,8 +8344,9 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
     # independent of cost").
     _roll_source = dict(entry, character=_revive_character, provider='claude')
     _roll_decisions = []
-    _af_reason, _af_detail = _auto_fresh_trigger(
+    _af_reason, _af_detail = (_auto_fresh_trigger(
         pp, claude_sid, session_or_character=_roll_source, decisions=_roll_decisions)
+        if native_refresh is None else (None, 0))
     _conversion_roll = _regular_chat.needs_fresh_claude(entry, claude_sid)
     if _conversion_roll:
         if not has_request_context() or _human_only_gate.refuse_non_human('reopen the converted chat'):
@@ -8400,7 +8408,8 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
         # rules/read-floor/API reference (see _respawn_sysprompt_args). The
         # in-memory stash died with the old MC process, so rebuild fresh.
         try:
-            context = _build_agent_context(p, incognito=_revive_incognito, task=message or '',
+            context = (_fresh_context_for(p, native_refresh, message) if native_refresh is not None else
+                       _build_agent_context(p, incognito=_revive_incognito, task=message or '',
                                            character_body=_revive_char_body,
                                            character_name=_revive_char_name,
                                            session_id=session_id,
@@ -8409,7 +8418,7 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
                                            provider=entry.get('provider') or '',
                                            model=revive_model,
                                            trigger_type=entry.get('trigger_type') or '',
-                                           character_meta=_revive_character, resumed_from=claude_sid)
+                                           character_meta=_revive_character, resumed_from=claude_sid))
         except Exception as e:
             _log(f"[revive] {project_id}: context rebuild failed: {e}")
 
@@ -8424,7 +8433,10 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
     # Skipped when the transcript was too large to resume directly (we started
     # fresh, so there's no coherent -r history to show anyway).
     history_lines, history_ts = (([], []) if _af_reason and not _conversion_roll
+                                 else _native_chat_freshness.history(native_refresh) if native_refresh is not None
                                  else _revive_history_lines(pp, claude_sid, user_label))
+    if native_refresh is not None:
+        revive_note = _native_chat_freshness.REFRESH_NOTE
     _lead_checkin.restore_nudges(DATA_DIR, project_id, session_id, history_lines, history_ts)
     seed_lines = history_lines + [revive_note, _triggered_turns.user_turn_line(user_label, message)]
     # MC-954: the revive_note/new-message lines are genuinely happening NOW
@@ -14850,6 +14862,8 @@ def agent_send(project_id):
                 return jsonify({'error': 'A lead check-in is preparing or running. Try again when it finishes.'}), 409
         if session and session.get('_native_context_pending'):
             return jsonify(_native_context_refusal(session_id)), 409
+        if session and session.get(_native_chat_freshness.REFRESHING):
+            return jsonify({'error': _native_chat_freshness.REFRESH_PENDING}), 409
         # A limited Claude chat must reach the follow-up allowance gate even
         # if its rejection arrived before its result. Let follow-up log only
         # accepted sends so a tier offer leaves the draft available to retry.
@@ -15557,10 +15571,7 @@ def agent_followup(project_id):
             # Leading clock line (+ gap briefing). Built here, at write time,
             # so elapsed is measured when the model will actually read it.
             out = _clock_wrap(project, sess, out, msg)
-            return json.dumps({
-                "type": "user",
-                "message": {"role": "user", "content": out}
-            }) + '\n'
+            return _native_chat_freshness.user_packet(sess, out)
 
         # Bounded: a hung claude.exe on the other end of this pipe can block
         # the write forever, which (via the internal BufferedWriter lock)
@@ -15662,6 +15673,8 @@ def agent_followup(project_id):
                 return jsonify({'error': 'A lead check-in is preparing or running. Try again when it finishes.'}), 409
         if existing.get('_native_context_pending'):
             return jsonify(_native_context_refusal(session_id)), 409
+        if existing.get(_native_chat_freshness.REFRESHING):
+            return jsonify({'error': _native_chat_freshness.REFRESH_PENDING}), 409
 
         _mail_continuation.guard_session(existing, p)
         _limit_attempt = existing.get('_limit_resume_attempt') if _limit_internal else None
@@ -15808,7 +15821,8 @@ def agent_followup(project_id):
             # The respawn path consumes that decision and logs it once.
             _roll_decisions = []
             _live_trigger = (None, 0)
-            if existing.get('process_alive'):
+            _stale_native = _native_chat_freshness.is_stale(existing, pp)
+            if existing.get('process_alive') and not _stale_native:
                 _live_sid = existing.get('claude_session_id')
                 if _live_sid:
                     _live_trigger = _auto_fresh_trigger(
@@ -15989,7 +16003,7 @@ def agent_followup(project_id):
                 # CLI/system-prompt changes, so resume it into a fresh process
                 # that rebuilds flags + context from current CONFIG. Mirrors the
                 # auto-router's alive-process respawn just below.
-                if (_credits_session.needs_respawn(existing) or
+                if (_stale_native or _credits_session.needs_respawn(existing) or
                         (state.CONFIG.get('sticky_agent_settings', False)
                          and existing.pop('_needs_respawn', None))):
                     _sticky_sid = existing.get('claude_session_id')
@@ -16019,9 +16033,13 @@ def agent_followup(project_id):
                         _log(f"[sticky-respawn] context rebuild failed: {_se}")
                     existing['process_alive'] = False
                     existing['_respawn_in_flight'] = _time.time()  # MC-1002 — see auto-fresh respawn above
-                    existing['log_lines'].append('[Settings changed — applying via resume]')
+                    if _stale_native:
+                        _native_chat_freshness.begin_refresh(existing)
+                        existing.pop('_needs_respawn', None)
+                    else:
+                        existing['log_lines'].append('[Settings changed — applying via resume]')
                     _sticky_old = existing.get('proc')
-                    if _sticky_old:
+                    if _sticky_old and not _stale_native:
                         _unregister_process(_sticky_old.pid)
                         _bounded_stdin_close(_sticky_old, context='followup-sticky-respawn')
                     _respawn_b = {
@@ -16031,6 +16049,7 @@ def agent_followup(project_id):
                         'old_proc': _sticky_old,
                         'sysprompt_path': _sticky_sp,
                         'request_data': data,
+                        'native_refresh': _stale_native,
                     }
                     # Fall through — spawn happens after lock release.
                 elif (existing.get('pinned_model') or existing.get('model')) and not existing.get('model_auto_requested') and message:
@@ -16206,11 +16225,17 @@ def agent_followup(project_id):
     # Mode B respawn — spawn outside the lock to avoid blocking stop/other ops
     if _respawn_b:
         rb = _respawn_b
+        native_refresh = rb.get('native_refresh', False)
         # Kill the old process if still alive (outside lock)
-        if rb.get('old_proc'):
+        if rb.get('old_proc') and not native_refresh:
             _kill_proc_background(rb['old_proc'])
         def _do_respawn_b():
             try:
+                if native_refresh:
+                    if not _native_chat_freshness.retire_for_resume(
+                            rb['existing'], rb['old_proc'], get_manager(rb['project_id'])):
+                        _sysprompt_cleanup(rb.get('sysprompt_path'), rb['old_proc'])
+                        return
                 if '-r' in rb['cmd']:
                     _dup_owner = _refuse_duplicate_spawn(
                         rb['project_id'], rb['existing'].get('claude_session_id'),
@@ -16291,7 +16316,7 @@ def agent_followup(project_id):
                 # project manager lock).
                 ack = _bounded_stdin_write(proc, stdin_msg, session=rb['existing'],
                                            lock=rb['existing']['stdin_lock'],
-                                           wait_for_ack=10.0 if _limit_internal else None,
+                                           wait_for_ack=10.0 if _limit_internal or native_refresh else None,
                                            context='respawn-B')
                 if tier_record:
                     _report_fallback(rb['project_id'], tier_record)
@@ -16300,6 +16325,7 @@ def agent_followup(project_id):
                 elif _limit_internal:
                     with get_manager(rb['project_id']).lock:
                         _limit_resume.submission_failed(rb['existing'], _limit_attempt)
+                return ack
             except Exception as e:
                 _log(f"[respawn-B] {rb['project_id']}: FAILED — {e}")
                 rb['existing']['log_lines'].append(f'[respawn error: {e}]')
@@ -16319,9 +16345,19 @@ def agent_followup(project_id):
                     except OSError:
                         pass
 
-        _mail_continuation.run_followup(_do_respawn_b)
+        if native_refresh:
+            refresh_ack = _native_chat_freshness.dispatch_refresh(
+                rb['existing'], _do_respawn_b, _mail_continuation.run_followup, request.environ,
+                durable=durable_ack)
+            if refresh_ack.get('stdin_write_ack') in ('failed', 'unknown'):
+                return jsonify({'ok': False, 'session_id': session_id, **refresh_ack}), (
+                    503 if refresh_ack['stdin_write_ack'] == 'failed' else 504)
+        else:
+            _mail_continuation.run_followup(_do_respawn_b)
+            refresh_ack = {}
         _log_agent_activity(project_id, f"Agent resumed: {message[:100]}")
         return jsonify({'ok': True, 'session_id': session_id, 'resumed': True,
+                        **refresh_ack,
                         **({'submission_pending': True} if _limit_internal else {})})
 
     # Mode A: Spawn process outside the lock to avoid blocking other requests

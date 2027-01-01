@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2027-01-01] - Claude follow-ups keep turns added in Claude Code (MC-1332)
+
+- When Claude Code adds a turn while Clayrune is idle in the same chat, Clayrune reloads the conversation before sending the next message.
+
 ## [2027-01-01] - See what a working agent is doing in the thread view
 
 - With **Main chat and threads**, choosing a person whose only chat was started by another agent or a timer now opens that chat while it works. It used to open an empty Main. Running chats are listed under their person; finished ones stay in **Chats**, and the person's empty list links there.

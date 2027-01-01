@@ -42,6 +42,10 @@ Claude can optionally render a fresh system prompt on resume through
 `claude_resume_fresh_prompt`; this is off by default pending cache-cost
 measurement. It requires Claude Code 2.1.267 or later.
 
+If you add a turn in Claude Code while the same Clayrune chat is idle, Clayrune
+resumes that conversation with the new turns on your next send. The chat shows
+when Clayrune reloads the conversation.
+
 **Settings > Providers > Unattended retry waits** controls retry waiting for
 scheduled, workflow, dispatched and hivemind runs. Defaults are 30 minutes of
 retry wait, 120 minutes of usage-limit wait and a 5-minute recheck interval.
