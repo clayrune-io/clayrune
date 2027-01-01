@@ -36,6 +36,7 @@ Never imports `server` (see _harness.py).
 import argparse
 import ast
 import hashlib
+import importlib.util
 import json
 import random
 import re
@@ -92,6 +93,20 @@ _RUNTIME_ANCHOR = re.compile(
     r'|worker|chromium|pane|session|job|service|bot|instance|pid\s*\d+'
     r'|port\s*\d+)\b)|:\d{4,5}\b')
 
+# "live" as a predicate: the clause ends there or a function word follows.
+# "not live bug" and "a LIVE session" name a thing and assert nothing.
+_LIVE_TAIL = (r'(?=\s*(?:$|[,.;:)(\]]|[-\u2013\u2014](?:\s|$)|(?i:on|in|at|for|and|but|or|since|behind'
+              r'|now|yet|to|with|as|again|today|everywhere|globally|there|here|after|before'
+              r'|until|via|from|by)\b))')
+
+# A date straight after the word makes it an event ("shipped & live
+# 2026-06-03"), which is history and stays durable (spec 4.2).
+_NOT_DATED = r'(?!\s*(?:\(|(?i:on|as of)\s+)?\d{4}-\d\d-\d\d)'
+
+# A state written as a bare tag after its sentence ("... summaries. OFF;").
+# The sentence splitter joins it back on, or it is too short to be read.
+STATE_TAG = re.compile(r'^(?:ON|OFF|LIVE)[.;,]?$')
+
 _VERSION_ANCHOR = re.compile(
     r'(?i:\b(?:cli|version|release|package|plugin|sdk|apk|build|installer'
     r'|codex|claude|gemini|qwen|node|python|npm|playwright|chromium)\b)')
@@ -107,6 +122,18 @@ _RULES: Sequence[Rule] = (
     Rule('config', 'flag_state', _rx(
         r'\b(?i:flag|toggle|setting|kill[- ]switch)\s+(?i:is|stays|remains|now|currently|still|left)\s+'
         r'(?:(?i:still|now|currently)\s+)?(?:ON\b|OFF\b|(?i:enabled|disabled)\b|' + _ONOFF_LC + r')'), None),
+
+    # config — terse tags, the way a curated index writes state: "(ON, 30min)",
+    # "... summaries. OFF", "on by default", "X is the default runtime"
+    Rule('config', 'caps_tag', _rx(
+        r'(?:(?:^|[.;:(,]\s*|\s[-\u2013\u2014]\s)'
+        r'|\b(?i:is|are|now|still|stays|remains|currently|left|kept)\s+)'
+        r'(?:ON|OFF)(?=\s*(?:$|[;.,)]))'), None),
+    Rule('config', 'by_default', _rx(
+        r'(?<![\w-])(?:ON|OFF|on|off|(?i:enabled|disabled))\s+by\s+default\b'), None),
+    Rule('config', 'is_default', _rx(
+        r'\b(?i:is|are|stays|remains)\s+(?i:now\s+|still\s+|currently\s+|already\s+)?the\s+default\b'),
+        None),
 
     # vcs — branch/commit state, never the event (spec 4.2)
     Rule('vcs', 'local_only', _rx(r'\b(?i:local|branch)[- ](?i:only)\b'), _VCS_ANCHOR),
@@ -186,9 +213,20 @@ _RULES: Sequence[Rule] = (
         r'|\b(?:latest|newest)\s+(?:release|version|build|tag|apk|installer)\s+(?:is|=|:)\s)'), None),
     Rule('deploy', 'is_deployed', _rx(
         r"(?i:\b(?:is|are|now|currently|still|already|not yet|not|isn't|aren't)\s+"
-        r'(?:yet\s+|now\s+|already\s+|still\s+)?(?:deployed|published|released|in production|live)\b(?!-)'
+        r'(?:yet\s+|now\s+|already\s+|still\s+)?'
+        r'(?:(?:deployed|published|released|in production)\b(?!-)|live\b' + _LIVE_TAIL + r')'
         r"|\b(?:not yet|not|isn't|aren't|hasn't)\s+(?:been\s+)?shipped\b"
         r'|\b(?:unreleased|undeployed|unpublished)\b)'), None),
+    # terse tags: "backend LIVE (abc1234)", "note-taker (live)", "merged + live".
+    # `_(live)_` is an archive entry's status marker, not a claim.
+    Rule('deploy', 'caps_live', _rx(
+        r'(?<![Ww]ent )(?<![Gg]oes )(?<![Gg]o )(?<!GO )(?<!going )(?<!gone )(?<!tested )'
+        r'(?<!verified )(?<!confirmed )(?<!checked )\bLIVE\b' + _LIVE_TAIL + _NOT_DATED), None),
+    Rule('deploy', 'paren_live', _rx(
+        r'(?<!_)\((?i:live|now live|live now|not live)(?:[,;][^)]{0,24})?\)(?!_)'), None),
+    Rule('deploy', 'and_live', _rx(
+        r'\b(?i:merged|shipped|deployed|pushed|landed|released)\s*(?:\+|&|(?i:and))\s*(?i:live)\b'
+        + _LIVE_TAIL + _NOT_DATED), None),
     Rule('deploy', 'site_shows', _rx(
         r'(?i:\b(?:site|homepage|landing page|clayrune\.(?:io|com|dev|ai)|store listing|listing'
         r'|download link|release page)\s+(?:(?:still|currently|now)\s+)?'
@@ -232,14 +270,23 @@ _HEDGE_WINDOW = 60
 # A state told as history is not a present state.
 _PAST = re.compile(r'(?i:\b(?:was|were|had|been|used to|previously|formerly|at the time)\b)')
 _PAST_WINDOW = 30
+# ... and so is one the sentence dates right after the predicate:
+# "commit abc1234, unpushed at the time".
+_PAST_AFTER = re.compile(r'(?i:\s*,?\s*(?:at the time|back then|at that point|when (?:this was )?written)\b)')
 
 _QUOTES = '"\u201c\u201d'
 
 
-def _asserted(sentence: str, start: int) -> bool:
-    if _HEDGE.search(sentence, max(0, start - _HEDGE_WINDOW), start):
-        return False
-    if _PAST.search(sentence, max(0, start - _PAST_WINDOW), start):
+def _asserted(sentence: str, start: int, end: int) -> bool:
+    # A tag joined on after a full stop ("... every reply. OFF") opens its own
+    # clause: nothing in the sentence before it qualifies it.
+    own_clause = sentence[start] in '.!?' or sentence[:start].rstrip()[-1:] in ('.', '!', '?')
+    if not own_clause:
+        if _HEDGE.search(sentence, max(0, start - _HEDGE_WINDOW), start):
+            return False
+        if _PAST.search(sentence, max(0, start - _PAST_WINDOW), start):
+            return False
+    if _PAST_AFTER.match(sentence, end):
         return False
     # Inside a double-quoted span: somebody's words, not this note's claim.
     if sum(sentence.count(q, 0, start) for q in _QUOTES) % 2 == 1:
@@ -259,7 +306,7 @@ def classify(sentence: str, key_rules: Sequence[Rule] = ()) -> List[Hit]:
         if rule.anchor is not None and not rule.anchor.search(text):
             continue
         for m in rule.pattern.finditer(text):
-            if _asserted(text, m.start()):
+            if _asserted(text, m.start(), m.end()):
                 hits.append(Hit(rule.cls, rule.name, m.start(), m.end()))
                 break
     return hits
@@ -371,11 +418,22 @@ def split_sentences(text: str) -> List[str]:
     text = _COMMENT.sub(' ', _FENCE.sub(' ', text))
     out: List[str] = []
     seen = set()
+    kept = False               # was the piece just before this one kept
     for piece in _SENT_SPLIT.split(text):
         s = _LEAD.sub('', piece.strip())
         s = re.sub(r'\s+', ' ', s).strip()
-        if (len(s) < MIN_SENTENCE_CHARS or _TABLE_RULE.match(s)
-                or _MINT_HEADER.match(s) or len(s.split()) < 3 or s in seen):
+        if kept and STATE_TAG.match(s):
+            # "... to short summaries. OFF; don't re-enable": the tag is the
+            # claim, about the sentence before it. Alone it is too short to keep.
+            joined = out[-1] + (' ' if out[-1][-1] in '.!?;:,' else '; ') + s
+            kept = False
+            if joined not in seen:
+                seen.add(joined)
+                out[-1] = joined
+            continue
+        kept = not (len(s) < MIN_SENTENCE_CHARS or _TABLE_RULE.match(s)
+                    or _MINT_HEADER.match(s) or len(s.split()) < 3 or s in seen)
+        if not kept:
             continue
         seen.add(s)
         out.append(s)
@@ -401,6 +459,8 @@ def _entries(path: Path, corpus: str) -> List[Unit]:
         m = _ENTRY.match(raw)
         date = m.group('date') if m else ''
         body = m.group('body') if m else raw[2:]
+        if m and m.group('title') is None and body.startswith('**') and '**' not in body[2:]:
+            body = ''      # a title cut at its first line break: all prompt, no summary
         units.append(Unit(corpus, f'{path.name}#{len(units) + 1}', date, body,
                           raw[:CONTEXT_CAP], start))
 
@@ -665,6 +725,21 @@ def draw_sheet(claims: Sequence[Claim], n: int, seed: int, unflagged_n: int = 0,
     }
 
 
+def newly_flagged(claims: Sequence[Claim], baseline_path: Path, config_keys: Sequence[str]):
+    """The flagged claims an EARLIER copy of this file does not flag, plus
+    every unflagged one, and that copy's lexicon hash. A revised lexicon is
+    graded twice: on everything it flags, and on what only its new rules
+    added, so a weak new rule cannot hide behind the old ones."""
+    spec = importlib.util.spec_from_file_location('provenance_census_baseline', baseline_path)
+    if spec is None or spec.loader is None:
+        raise SystemExit(f'cannot load a baseline lexicon from {baseline_path}.')
+    old = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(old)
+    old_rules = old.config_rules(config_keys)
+    kept = [c for c in claims if not c.cls or not old.classify(c.sentence, old_rules)]
+    return kept, old.lexicon_hash()
+
+
 # ── scoring ─────────────────────────────────────────────────────────────────
 
 class SheetNotGraded(SystemExit):
@@ -809,6 +884,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument('--sheet', default=None, help='where --sample writes the grading sheet')
     ap.add_argument('--exclude-sheet', action='append', default=[], metavar='PATH',
                     help='leave out every sentence on this earlier sheet (repeatable)')
+    ap.add_argument('--not-flagged-by', default=None, metavar='OLD_TOOL',
+                    help='with --sample: draw only from claims an earlier copy of this '
+                         'file does not flag (what a revised lexicon added)')
     ap.add_argument('--score', default=None, metavar='SHEET',
                     help='report precision from a filled grading sheet')
     ap.add_argument('--gate', type=float, default=GATE,
@@ -832,8 +910,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     claims = claims_of(units, key_rules)
 
     if args.sample is not None:
+        baseline = None
+        if args.not_flagged_by:
+            claims, baseline = newly_flagged(claims, Path(args.not_flagged_by), keys)
         sheet = draw_sheet(claims, args.sample, args.seed, args.unflagged,
                            args.class_floor, excluded_keys(args.exclude_sheet))
+        if baseline:
+            sheet['meta']['not_flagged_by'] = baseline
         _write_out(Path(args.sheet), sheet, memory_dir)
         meta = sheet['meta']
         print(f"drew {len(sheet['claims'])} flagged and {len(sheet['unflagged'])} unflagged "

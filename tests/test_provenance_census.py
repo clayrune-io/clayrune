@@ -128,6 +128,51 @@ def test_a_condition_a_question_or_history_is_not_flagged(pc, key_rules, sentenc
     assert pc.classify(sentence, key_rules) == []
 
 
+# ── terse tags (round 2): how a curated index writes state ──────────────────
+
+TERSE_TAGS = [
+    ('Idle sweep ships with the widget trim (ON, 30min).', 'config'),
+    ('Widget timing probe: on by default.', 'config'),
+    ('Mode B is the default runtime.', 'config'),
+    ('The widget digest is OFF.', 'config'),
+    ('Widget router: three-way pick at dispatch, merged + live.', 'deploy'),
+    ('Widget note-taker for long sessions (live).', 'deploy'),
+    ('Widget backend LIVE (abc1234).', 'deploy'),
+    ('The widget page is not live.', 'deploy'),
+]
+
+
+@pytest.mark.parametrize('sentence,cls', TERSE_TAGS)
+def test_a_terse_state_tag_is_flagged(pc, key_rules, sentence, cls):
+    assert _classes(pc, key_rules, sentence) == [cls]
+
+
+NOT_TERSE_TAGS = [
+    'Items 1 and 2 shipped & live 2026-06-03.',                  # dated: an event
+    'The widget went LIVE on Tuesday.',                          # an event
+    "Never prune a LIVE session's marker.",                      # names a thing
+    'The stale copy is a drift trap, not live bug.',             # names a thing
+    'Rebuilt the widget cache _(live)_ and moved on to the docs.',   # an entry's status marker
+    'Commit abc1234, unpushed at the time, carried the widget fix.',  # history
+    'The notes DEPEND ON the widget cache being rebuilt first.',  # capitals, not a value
+]
+
+
+@pytest.mark.parametrize('sentence', NOT_TERSE_TAGS)
+def test_an_event_or_a_named_thing_is_not_a_terse_tag(pc, key_rules, sentence):
+    assert pc.classify(sentence, key_rules) == []
+
+
+def test_a_bare_tag_is_read_with_the_sentence_before_it(pc, key_rules):
+    text = "The widget digest rewrote every finished reply. OFF; don't turn it back on."
+    sentences = pc.split_sentences(text)
+    assert sentences[0] == 'The widget digest rewrote every finished reply. OFF'
+    assert _classes(pc, key_rules, sentences[0]) == ['config']
+    # No sentence before it that was kept: the tag is dropped, not moved.
+    assert pc.split_sentences('Too short. OFF; and then the widget cache was rebuilt.') == [
+        'and then the widget cache was rebuilt.']
+
+
 def test_a_one_word_key_is_not_a_config_anchor(pc, key_rules):
     assert pc.classify('The port=5199 default is kept for old installs.', key_rules) == []
     assert pc.classify('condense_mode is the setting that picks the writer.', key_rules) == []
@@ -148,6 +193,7 @@ ARCHIVE = """## Archived Session Log
 - [2026-01-03] **Tidy the docs** — Moved three files on the docs shelf; nothing else changed in this pass.
 - [2026-01-04] **Ship the widget** _(live)_ — Merged abc1234 into master and pushed.
 continuation line says the server needs a restart to load it.
+- [2026-01-09] **Context: the widget mail is live (abc1234 done). tools/widget.py
 """
 SESSION_LOG = """<!-- clayrune:managed:begin -->
 ## Session Log
@@ -214,12 +260,14 @@ def test_the_census_counts_units_and_sentences_per_corpus(pc, vault):
     units = pc.read_vault(vault)
     rows = pc.census(units, pc.claims_of(units, pc.config_rules(KEYS)))
     flagged = {k: (r['units'], r['units_flagged']) for k, r in rows.items()}
-    assert flagged == {'archive': (3, 2), 'session_log': (1, 1), 'index': (3, 1),
+    assert flagged == {'archive': (4, 2), 'session_log': (1, 1), 'index': (3, 1),
                        'topic': (1, 1), 'mint': (1, 1), 'position': (1, 1)}
     # Entry 1's bold title is a question about the server; a title is the
     # prompt, not a claim, so only the local-only sentence counts.
     assert rows['archive']['sentences_by_class']['runtime'] == 1   # the continuation line
     assert rows['archive']['sentences_by_class']['vcs'] == 1
+    # Entry 4 is a title cut at its first line break: all prompt, no summary.
+    assert rows['archive']['sentences_by_class']['deploy'] == 0
     # The watermark comment and the fenced block are not prose.
     assert rows['session_log']['sentences_by_class']['runtime'] == 0
     assert rows['topic']['sentences_by_class'] == {
@@ -289,6 +337,36 @@ def test_a_new_round_excludes_what_was_already_graded(pc, tmp_path):
     seen = {r['sentence'] for r in first['claims'] + first['unflagged']}
     assert not seen & {r['sentence'] for r in second['claims'] + second['unflagged']}
     assert second['meta']['excluded_sentences'] == 30
+
+
+OLD_LEXICON = '''
+def config_rules(keys):
+    return []
+
+def classify(sentence, key_rules=()):
+    return ['hit'] if 'local only' in sentence else []
+
+def lexicon_hash():
+    return 'old0'
+'''
+
+
+def test_a_revised_lexicon_can_be_sampled_on_what_it_added(pc, tmp_path):
+    d = _big_vault(tmp_path)
+    old = tmp_path / 'old_tool.py'
+    old.write_text(OLD_LEXICON, encoding='utf-8')
+    claims = pc.claims_of(pc.read_vault(d), ())
+    kept, baseline = pc.newly_flagged(claims, old, [])
+    assert baseline == 'old0'
+    assert {c.cls for c in kept} == {None, 'account', 'deploy'}     # vcs was the old rule
+    assert sum(1 for c in kept if not c.cls) == sum(1 for c in claims if not c.cls)
+    sheet = tmp_path / 'b.json'
+    assert pc.main(['--memory-dir', str(d), '--sample', '10', '--seed', '2', '--class-floor', '0',
+                    '--not-flagged-by', str(old), '--sheet', str(sheet)]) == 0
+    drawn = json.loads(sheet.read_text(encoding='utf-8'))
+    assert drawn['meta']['not_flagged_by'] == 'old0'
+    assert drawn['meta']['population']['vcs'] == 0
+    assert len(drawn['claims']) == 10 and {r['class'] for r in drawn['claims']} <= {'account', 'deploy'}
 
 
 # ── scoring ─────────────────────────────────────────────────────────────────

@@ -74,7 +74,11 @@ each `grade` to `correct` or `incorrect` (`volatile` or `durable` for the
 unflagged rows, which are a rough recall read and not part of the gate). A
 sheet with a blank grade has no precision. **After a lexicon change, draw a
 new seed with `--exclude-sheet <every earlier sheet>`**: a precision figure
-from a sample the lexicon was tuned against measures nothing.
+from a sample the lexicon was tuned against measures nothing. Grade the new
+rules on their own as well, so a weak one cannot hide behind the old ones:
+`--not-flagged-by PATH` draws only from what the revision added, where PATH is
+a copy of this file as it was at the earlier commit (`git show` it into
+`_scratch/`).
 
 The sample takes at least five claims of each class so a rare class is not
 graded on one row. That over-draws rare classes, so `--score` prints the
@@ -89,7 +93,10 @@ The lexicon is the block between the `LEXICON BEGIN` and `LEXICON END`
 markers and depends on nothing else in the file, so the runtime classifier
 (`mc/memory_claims.py`, U1) can lift it. Patterns are case-sensitive unless
 wrapped in `(?i:...)`: the first census flagged 67% of the archive because a
-case-insensitive `ON\b` matched the word "on".
+case-insensitive `ON\b` matched the word "on". A curated index writes state
+as a bare tag ("(ON, 30min)", "backend LIVE", "... summaries. OFF;"); those
+have their own rules, and the sentence splitter joins a one-word tag back onto
+the sentence it is about.
 
 ## NEVER import `server` from a probe
 
