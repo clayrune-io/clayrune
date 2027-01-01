@@ -76,7 +76,8 @@ function mount(project, agent, name, openChat, focus) {
 }
 
 // `focus` ({ session, native_id, live }) is the chat behind a clicked list row.
-export function openTimeline(project, agent, name, openChat, focus = null) {
+// `liveRun()` names the chat to show when the feed has none of this person's own.
+export function openTimeline(project, agent, name, openChat, focus = null, liveRun = null) {
   if (!allowed(project, agent)) return false;
   if (active.get(project) === JSON.stringify([project, agent])) {
     if (mobile()) return true;
@@ -90,6 +91,7 @@ export function openTimeline(project, agent, name, openChat, focus = null) {
     if (history.state?.mc === 'conv') navHistory(state, 'replaceState', 0);
     focusChat(state, false);
   }
+  current(project).liveRun = focus ? null : liveRun;
   refresh(project);
   return true;
 }
@@ -106,6 +108,9 @@ export function renameTimeline(project, name) {
   const state = current(project);
   if (state && name) state.name = name;
 }
+
+// The chat asked for by name in the open timeline.
+export const timelineRun = project => current(project)?.run || '';
 
 export function showPlainChat(project) {
   if (mobile() || !timelineEnabled()) return;
@@ -222,7 +227,18 @@ class AgentTimeline extends HTMLElement {
       sent: result => this.sent(main, result) };
   }
 
+  // Asked once per visit, so leaving the run for an empty Main stays possible.
+  openOnlyRun() {
+    const { state } = this;
+    if (!state.liveRun || state.mainId || state.topics.length || state.detail || state.work) return false;
+    const run = state.liveRun();
+    state.liveRun = null;
+    if (run) Object.assign(state, { focus: run, run: runOf(run) });
+    return !!run;
+  }
+
   loaded(main) {
+    if (main && this.openOnlyRun()) return this.main.reload();
     if (!main || !focusChat(this.state, this.state.fedRun === this.state.run)) this.paint();
     else if (this.state.work) refresh(this.state.project);
     else this.showDetail();

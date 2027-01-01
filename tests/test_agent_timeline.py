@@ -242,6 +242,39 @@ def test_a_working_chat_names_its_current_step_without_the_command(tmp_path, mon
     assert step(ask, bash) == ''
 
 
+def test_a_working_chat_carries_its_latest_progress_message(tmp_path, monkeypatch):
+    path = tmp_path / '1.jsonl'
+    character = dict(name='elm', scope='global', agent_name='Elm')
+    row = dict(session_id='busy', claude_session_id=native(1), trigger_type='manual', character=character,
+               task='Check the build', started_at=stamp(10), ts=stamp(10), status='running')
+    view = Timeline()
+    monkeypatch.setattr(view, 'source', lambda p, v, n: view.transcripts.read(path, v))
+
+    def block(message, key, at, content, reason):
+        return dict(type='assistant', timestamp=stamp(at), uuid=key,
+                    message=dict(role='assistant', id=message, stop_reason=reason, content=[content]))
+
+    def page(*rows):
+        write(path, rows)
+        got = view.page(project_path=str(tmp_path), agent='global:elm', rows=[row], live=[], records=[],
+                        registry={}, confirmed=set(), sends={}, topic_id='busy')
+        return got['topics'][0]['note'], [item['text'] for item in got['items'] if item['who'] == 'agent']
+
+    ask = record('ask', 10, 'user', 'Check the build')
+    call = dict(type='tool_use', name='Read', input={})
+    # One message is written as a row per block, the text before its tool call.
+    first = [block('m1', 'a', 11, dict(type='text', text='Reading the log.'), None), block('m1', 'b', 12, call, 'tool_use')]
+    second = record('c', 13, 'assistant', 'Found the failing step.', 'tool_use')
+    assert page(ask) == ('', [])
+    assert page(ask, *first) == ('Reading the log.', [])
+    assert page(ask, *first, second) == ('Found the failing step.', [])
+    assert page(ask, *first, second, block('m3', 'd', 14, call, 'tool_use')) == ('Found the failing step.', [])
+    assert page(ask, *first, record('e', 15, 'assistant', 'Fixed.', 'end_turn')) == ('', ['Fixed.'])
+    assert page(ask, *first, record('next', 16, 'user', 'And the tests?')) == ('', [])
+    row['status'] = 'completed'
+    assert page(ask, *first) == ('', [])
+
+
 def test_uncertain_newline_and_codex_commentary(tmp_path):
     path = tmp_path / 'rollout.jsonl'
     def codex(at, role, text, phase=None):
@@ -251,6 +284,7 @@ def test_uncertain_newline_and_codex_commentary(tmp_path):
     write(path, [codex(10, 'user', 'Prompt'), codex(11, 'assistant', 'Narration', 'commentary')])
     cache = TranscriptCache()
     assert [t.text for t in cache.read(path, 'codex').visible(False)] == ['Prompt']
+    assert cache.read(path, 'codex').note == 'Narration'
     data = json.dumps(codex(12, 'assistant', 'Answer', 'final_answer')).encode()
     with path.open('ab') as fh:
         fh.write(data[:30])

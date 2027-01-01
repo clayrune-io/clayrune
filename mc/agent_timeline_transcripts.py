@@ -76,6 +76,7 @@ class Transcript:
     opened: bool = False
     predecessor: tuple[str, str] | None = None
     step: str = ''
+    note: str = ''  # what the agent last said mid-turn; never a reply of its own
 
     def finish(self, legacy: bool = False):
         if self.pending and (self.final or legacy):
@@ -84,12 +85,18 @@ class Transcript:
         self.pending_message = ''
         self.final = False
 
+    def remark(self, text: str = ''):
+        """Text that turned out to lead into more work is progress, not a reply."""
+        text = text or '\n\n'.join(turn.text for turn in self.pending)
+        if text and not hidden(text):
+            self.note = text
+
     def reply(self) -> Turn:
         last = self.pending[-1]
         return Turn(self.pending[0].key, last.time, '\n\n'.join(t.text for t in self.pending), 'agent')
 
     def prompt(self, key: str, at: float, raw: str, provider: str):
-        self.step = ''
+        self.step = self.note = ''
         lineage = runtime.handoff_lineage(raw)
         if not self.opened:
             self.opened = True
@@ -168,6 +175,8 @@ class Transcript:
                 self.finish()
             if reason in ('tool_use', 'pause_turn', 'refusal') or any(
                     isinstance(block, dict) and block.get('type') == 'tool_use' for block in blocks):
+                if reason != 'refusal':
+                    self.remark(parts(content, ('text',)))
                 self.pending.clear()
                 self.pending_message = message_id
                 self.step = claude_step(blocks) or self.step
@@ -193,6 +202,7 @@ class Transcript:
             return
         kind, role = payload.get('type'), payload.get('role')
         if kind in ('function_call', 'custom_tool_call', 'local_shell_call'):
+            self.remark()
             self.pending.clear()
             self.step = CODEX_STEP
             return
@@ -205,6 +215,8 @@ class Transcript:
         elif role == 'assistant' and raw and payload.get('phase') in (None, 'final_answer'):
             self.pending = [Turn(key, at, raw, 'agent')]
             self.final = payload.get('phase') == 'final_answer'
+        elif role == 'assistant' and raw:
+            self.remark(raw)
 
 
 class TranscriptCache:
@@ -226,7 +238,7 @@ class TranscriptCache:
         transcript = Transcript(offset=cached.offset, turns=list(cached.turns), title=cached.title,
                                 pending=list(cached.pending), pending_message=cached.pending_message,
                                 final=cached.final, opened=cached.opened,
-                                predecessor=cached.predecessor, step=cached.step) if append and cached is not None else Transcript()
+                                predecessor=cached.predecessor, step=cached.step, note=cached.note) if append and cached is not None else Transcript()
         parse = transcript.codex if provider == 'codex' else transcript.claude
         with (runtime.open_codex_rollout(path) if compressed else path.open('rb')) as stream:
             if transcript.offset:

@@ -22,7 +22,7 @@ import { chatListSnapshot } from './project-chat-cache.js';
 import { withoutSender } from './chat-sender-line.js';
 import { createOlderChats, findOlderConversation, removeOlderConversation } from './conversation-older.js';
 import { pinNewestLeadChat, railCharacterFromRef } from './rail-project-lead.js';
-import { automaticRun, onePerSession, railRunsHTML, railSlim, railThreads, railTime, railTitle } from './rail-threads.js';
+import { automaticRun, onePerSession, railRunsHTML, railSlim, railThreads, railTime, railTitle, runsInChatsHTML } from './rail-threads.js';
 import { voiceChatHTML } from './voice-chat.js';
 import { projectChatCueHTML, projectIdentityAttrs } from './project-chat-identity.js';
 import { closeTimeline, openDefaultTimeline, openTimeline, renameTimeline, resetTimeline, showPlainChat, timelineAgent, timelineEnabled,
@@ -3132,7 +3132,7 @@ function _railChannelHTML(p) {
     const _hiddenKeys = _hiddenConvSet(p.id);
     const _all = _userInitiatedConvos(p.id, true).filter(c => _convCharKey(c) === r.key && !_isNoiseConvoRow(c, { channel: true }));
     const _shown = c => !_hiddenKeys.has(_convHideKey(c));
-    const threads = railSlim() ? railThreads(p.id, _all, _shown, _showHiddenConvos[p.id]) : null;
+    const threads = railSlim() ? railThreads(p.id, _all, _shown, _showHiddenConvos[p.id], _isLiveConv(p)) : null;
     const _hiddenHere = threads ? threads.hiddenPool : _all.filter(c => !_shown(c));
     const convos = threads ? threads.threads : _showHiddenConvos[p.id] ? _all : _all.filter(_shown);
     // Rendered whenever this person has ANY chat at all, hidden ones included —
@@ -3140,7 +3140,7 @@ function _railChannelHTML(p) {
     // conversations yet" with no toggle left to bring them back.
     const list = (convos.length || _hiddenHere.length)
       ? mobileUserConversationsHTML(p, convos, { listKey: p.id + '|ch|' + r.key, hiddenPool: _hiddenHere, slim: !!threads })
-      : railEmptyStateHTML(p.id, `<div class="agent-rail-empty">No conversations with ${who} yet.</div>`);
+      : railEmptyStateHTML(p.id, `<div class="agent-rail-empty">No conversations with ${who} yet.${runsInChatsHTML(p.id, threads?.runs)}</div>`);
     return rowHTML + `<div class="channel-expanded">${list}</div>`;
   };
   const leadHTML = lead ? renderPerson(lead, lead.liveState?.state === 'working') : '';
@@ -3181,6 +3181,21 @@ function openChannelPerson(projectId, key) {
 }
 window.openChannelPerson = openChannelPerson;
 
+const _isLiveConv = p => {
+  const states = _liveConvStates(p);
+  return c => !!_convLiveState(states, c);
+};
+
+// The newest chat this person is working in, from the live status, which is known
+// before the chat lists have loaded.
+function _liveRunOf(projectId, key) {
+  const [sid, s] = Object.entries(agentStatusCache)
+    .filter(([, s]) => s?.projectId === projectId && _convCharKey(s) === key
+      && (s.status === 'running' || s.waitingForQuestion || s.waitingForPlanApproval))
+    .sort((a, b) => String(b[1].startedAt || '').localeCompare(String(a[1].startedAt || '')))[0] || [];
+  return sid ? { session: sid, native_id: s.claudeSessionId || '', live: true } : null;
+}
+
 // What the rail follows: a timeline is one agent, not one session.
 const _railOpenId = (projectId, sid = activeAgentTab[projectId]) =>
   timelineAgent(projectId) ? `timeline:${timelineAgent(projectId)}` : sid;
@@ -3214,7 +3229,8 @@ function openPersonTimeline(projectId, key, row, focus) {
   const project = allProjects.find(item => item.id === projectId);
   const character = row ? _convCharFor(row) : project && _rosterPerson(project, key)?.char;
   if (timelineEnabled()) delete agentConvNew[projectId];   // picking someone leaves the blank composer
-  return openTimeline(projectId, key, character?.agent_name || character?.display_name, _timelineOpener(projectId), focus);
+  return openTimeline(projectId, key, character?.agent_name || character?.display_name, _timelineOpener(projectId), focus,
+    () => _liveRunOf(projectId, key));
 }
 
 // Clicking the SAME row again collapses it (Ron, mobile, 2026-09-10: "only

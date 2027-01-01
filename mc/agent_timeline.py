@@ -142,13 +142,13 @@ def project_topic(sid, topic, read_source):
     latest_prompt = ''
     prompts: dict[str, list[float]] = {}
     keys = set()
-    step = ''
+    step = note = ''
     for index, (provider, native) in enumerate(sources):
         transcript = read_source(provider, native)
         if transcript is None:
             continue
         title = transcript.title or title
-        step = transcript.step
+        step, note = transcript.step, '' if transcript.final else transcript.note
         for ordinal, turn in enumerate(transcript.visible(closed=not working or index < len(sources) - 1)):
             if turn.key in keys:
                 continue
@@ -211,7 +211,7 @@ def project_topic(sid, topic, read_source):
     provider, native = next(reversed(sources), (latest.get('provider') or 'claude', ''))
     return dict(id=sid, title=label, session=sid, native_id=native, provider=provider, run=topic['run'],
                 live=topic['live'], waiting=waiting, working=working, custom_title=bool(title),
-                step=step if working else '',
+                step=step if working else '', note=note if working else '',
                 time=max((item['time'] for item in display), default=epoch(latest.get('started_at')))), display
 
 

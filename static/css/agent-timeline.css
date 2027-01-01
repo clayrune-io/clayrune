@@ -232,6 +232,8 @@ mc-agent-timeline button {
   background: var(--border2);
 }
 
+.timeline-note { color: var(--text-dim); }
+.timeline-note[hidden] { display: none; }
 .timeline-working { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .timeline-working .typing-indicator { flex: none; }
 .timeline-working [data-step] { min-width: 0; overflow-wrap: anywhere; color: var(--text-dim); font-size: 0.85em; }

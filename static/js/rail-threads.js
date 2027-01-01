@@ -1,11 +1,12 @@
 // The chat list beside "Main chat and threads" on a wide window: one line per
-// thread, under the name the thread view gives it. Runs nobody typed in are only
-// in the Chats list. The classic view does not use this file.
+// thread, under the name the thread view gives it. Runs nobody typed in are in
+// the Chats list, and under their person only while there is something to follow.
+// The classic view does not use this file.
 //
 // conversation.js still draws the rows; this decides which rows, their titles
 // and which are left out. The thread names arrive with the timeline feed, after the
 // list is first drawn, so the last known ones are kept per project.
-import { timelineEnabled } from './agent-timeline.js';
+import { timelineEnabled, timelineRun } from './agent-timeline.js';
 
 const store = 'mc_thread_names:';
 const cache = new Map();
@@ -49,15 +50,26 @@ export function onePerSession(convos) {
 export const automaticRun = (project, c) => !c.human_joined && !!c.trigger_type
   && c.trigger_type !== 'manual' && !nameFor(project, c);
 
+const isOpen = (project, c) => {
+  const open = timelineRun(project);
+  return !!open && (c.mc_session_id === open || c.claude_session_id === open);
+};
+
 // `shown(c)` is false for a chat the user hid. A hidden chat the user asked to
-// see again stays in the plain list, where the reveal is visible.
-export function railThreads(project, all, shown, revealed) {
-  const rows = onePerSession(all).filter(c => !automaticRun(project, c));
+// see again stays in the plain list, where the reveal is visible. `live(c)` is
+// true while a chat works or waits for an answer; `runs` counts those left out.
+export function railThreads(project, all, shown, revealed, live) {
+  const sessions = onePerSession(all);
+  const rows = sessions.filter(c => !automaticRun(project, c) || live(c) || isOpen(project, c));
   const hiddenPool = rows.filter(c => !shown(c));
   const threads = revealed ? [...rows] : rows.filter(shown);
   threads.sort((a, b) => Number(isMain(project, b)) - Number(isMain(project, a)));
-  return { threads, hiddenPool };
+  return { threads, hiddenPool, runs: sessions.length - rows.length };
 }
+
+export const runsInChatsHTML = (project, runs) => !runs ? '' : `<div class="rail-runs-note">${runs === 1
+  ? '1 chat started by a timer or another agent is' : `${runs} chats started by a timer or another agent are`} in
+  <button type="button" onclick="setRailMode('${window.jsAttr(project)}','chats')">Chats</button>.</div>`;
 
 // Scheduled runs, at the end of the Chats list.
 export function railRunsHTML(key, runs, rowHTML) {

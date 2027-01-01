@@ -129,7 +129,7 @@ export class FeedView {
     this.placed = this.scroll.scrollTop;
   }
 
-  paint({ working, step = '', threshold = 0, empty, main }) {
+  paint({ working, step = '', note = '', threshold = 0, empty, main }) {
     const { view, state } = this;
     const items = [...view.items, ...view.pending].sort(order);
     const now = new Date();
@@ -150,7 +150,8 @@ export class FeedView {
       html += item.kind === 'thread' ? threadCardHTML(item, state) : messageHTML(item);
     }
     if (!items.length) html += `<p class="timeline-empty">${esc(view.loaded || !main && !view.sid ? empty : 'Loading conversation…')}</p>`;
-    if (working) html += `<div class="timeline-working" role="status" aria-label="${esc(state.name)} is working">${dotsHTML}<span data-step></span></div>`;
+    if (working) html += `<div class="timeline-message timeline-note" data-note hidden><div class="timeline-message-text is-rich"></div></div>
+      <div class="timeline-working" role="status" aria-label="${esc(state.name)} is working">${dotsHTML}<span data-step></span></div>`;
     if (this.markup !== html) {
       this.messages.innerHTML = html;
       this.markup = html;
@@ -161,6 +162,12 @@ export class FeedView {
     if (line && line.textContent !== step) {
       line.textContent = step;
       line.parentElement.setAttribute('aria-label', `${state.name} is working${step ? `: ${step}` : ''}`);
+    }
+    const said = this.messages.querySelector('[data-note]');
+    if (said && (said.dataset.note !== note)) {
+      said.dataset.note = note;
+      said.hidden = !note;
+      said.firstElementChild.innerHTML = note ? timelineReplyHTML(note, '') : '';
     }
     this.place();
   }

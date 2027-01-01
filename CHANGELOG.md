@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2027-01-01] - See what a working agent is doing in the thread view
+
+- With **Main chat and threads**, choosing a person whose only chat was started by another agent or a timer now opens that chat while it works. It used to open an empty Main. Running chats are listed under their person; finished ones stay in **Chats**, and the person's empty list links there.
+- While an agent works, its latest progress message appears above the line naming its current step. Every step is still under **Show work**.
+
 ## [2027-01-01] - Chat header shows the effective rollover limit (MC-1226)
 
 - The context meter shows the limit Clayrune uses for that chat, updates as the limit changes, and shows only the token count when the limit is unavailable or token-based rollover is off.
