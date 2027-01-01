@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2027-01-01] - Chat header shows the effective rollover limit (MC-1226)
+
+- The context meter shows the limit Clayrune uses for that chat, updates as the limit changes, and shows only the token count when the limit is unavailable or token-based rollover is off.
+
 ## [2027-01-01] - Email replies reach long-running chats again
 
 - Replying by email to a chat that had moved to a fresh context was silently refused, and the reply waited at the mail relay. Replies are now accepted after a chat rolls over, and threads that were already stuck are repaired when the server starts. Replies still waiting at the relay are then delivered.

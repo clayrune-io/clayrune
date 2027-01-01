@@ -1188,10 +1188,14 @@ Two layers of context every agent sees:
   and built-in agent type. A verified floor reserves 60,000 tokens for work.
   Set an explicit target by character, model, or effort through the config API
   using `context_rollover_overrides`. Existing character pins still work when
-  they leave the required room. If Clayrune cannot compute a limit, it uses
-  `context_rollover_tokens` (default 200,000). Set it to `0` to disable the
-  token trigger. The context meter shows the global setting. Config edits keep
-  their passcode requirement. [Context rollover thresholds](ROLLOVER_THRESHOLDS.md)
+  they leave the required room. If neither an override nor a computed limit
+  applies, Clayrune uses the base from `context_rollover_tokens` (default
+  200,000), subject to the model and starting size. Set it to `0` to disable
+  the token trigger. The chat header meter shows the current token count and
+  the effective limit. On phones, tap the compact header to see the meter.
+  The tooltip explains where the limit came from. When the limit is disabled
+  or unavailable, the meter shows just the token count.
+  Config edits keep their passcode requirement. [Context rollover thresholds](ROLLOVER_THRESHOLDS.md)
 - **Shared Rules** (`SHARED_RULES.md`) — sidebar entry → injects rules
   into every agent's system prompt across every project. Use for stuff like
   *"never commit without my approval"*, *"always run tests before

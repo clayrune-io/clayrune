@@ -159,6 +159,7 @@ from mc.state import (
 )
 
 import mc.agent_runtime as _agent_runtime  # Multi-provider abstraction
+import mc.context_meter as _context_meter
 import mc.context_profile as _context_profile  # backlog 4a11b6a5: per-model context slim
 from mc import allowance_state as _allowance_state
 from mc import limit_resume as _limit_resume
@@ -7964,19 +7965,6 @@ def _mark_human_joined(project_id, session_id):
         _log(f'[human-joined] {project_id}/{session_id}: stamp failed: {e}')
 
 
-def _context_window_for(provider: str):
-    """The vendor's declared max context size (docs/CONTEXT_ECONOMY_SPEC.md
-    §1's `context_window` field), or None when the runtime doesn't declare
-    one (Gemini/Qwen/Codex today — RuntimeCapabilities.context_window
-    defaults to None). Never fabricated: the counter this feeds shows '—'
-    for the denominator too when unknown, not a guessed number.
-    """
-    try:
-        return _agent_runtime.get_runtime((provider or 'claude').lower()).capabilities().context_window
-    except Exception:
-        return None
-
-
 def _session_usage_payload(session: dict) -> dict:
     """Build the usage/cost/turns/context slice of an SSE payload, gated on
     provider capabilities.
@@ -7989,14 +7977,8 @@ def _session_usage_payload(session: dict) -> dict:
     counter).  cost_usd and num_turns are only included when their respective
     capability flags are set.
 
-    `context_tokens`/`context_window` are NOT capability-gated the same way:
-    unlike usage/cost/turns, `normalize_context_tokens` can resolve a figure
-    for a provider with emits_usage=False (Gemini's TURN_END usage/stats,
-    agent_runtime.py:4013-4018) — the live context counter (§5) must work
-    for every vendor, so these ride on whatever `session['context_tokens']`
-    actually holds, independent of the emits_usage flag. Always present as
-    keys (None, never a fabricated 0, when not yet known) so the frontend
-    doesn't have to special-case "key absent" vs "value unknown".
+    Context fields are independent of usage capabilities. Some providers
+    report a context reading even when they do not emit cumulative usage.
     """
     provider = (session.get('provider') or 'claude').lower()
     try:
@@ -8015,8 +7997,7 @@ def _session_usage_payload(session: dict) -> dict:
             out['cost_estimate_models'] = session.get('cost_estimate_models', {})
     if caps.emits_num_turns:
         out['num_turns'] = session.get('num_turns', 0)
-    out['context_tokens'] = session.get('context_tokens')
-    out['context_window'] = _context_window_for(provider)
+    out.update(_context_meter.payload(session))
     # Refused tool calls. Not capability-gated on a flag of its own: only
     # runtimes that actually report denials ever populate it, and an empty list
     # is the honest answer for the rest (nothing was refused that we saw).
@@ -15276,7 +15257,7 @@ def agent_stream(project_id):
         # terminal states) is unaffected.
         last_emitted_status = None
         last_emitted_activity = None  # '' | 'thinking' | 'writing' | 'tool'
-        last_emitted_context_tokens = None  # int | None — see the `context` event below
+        last_emitted_context = None
         emitted_qids = set()  # per-stream: don't re-emit same question_id
         while True:
             current = agent_sessions.get(session_id)
@@ -15366,20 +15347,16 @@ def agent_stream(project_id):
                 yield f"data: {json.dumps({'type': 'activity', 'state': act or ''})}\n\n"
                 last_emitted_activity = act
 
-            # Live context-size counter (docs/CONTEXT_ECONOMY_SPEC.md §5):
-            # `session['context_tokens']` updates PER MODEL CALL, not just at
-            # turn end (_note_call_context_tokens fires on every streamed
-            # assistant message — several per turn on a tool-use-heavy
-            # Claude turn), so polling it here on the same 0.3s cadence as
-            # `activity` pushes the figure live during a turn instead of only
-            # at turn_complete/status. Emitted only on change, same as
-            # `activity` — a session that never got a figure (context_tokens
-            # stays None) never emits at all, matching "unknown stays unknown".
-            _ctx_now = session.get('context_tokens')
-            if _ctx_now != last_emitted_context_tokens:
-                _ctx_window = _context_window_for(session.get('provider') or 'claude')
-                yield f"data: {json.dumps({'type': 'context', 'context_tokens': _ctx_now, 'context_window': _ctx_window})}\n\n"
-                last_emitted_context_tokens = _ctx_now
+            # A change to the limit alone must repaint the live meter. An
+            # empty reading after rollover clears the outgoing meter, even
+            # when this stream only connected after the roll.
+            context = _context_meter.payload(session)
+            if context != last_emitted_context and (
+                context['context_tokens'] is not None or last_emitted_context is not None
+                or session.get('_rolled_from')
+            ):
+                yield f"data: {json.dumps({'type': 'context', **context})}\n\n"
+                last_emitted_context = context
 
             if is_mode_b:
                 # A session that is idle ONLY because it is blocked on an
@@ -17569,17 +17546,7 @@ def agent_status(project_id):
                 'usage': s.get('usage', {}),
                 'cost_usd': s.get('cost_usd', 0),
                 'num_turns': s.get('num_turns', 0),
-                # Live context-size counter (docs/CONTEXT_ECONOMY_SPEC.md §5):
-                # the SAME per-turn normalized figure the auto-fresh rollover
-                # trigger reads (_auto_fresh_trigger / mc.rollover_decision.capture)
-                # — this was previously set on the in-memory session dict
-                # (_note_call_context_tokens et al.) but never surfaced past
-                # that point, so /agent/status genuinely never returned it
-                # (not a null-vs-absent serializer bug — the key was simply
-                # missing). None (never a fabricated 0) when no usage has
-                # been recorded yet — "unknown stays unknown".
-                'context_tokens': s.get('context_tokens'),
-                'context_window': _context_window_for(s.get('provider') or 'claude'),
+                **_context_meter.payload(s),
                 'mode': s.get('mode', 'A'),
                 'long_session_advisory': _long_session_advisory(s),
                 'process_alive': s.get('process_alive', False) if s.get('mode') == 'B' else (s['status'] in ('running',)),

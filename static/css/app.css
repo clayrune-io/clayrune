@@ -2502,8 +2502,11 @@
     .agent-tab-bar::-webkit-scrollbar { display: none; }
     .agent-tab { padding: 4px 8px !important; font-size: 11px !important; max-width: 110px !important; flex-shrink: 0 !important; }
     .agent-tab-new { padding: 4px 8px !important; font-size: 11px !important; flex-shrink: 0 !important; white-space: nowrap; }
-    /* Per-session metrics (elapsed · tokens · turns) hidden on mobile — too noisy on a small screen */
-    .token-badge { display: none !important; }
+    /* Keep the rollover meter in the mobile header. */
+    .token-badge:not(:has(.ctx-counter)), .token-badge-detail { display: none; }
+    .token-badge:has(.ctx-counter) {
+      font: 11px 'JetBrains Mono', monospace; color: var(--text-faint); white-space: nowrap;
+    }
     .agent-activity { display: none !important; }
     .card-section { padding: 8px 10px 8px 14px !important; }
     .btn-popout { display: none !important; }

@@ -865,6 +865,146 @@ def test_stream_emits_no_context_event_when_never_recorded(client):
     assert not any(e.get('type') == 'context' for e in evs)
 
 
+@pytest.mark.parametrize(('provider', 'floor', 'config', 'source', 'guard'), [
+    ('claude', 89_000, {'context_rollover_overrides': [
+        {'model': 'opus', 'effort': 'high', 'tokens': 250_000}]}, 'override', None),
+    ('claude', 89_000, {}, 'computed', None),
+    ('codex', None, {'context_rollover_tokens': 180_000}, 'base', None),
+    ('claude', 89_000, {'context_rollover_tokens': 0}, 'disabled', None),
+    ('claude', 89_000, {'context_rollover_overrides': [
+        {'model': 'opus', 'tokens': 900_000}]}, 'override', 'window_cap'),
+])
+def test_context_rollover_limit_matches_decision(client, monkeypatch, provider, floor,
+                                                 config, source, guard):
+    from mc import state
+    from mc.rollover_decision import capture
+    from mc.rollover_request import Call
+
+    sid = 'sse-limit'
+    _seed_stream_session(sid, [])
+    session = state.agent_sessions[sid]
+    session.update(session_id=sid, task='t', started_at='', provider=provider,
+                   context_tokens=122_000, _mt_fresh_floor=floor, claude_session_id='native',
+                   model='sonnet' if provider == 'claude' else 'gpt-6', effective_effort='low')
+    if provider == 'claude':
+        # A newer subagent reading is in context_tokens. The trigger matches
+        # the main call's actual model and request effort instead.
+        session['_rollover_call'] = Call('native', 'msg', 120_000, 'opus', None,
+                                         effort='high', checked=True)
+    monkeypatch.setattr(state, 'CONFIG', {'context_rollover_tokens': 200_000, **config})
+    decision = capture(session, 'message_boundary', 'tokens',
+                       120_000 if provider == 'claude' else 122_000)
+    reason = decision.fields['threshold_reason']
+    assert reason.split(':')[0].split('/')[0] == source
+    assert (reason.partition('/')[2] or None) == guard
+
+    row = client.get('/api/project/sse-test-proj/agent/status').get_json()['sessions'][0]
+    resp = client.get(f'/api/project/sse-test-proj/agent/stream?session={sid}', buffered=False)
+    try:
+        _, event = _sse_events(resp, 2)
+        assert event['type'] == 'context'
+        session['status'] = 'idle'
+        _, complete = _sse_events(resp, 2)
+        assert complete['type'] == 'turn_complete'
+    finally:
+        resp.close()
+    for payload in (row, event, complete):
+        assert payload['context_tokens'] == decision.fields['context_tokens']
+        assert payload['context_rollover_limit'] == decision.fields['threshold']
+        assert payload['context_rollover_source'] == source
+        assert payload['context_rollover_guard'] == guard
+
+
+def test_context_event_updates_at_same_size_and_clears_on_rollover(client, monkeypatch):
+    from mc import state
+    from mc.blueprints.agent_routes import _mark_context_rolled
+    from mc.rollover_request import Call
+
+    sid = 'sse-changing-limit'
+    _seed_stream_session(sid, [])
+    session = state.agent_sessions[sid]
+    session.update(provider='claude', model='opus', claude_session_id='outgoing',
+                   context_tokens=120_000)
+    monkeypatch.setattr(state, 'CONFIG', {
+        'context_rollover_tokens': 180_000,
+        'context_rollover_overrides': [
+            {'model': 'sonnet', 'effort': 'high', 'tokens': 310_000},
+        ],
+    })
+    url = f'/api/project/sse-test-proj/agent/stream?session={sid}'
+    resp = client.get(url, buffered=False)
+    try:
+        _, event = _sse_events(resp, 2)
+        assert event['context_rollover_limit'] == 180_000
+        assert event['context_rollover_source'] == 'base'
+
+        session['_mt_fresh_floor'] = 89_000
+        floor_event, = _sse_events(resp, 1)
+        assert floor_event['type'] == 'context'
+        assert floor_event['context_tokens'] == event['context_tokens']
+        assert floor_event['context_rollover_source'] == 'computed'
+
+        session['_rollover_call'] = Call('outgoing', 'msg', 120_000, 'sonnet', None,
+                                         effort='high', checked=True)
+        model_event, = _sse_events(resp, 1)
+        assert model_event['type'] == 'context'
+        assert model_event['context_tokens'] == event['context_tokens']
+        assert model_event['context_rollover_limit'] == 310_000
+        assert model_event['context_rollover_source'] == 'override'
+
+        state.CONFIG['context_rollover_tokens'] = 0
+        settings_event, = _sse_events(resp, 1)
+        assert settings_event['type'] == 'context'
+        assert settings_event['context_tokens'] == event['context_tokens']
+        assert settings_event['context_rollover_limit'] == 0
+        assert settings_event['context_rollover_source'] == 'disabled'
+
+        _mark_context_rolled(session, 'outgoing')
+        session['claude_session_id'] = 'fresh'
+        reset_event, = _sse_events(resp, 1)
+        assert reset_event['type'] == 'context'
+        assert reset_event['context_tokens'] is None
+        assert reset_event['context_rollover_limit'] is None
+        assert reset_event['context_rollover_source'] is None
+    finally:
+        resp.close()
+
+    resp = client.get(url, buffered=False)
+    try:
+        _, reset_after_reconnect = _sse_events(resp, 2)
+        assert reset_after_reconnect == reset_event
+    finally:
+        resp.close()
+
+
+def test_context_limit_failure_keeps_status_and_stream_readable(client, monkeypatch):
+    from mc import context_meter, state
+
+    def fail_resolution(*args):
+        raise RuntimeError('test resolver failure')
+
+    diagnostics = []
+    monkeypatch.setattr(context_meter, 'resolve', fail_resolution)
+    monkeypatch.setattr(context_meter, '_log', diagnostics.append)
+    sid = 'sse-unavailable-limit'
+    _seed_stream_session(sid, [])
+    state.agent_sessions[sid].update(session_id=sid, task='t', started_at='',
+                                    context_tokens=120_000)
+    row = client.get('/api/project/sse-test-proj/agent/status').get_json()['sessions'][0]
+    resp = client.get(f'/api/project/sse-test-proj/agent/stream?session={sid}', buffered=False)
+    try:
+        _, event = _sse_events(resp, 2)
+        assert event['type'] == 'context'
+    finally:
+        resp.close()
+    for payload in (row, event):
+        assert payload['context_tokens'] == 120_000
+        assert payload['context_rollover_limit'] is None
+        assert payload['context_rollover_source'] is None
+    assert len(diagnostics) == 2
+    assert all('test resolver failure' in message for message in diagnostics)
+
+
 # ── in-chat model switcher: POST /agent/<sid>/model (pin/clear) ───────────────
 
 def _seed_model_session(sid, provider='claude', model='claude-opus-4-8',

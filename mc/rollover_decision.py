@@ -11,7 +11,7 @@ from typing import Any
 from mc import state
 from mc.core import _log
 from mc.rollover_model_table import MODEL_TABLE, canonical_model_id
-from mc.rollover_request import call_facts
+from mc.rollover_request import resolution_inputs
 from mc.rollover_threshold import _character_ref, resolve
 
 _APPEND_LOCK = threading.Lock()
@@ -36,15 +36,15 @@ def capture(
 ) -> Decision:
     session = source if isinstance(source, dict) else {}
     tokens = detail if trigger_reason in ('tokens', None) else None
-    observed, effort = call_facts(session, tokens)
+    inputs = resolution_inputs(session, tokens)
+    observed = inputs['observed_model']
+    effort = inputs['effective_effort']
     requested = session.get('model', session.get('agent_model')) or None
-    observed = observed or session.get('observed_model')
     canonical = canonical_model_id(observed)
     requested_id = canonical_model_id(requested)
     if (canonical is None and requested_id
             and (requested_id in MODEL_TABLE or requested_id.startswith('claude-'))):
         canonical = requested_id
-    inputs = dict(session, observed_model=observed, effective_effort=effort)
     resolution = resolve(inputs, state.CONFIG) if trigger_reason in ('tokens', None) else None
     threshold = resolution.tokens if resolution else None
     floor = session.get('_mt_fresh_floor')

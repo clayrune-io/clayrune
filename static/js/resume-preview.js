@@ -629,6 +629,7 @@ async function _readAgentBuffer(projectId, sessionId) {
     // the authoritative /agent/status here so the UI catches up regardless.
     const serverStatus = sess.status;
     const cached = agentStatusCache[sessionId];
+    if (cached) Object.assign(cached, window.contextMeterFields?.(sess));
     if (serverStatus && cached && cached.status !== serverStatus) {
       cached.status = serverStatus;
       if (sess.usage) cached.usage = sess.usage;
@@ -1264,11 +1265,7 @@ function connectAgentStream(projectId, sessionId) {
           if (msg.usage) agentStatusCache[sessionId].usage = msg.usage;
           if (msg.cost_usd !== undefined) agentStatusCache[sessionId].cost_usd = msg.cost_usd;
           if (msg.num_turns !== undefined) agentStatusCache[sessionId].num_turns = msg.num_turns;
-          // context_tokens/context_window always ride on this payload now
-          // (docs/CONTEXT_ECONOMY_SPEC.md §5) — typeof-checked so a null
-          // (genuinely unknown) doesn't get coerced into the cache as 0.
-          if (typeof msg.context_tokens === 'number') agentStatusCache[sessionId].contextTokens = msg.context_tokens;
-          if (typeof msg.context_window === 'number') agentStatusCache[sessionId].contextWindow = msg.context_window;
+          Object.assign(agentStatusCache[sessionId], window.contextMeterFields?.(msg));
         }
         updateHistoryStatus(sessionId, 'idle');
         updateAgentStatusUI(sessionId, 'idle');
@@ -1325,8 +1322,7 @@ function connectAgentStream(projectId, sessionId) {
           if (msg.usage) agentStatusCache[sessionId].usage = msg.usage;
           if (msg.cost_usd !== undefined) agentStatusCache[sessionId].cost_usd = msg.cost_usd;
           if (msg.num_turns !== undefined) agentStatusCache[sessionId].num_turns = msg.num_turns;
-          if (typeof msg.context_tokens === 'number') agentStatusCache[sessionId].contextTokens = msg.context_tokens;
-          if (typeof msg.context_window === 'number') agentStatusCache[sessionId].contextWindow = msg.context_window;
+          Object.assign(agentStatusCache[sessionId], window.contextMeterFields?.(msg));
         }
         updateHistoryStatus(sessionId, msg.status);
         // Surface a fresh auth banner if the session ended in error (claude's
@@ -1414,8 +1410,7 @@ function connectAgentStream(projectId, sessionId) {
         // cost real paint time and risk the mobile IME-death class of bug.
         const cached = agentStatusCache[sessionId];
         if (cached) {
-          cached.contextTokens = (typeof msg.context_tokens === 'number') ? msg.context_tokens : null;
-          if (typeof msg.context_window === 'number') cached.contextWindow = msg.context_window;
+          Object.assign(cached, window.contextMeterFields?.(msg));
           const el = document.getElementById(`session-metrics-${sessionId}`);
           if (el) el.innerHTML = sessionMetricsHTML(cached, _getProviderCaps(cached.provider || 'claude'));
         }

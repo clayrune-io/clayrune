@@ -133,3 +133,10 @@ def main_context_tokens(source: Any, native: str, tokens: Any) -> Any:
     if tokens is not None and isinstance(call, Call) and call.native == native:
         return call.tokens
     return tokens
+
+
+def resolution_inputs(session: dict[str, Any], context_tokens: object) -> dict[str, Any]:
+    """Prefer the model and effort of the call that supplied this reading."""
+    observed, effort = call_facts(session, context_tokens)
+    return dict(session, observed_model=observed or session.get('observed_model'),
+                effective_effort=effort)

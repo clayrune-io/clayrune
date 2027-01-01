@@ -48,7 +48,10 @@ session, a `scope:name` character reference, or character metadata.
 The config API accepts integer numbers and integer strings for token counts.
 Fractional and non-finite values, booleans, and malformed overrides fall
 through. `PUT /api/config` uses the existing passcode and unattended-caller
-checks. The context meter continues to display the global setting.
+checks. The chat header meter shows the current context size alongside the
+effective rollover limit after any adjustments. Its tooltip explains how
+Clayrune selected the limit. When the limit is disabled or unavailable, the
+meter shows just the size. A fresh context shows a dash until its first reading.
 
 Settings > Providers edits `context_rollover_by_character`
 (`static/js/rollover-limit-settings.js`). It refuses a new value that is not a
