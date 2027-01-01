@@ -506,7 +506,7 @@ not worth it.
 | unit | module | depends on | lands as |
 | --- | --- | --- | --- |
 | **U0** census + precision gate | `tools/memory-eval/provenance_census.py` | none | **BUILT 2027-01-01.** Report: per-corpus volatile counts, 50-claim hand-graded samples, the curated-index listing. The 50-claim sample did not settle the gate: the first lexicon scored 46 of 50 on one sample and 43 of 49 on a second, 0.899 together. The gate moved to U5's row |
-| **U1** classifier | `mc/memory_claims.py` | U0's lexicon | pure functions + tests, no caller |
+| **U1** classifier | `mc/memory_claims.py` | U0's lexicon | **BUILT 2027-01-01** (commit `d41c4676`, classifier hash `50f436e5260e4e78`). Pure functions + tests, no caller. Measured once on U5's gate draw (seed 9161, chosen before the draw): 95 of 100 as the builder graded it, 4 of those rows borderline (91 if all four are wrong), 1 a stated default (94 under the other reading, 90 with both). By class: config 4/6, vcs 65/67, runtime 16/17, install 1/1, account 2/2, deploy 7/7. Recall read, not part of the gate: 5 of 30 unflagged sentences were missed claims (4 without the stated default), so the label finds claims, it does not prove a unit has none. The coordinator's re-read of the sheet decides the gate |
 | **U2** evidence index | `mc/memory_evidence.py` | none | pure over transcript lines + tests, no caller |
 | **U3** matcher + record store | `mc/memory_provenance.py` | U1, U2 | `match()`, tag grammar, strip, sidecar append/lookup |
 | **U4** Scribe hook, report mode | 3-line call in `_write_session_memory` | U3 | records + stats (`provenance_checked`, `_unverified`, `_contradicted`, `_doc_sourced`) in `/scribe-stats`, **no text change**. Soak a week |
