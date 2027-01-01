@@ -508,14 +508,35 @@ not worth it.
 | **U0** census + precision gate | `tools/memory-eval/provenance_census.py` | none | **BUILT 2027-01-01.** Report: per-corpus volatile counts, 50-claim hand-graded samples, the curated-index listing. The 50-claim sample did not settle the gate: the first lexicon scored 46 of 50 on one sample and 43 of 49 on a second, 0.899 together. The gate moved to U5's row |
 | **U1** classifier | `mc/memory_claims.py` | U0's lexicon | **BUILT 2027-01-01** (commit `d41c4676`, classifier hash `50f436e5260e4e78`). Pure functions + tests, no caller. Measured once on U5's gate draw (seed 9161, chosen before the draw): 95 of 100 as the builder graded it, 4 of those rows borderline (91 if all four are wrong), 1 a stated default (94 under the other reading, 90 with both). By class: config 4/6, vcs 65/67, runtime 16/17, install 1/1, account 2/2, deploy 7/7. Recall read, not part of the gate: 5 of 30 unflagged sentences were missed claims (4 without the stated default), so the label finds claims, it does not prove a unit has none. The coordinator's re-read of the sheet decides the gate |
 | **U2** evidence index | `mc/memory_evidence.py` | none | **BUILT 2027-01-01** (commits `6425007a`, `f2addfc1`). Pure over transcript lines + tests, no caller. Claude `.jsonl` only; other providers get an empty index and the reason. A shell command is split into parts and the weakest part decides; anything not fully understood is `self-write`. **Decided in review (Dave, 2027-01-01): a local GET is `live` only when its whole route is on a closed list in the module, `LOCAL_LIVE_ROUTES`** (config, version, system heartbeat, system status, system update status, engine preferences, agent providers, browser profiles; each handler read first). A route that relays task text, log lines or command output (floor, agent status, jobs, processes, restart status, schedules) and any route not on the list is `doc`; browser page-text routes are `external`. The matcher cannot undo this later: most such calls are piped through `python -c` or `jq`, so a relayed line and a state field look alike by then. A proxied or pinned request (`curl -x`, `--proxy`, `--resolve`, a proxy variable) and a command that assigns `PATH` are `self-write`. Measured, no gate, on 300 real transcripts (9,630 calls), before the list and after: live 70 then 28, file-state 50 then 39, code 2,916 then 2,856, doc 2,036 then 2,151, memory 49, self-write 4,440, external 69 then 67; no row became `live`. Hand-read before the list (seed 91603, written down first): 40 of 40 `live` rows right by the §5 table as then read; 5 of 20 `self-write` rows are reads, none of which would be `live` if split. `live` is 0.3% of calls because most probes share a command with a doc or code read, a write, a heredoc or `$(...)`. The 77.6 MB transcript indexes in about 0.7 s. For U3: a local GET that returns a 404 page still exits 0, and `input_summary` redacts session ids, so match anchors on the raw input at build time |
-| **U3** matcher + record store | `mc/memory_provenance.py` | U1, U2 | `match()`, tag grammar, strip, sidecar append/lookup |
-| **U4** Scribe hook, report mode | 3-line call in `_write_session_memory` | U3 | records + stats (`provenance_checked`, `_unverified`, `_contradicted`, `_doc_sourced`) in `/scribe-stats`, **no text change**. Soak a week |
-| **U5** read renderer | `mc/memory_provenance_render.py` + three call sites | U1, U3 | `memory_provenance_render=true` labels legacy and new units. Read ships before write tags. **Gate (replaces U0's 50-claim sample): U1's classifier, frozen in a commit before the draw, is graded on ONE fresh draw of 100 flagged sentences: every sentence on an earlier sheet excluded, a plain proportional draw with no class floor, each row graded in its unit context. At least 90 of 100 correct. A stated default ("default ON") counts as state. No second draw and no tuning after it; a later classifier change needs its own fresh draw** |
+| **U3a** re-check at read | `mc/memory_recheck.py` | U1 | **NEXT (Dave, 2027-01-01), ahead of U3.** For a volatile `vcs` claim that names a commit, ask git now: on `origin/master`, on local `master`, on a branch only, or unknown. Pure module, git passed in as a callable, no caller. No transcript involved, so it works on legacy memory too. Reason: measured below |
+| **U3** matcher + record store | `mc/memory_provenance.py` | U1, U2 | **ON HOLD 2027-01-01, see "Measured yield" below.** `match()`, tag grammar, strip, sidecar append/lookup |
+| **U4** Scribe hook, report mode | 3-line call in `_write_session_memory` | U3 | **ON HOLD 2027-01-01, see "Measured yield" below.** records + stats (`provenance_checked`, `_unverified`, `_contradicted`, `_doc_sourced`) in `/scribe-stats`, **no text change**. Soak a week |
+| **U5** read renderer | `mc/memory_provenance_render.py` + three call sites | U1, U3a | `memory_provenance_render=true` labels legacy and new units. Read ships before write tags. **Gate (replaces U0's 50-claim sample): U1's classifier, frozen in a commit before the draw, is graded on ONE fresh draw of 100 flagged sentences: every sentence on an earlier sheet excluded, a plain proportional draw with no class floor, each row graded in its unit context. At least 90 of 100 correct. A stated default ("default ON") counts as state. No second draw and no tuning after it; a later classifier change needs its own fresh draw** |
 | **U6** condense preservation | `_validate_condense_payload` rule + integrity-check strip | U3 | must land before U7 |
 | **U7** write tags | flip `memory_provenance_mode=tag` | U4 soak, U6 | tags in new managed entries |
 | **U8** checkpointer | call in `_checkpoint_worker` | U7 | carry-forward by id |
 | **U9** mints + note route | calls in `mint_topic_node`, `memory_note_gate` | U3 | `server-event` evidence, `checked:` frontmatter |
 | **U10** Tier B citations | prompt suffix + provenance rendering | U4's unverified rate | only if Tier A leaves a large `unverified` share |
+
+**Measured yield (2027-01-01, after U2).** Two read-only counts on this
+project decided the order above.
+
+- Transcript evidence: the closing messages of 300 sessions held 77 volatile
+  claims. 0 had a counting live check by the section 5 and 6.1 rules. 26 had
+  a git read of the anchor inside a command that also read files or wrote
+  something, so it cannot count. 51 named no anchor the measuring script
+  recognised. Closing messages stand in for Scribe lines here, which name
+  commits more often; the 0 is still too low to build a store on.
+- Asking git instead: 3,280 archive entries since November 2026 held 927
+  volatile claims, 713 of them `vcs`, 395 of those with a commit git can
+  resolve in the same sentence. Of 355 claims saying a resolvable commit was
+  not pushed or not merged, 337 (95%) name only commits that are on
+  `origin/master` today. They were probably true when written. They are wrong
+  to a reader now, and no record of the original check would show that.
+
+U3 and U4 come back only if U3a plus U5's labels leave a gap that a record of
+the original check would close. U5 no longer waits for U3: an anchored commit
+gets U3a's answer, every other volatile claim gets the plain date label.
 
 ## 16. Open questions (Dave decides)
 
