@@ -23,6 +23,9 @@ decided:
 reason is `conversation_identity_changed` (agent_mail_holds_routes) first moves
 THAT thread to the session's current native id, else the release re-blocks.
 
+Every rebind moves the pull thread's seal with the snapshot, in one transaction
+(agent_mail_thread_seal); without it the receiver refuses the next reply.
+
 Server-authored only. Nothing here is reachable from a route or from an agent,
 and `validate` is not loosened: a native id change with no rollover behind it
 (no expectation, expired expectation, wrong provider, wrong session, wrong old
@@ -37,6 +40,7 @@ import time
 from typing import Any, Iterable
 
 from mc.agent_mail_target import native
+from mc.agent_mail_thread_seal import encode, reseal
 from mc.core import _log
 
 REASON = 'rollover_rebind'
@@ -86,10 +90,13 @@ def rebind(store: Any, project_id: str, session_id: str, provider: str,
             snap['native_id'] = new_native
             # Same encoding as MailWake.bind, so a later bind() of this thread
             # compares equal instead of raising continuation_binding_conflict.
-            changed += db.execute(
+            after = encode(snap)
+            moved = db.execute(
                 'UPDATE mail_continuations SET snapshot=? WHERE thread_hash=? AND snapshot=?',
-                (json.dumps(snap, sort_keys=True, separators=(',', ':')),
-                 row['thread_hash'], row['snapshot'])).rowcount
+                (after, row['thread_hash'], row['snapshot'])).rowcount
+            if moved:   # the pull receiver refuses a thread whose seal is left behind
+                reseal(db, row['thread_hash'], row['snapshot'], after, olds)
+            changed += moved
     if changed:
         _log(f'[agent-mail] {REASON}: project {project_id} session {session_id} {provider} '
              f'{len(olds)} prior id(s) -> {new_native[:12]} ({changed} thread(s))', flush=True)
@@ -120,10 +127,12 @@ def rebind_thread(store: Any, thread_hash: str, project_id: str, session_id: str
         if snap.get('native_id') == new_native:
             return True
         snap['native_id'] = new_native
+        after = encode(snap)
         changed = db.execute(
             'UPDATE mail_continuations SET snapshot=? WHERE thread_hash=? AND snapshot=?',
-            (json.dumps(snap, sort_keys=True, separators=(',', ':')),
-             thread_hash, row['snapshot'])).rowcount
+            (after, thread_hash, row['snapshot'])).rowcount
+        if changed:
+            reseal(db, thread_hash, row['snapshot'], after, ())
     if changed:
         _log(f'[agent-mail] {REASON}: released hold, project {project_id} session {session_id} '
              f'{provider} -> {new_native[:12]} (1 thread)', flush=True)

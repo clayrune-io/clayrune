@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2027-01-01] - Email replies reach long-running chats again
+
+- Replying by email to a chat that had moved to a fresh context was silently refused, and the reply waited at the mail relay. Replies are now accepted after a chat rolls over, and threads that were already stuck are repaired when the server starts. Replies still waiting at the relay are then delivered.
+
 ## [2027-01-01] - Pick Claude chats back up after a server restart (MC-1150)
 
 - Turn on **Pick chats back up after a restart** under **Settings > System > Runtime and availability** with your dashboard passcode. It is off by default and takes effect for new Claude processes as soon as you save. Turning it off before restarting can interrupt an unfinished reply.

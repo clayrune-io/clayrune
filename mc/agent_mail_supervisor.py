@@ -512,9 +512,13 @@ def _default_recovery(factory: Any, app: Any) -> Recovery:
         from mc.agent_mail_wake import MailWake
         return MailWake(factory.require_store(), enabled=_on()).process_next(app)
 
+    from mc.agent_mail_thread_seal import HealOnce
+    heal_seals = HealOnce()
+
     def wake_reconcile() -> None:
         from mc.agent_mail_wake import MailWake
         if _on():
+            heal_seals(factory.require_store())
             MailWake(factory.require_store(), enabled=True).reconcile()
 
     from mc.agent_mail_hold_alerts import sweep
