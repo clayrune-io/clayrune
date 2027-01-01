@@ -1,6 +1,7 @@
 # Memory provenance: what a volatile claim was checked against
 
-> **Status: DRAFT v1, 2026-10-29. Docs only, nothing built.** Backlog item
+> **Status: DRAFT v1, 2026-10-29. U0 built 2027-01-01 (§15); nothing an
+> agent reads has changed.** Backlog item
 > `fa57aa82`. Base `master` 1c9d2fb4. Open questions are in §16, each with a
 > recommendation; Dave decides them before U1 starts.
 >
@@ -504,12 +505,12 @@ not worth it.
 
 | unit | module | depends on | lands as |
 | --- | --- | --- | --- |
-| **U0** census + precision gate | `tools/memory-eval/provenance_census.py` | none | report: per-corpus volatile counts, 50-claim hand-graded sample, the curated-index listing. **Gate: classifier precision ≥ 0.9 on the sample before U5** |
+| **U0** census + precision gate | `tools/memory-eval/provenance_census.py` | none | **BUILT 2027-01-01.** Report: per-corpus volatile counts, 50-claim hand-graded samples, the curated-index listing. The 50-claim sample did not settle the gate: the first lexicon scored 46 of 50 on one sample and 43 of 49 on a second, 0.899 together. The gate moved to U5's row |
 | **U1** classifier | `mc/memory_claims.py` | U0's lexicon | pure functions + tests, no caller |
 | **U2** evidence index | `mc/memory_evidence.py` | none | pure over transcript lines + tests, no caller |
 | **U3** matcher + record store | `mc/memory_provenance.py` | U1, U2 | `match()`, tag grammar, strip, sidecar append/lookup |
 | **U4** Scribe hook, report mode | 3-line call in `_write_session_memory` | U3 | records + stats (`provenance_checked`, `_unverified`, `_contradicted`, `_doc_sourced`) in `/scribe-stats`, **no text change**. Soak a week |
-| **U5** read renderer | `mc/memory_provenance_render.py` + three call sites | U1, U3 | `memory_provenance_render=true` labels legacy and new units. Read ships before write tags |
+| **U5** read renderer | `mc/memory_provenance_render.py` + three call sites | U1, U3 | `memory_provenance_render=true` labels legacy and new units. Read ships before write tags. **Gate (replaces U0's 50-claim sample): U1's classifier, frozen in a commit before the draw, is graded on ONE fresh draw of 100 flagged sentences: every sentence on an earlier sheet excluded, a plain proportional draw with no class floor, each row graded in its unit context. At least 90 of 100 correct. A stated default ("default ON") counts as state. No second draw and no tuning after it; a later classifier change needs its own fresh draw** |
 | **U6** condense preservation | `_validate_condense_payload` rule + integrity-check strip | U3 | must land before U7 |
 | **U7** write tags | flip `memory_provenance_mode=tag` | U4 soak, U6 | tags in new managed entries |
 | **U8** checkpointer | call in `_checkpoint_worker` | U7 | carry-forward by id |

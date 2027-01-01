@@ -26,10 +26,9 @@ inside it is refused. No model is called. A grading sheet, a JSON report and
 the index listing quote the operator's memory: keep them out of any commit
 (the default output directory, `data/memory-eval/`, is gitignored).
 
-The lexicon is the block between the LEXICON BEGIN and LEXICON END markers.
-It has no dependency on the rest of this file, so `mc/memory_claims.py` (U1)
-can lift it whole. Its hash is stamped on every sheet, so a precision figure
-names the exact lexicon it was measured on.
+The classifier is `mc/memory_claims.py` (U1): this tool imports it and holds
+no rule of its own. That module's hash is stamped on every sheet, so a
+precision figure names the exact classifier it was measured on.
 
 Never imports `server` (see _harness.py).
 """
@@ -41,239 +40,17 @@ import random
 import re
 import sys
 from pathlib import Path
-from typing import Iterable, List, NamedTuple, Optional, Pattern, Sequence
+from typing import Iterable, List, NamedTuple, Optional, Sequence
 
-# ── LEXICON BEGIN ────────────────────────────────────────────────────────────
-# Spec section 4. A sentence is VOLATILE when it asserts a present state of
-# the system that could have changed since. Every rule below is one readable
-# line: a class, a name, a pattern, and (some) an anchor the sentence must
-# also contain. Patterns are case-SENSITIVE unless wrapped in (?i:...): a
-# case-insensitive `ON\b` matched the word "on" and flagged 67% of the archive
-# in the first census (spec 1.3). Lower-case on/off is a value only directly
-# after a state predicate and before the end of its clause (_ONOFF_LC).
+# The classifier is `mc/memory_claims.py` (U1): one copy of the lexicon, the
+# one the server will run. This file reads the vault, counts, draws and scores.
+_REPO = Path(__file__).resolve().parent.parent.parent
+if str(_REPO) not in sys.path:
+    sys.path.insert(0, str(_REPO))
 
-CLASSES = ('config', 'vcs', 'runtime', 'install', 'account', 'deploy')
-
-
-class Rule(NamedTuple):
-    cls: str
-    name: str
-    pattern: Pattern
-    anchor: Optional[Pattern]
-
-
-class Hit(NamedTuple):
-    cls: str
-    rule: str
-    start: int
-    end: int
-
-
-# "on"/"off" as a VALUE: only when the clause ends there. "is on the list",
-# "on master", "on branch X" all fail this lookahead.
-_ONOFF_LC = (r'(?:on|off)(?=\s*(?:$|[,.;:)\]]|by default\b|and\b|but\b|again\b'
-             r'|now\b|since\b|globally\b|everywhere\b))')
-
-# Present-tense state predicates (spec 4.2), used after a named config key.
-_AUX = r'(?:is|are|stays|remains|left|now|currently|still|set to|defaults? to)'
-
-_VALUE = (r'(?:(?i:true|false|enabled|disabled|unset|null|none)\b'
-          r'|\d+(?:\.\d+)?\b|ON\b|OFF\b|' + _ONOFF_LC + r')')
-
-# A commit id: 7 to 40 hex characters with at least one digit and one letter.
-_SHA = r'\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b'
-
-_VCS_ANCHOR = re.compile(
-    _SHA + r'|(?i:\b(?:branch|commits?|master|main|origin|merged?|push(?:ed)?'
-    r'|worktree|HEAD|PR|repo|rebased?)\b)')
-
-_RUNTIME_ANCHOR = re.compile(
-    r'(?i:\b(?:server|daemon|process|tunnel|cloudflared|scheduler|watcher|poller'
-    r'|worker|chromium|pane|session|job|service|bot|instance|pid\s*\d+'
-    r'|port\s*\d+)\b)|:\d{4,5}\b')
-
-_VERSION_ANCHOR = re.compile(
-    r'(?i:\b(?:cli|version|release|package|plugin|sdk|apk|build|installer'
-    r'|codex|claude|gemini|qwen|node|python|npm|playwright|chromium)\b)')
-
-
-def _rx(pattern: str) -> Pattern:
-    return re.compile(pattern)
-
-
-_RULES: Sequence[Rule] = (
-    # config — generic flag wording, no registry key needed
-    Rule('config', 'default_onoff', _rx(r'\b(?i:default|live)(?:-(?i:on|off)\b|[ :]+(?:ON|OFF)\b)'), None),
-    Rule('config', 'flag_state', _rx(
-        r'\b(?i:flag|toggle|setting|kill[- ]switch)\s+(?i:is|stays|remains|now|currently|still|left)\s+'
-        r'(?:(?i:still|now|currently)\s+)?(?:ON\b|OFF\b|(?i:enabled|disabled)\b|' + _ONOFF_LC + r')'), None),
-
-    # vcs — branch/commit state, never the event (spec 4.2)
-    Rule('vcs', 'local_only', _rx(r'\b(?i:local|branch)[- ](?i:only)\b'), _VCS_ANCHOR),
-    Rule('vcs', 'unpushed', _rx(r'\b(?i:un-?pushed|unmerged|uncommitted)\b'), None),
-    Rule('vcs', 'not_pushed', _rx(
-        r"(?i:\b(?:not|never|isn't|aren't|hasn't|haven't)\s+(?:yet\s+)?(?:been\s+)?"
-        r'(?:pushed|merged|committed|landed|rebased)\b)'), _VCS_ANCHOR),
-    Rule('vcs', 'ahead_behind', _rx(r'\b\d+\s+(?i:commits?\s+)?(?i:ahead|behind)\b'), _VCS_ANCHOR),
-    Rule('vcs', 'push_pending', _rx(
-        r'(?i:\b(?:awaiting|pending|needs?|waiting (?:for|on)|ready (?:to|for))\s+'
-        r'(?:a\s+|the\s+)?(?:push|merge|rebase)\b'
-        r'|\b(?:push|merge)\s+(?:is\s+)?(?:still\s+)?(?:pending|blocked|held|outstanding|half-done)\b)'), None),
-    Rule('vcs', 'is_merged', _rx(
-        r'(?i:\b(?:is|are|now|already|still)\s+(?:now\s+|already\s+|still\s+)?'
-        r'(?:merged|pushed|landed|in sync with origin|on (?:origin/)?master|on origin\b'
-        r'|up[- ]to[- ]date with (?:origin|master))\b)'), _VCS_ANCHOR),
-    Rule('vcs', 'tree_state', _rx(
-        r'(?i:\bworking tree\s+(?:is\s+)?(?:still\s+)?(?:clean|dirty)\b'
-        r'|\bunresolved\s+(?:merge\s+)?conflicts?\b|\bmid-merge\b'
-        r'|\bmerge\s+(?:is\s+)?(?:left\s+)?(?:half-done|in progress|unfinished)\b)'), None),
-    Rule('vcs', 'on_branch', _rx(
-        r'(?i:\b(?:sits|lives|stays|remains|parked|is|are|left)\s+(?:only\s+)?on\s+'
-        r'(?:its\s+own\s+|a\s+|the\s+|own\s+)?(?:feature\s+)?branch\b)'), None),
-
-    # runtime — what is running right now
-    Rule('runtime', 'is_running', _rx(
-        r'(?i:\b(?:is|are|still|currently|now)\s+(?:still\s+|currently\s+|now\s+|already\s+|not\s+)?'
-        r'(?:running|up(?!\s+to\b|-to)|down(?!\s+to\b)|dead|hung|stuck|alive|listening|stopped'
-        r'|offline|online|crashed|paused|unreachable|unresponsive)\b)'), _RUNTIME_ANCHOR),
-    Rule('runtime', 'old_code', _rx(r'(?i:\brunning\s+(?:the\s+)?(?:old|stale|outdated|new)\s+code\b)'), None),
-    Rule('runtime', 'restart_needed', _rx(
-        r'(?i:\b(?:needs?|requires?|awaiting|awaits|pending)\s+(?:a\s+|the\s+|one\s+)?'
-        r'(?:server\s+|full\s+|hard\s+)?restart\b'
-        r'|\brestart\s+(?:is\s+)?(?:still\s+)?(?:needed|required|pending|outstanding|owed)\b'
-        r"|\b(?:not|hasn't|has not|haven't)\s+(?:yet\s+)?(?:been\s+)?restarted\b"
-        r'|\b(?:takes? effect|live|active|applies)\s+(?:only\s+)?(?:after|on|at)\s+'
-        r'(?:the\s+|a\s+)?(?:next\s+)?(?:server\s+)?restart\b)'), None),
-    Rule('runtime', 'holds_lock', _rx(
-        r'(?i:\b(?:holds?|holding)\s+(?:the\s+|a\s+)?(?:lock|port|file handle)\b)'), _RUNTIME_ANCHOR),
-    Rule('runtime', 'listening_on', _rx(r'(?i:\b(?:listening|bound)\s+on\s+(?:port\s+)?:?\d{2,5}\b)'), None),
-
-    # install — what is on the machine, and at which version
-    Rule('install', 'installed', _rx(
-        r"(?i:\b(?:is|are|isn't|aren't|not|now|already|still|currently)\s+"
-        r'(?:not\s+|now\s+|already\s+|currently\s+|yet\s+)?(?:installed|uninstalled)\b)'), None),
-    Rule('install', 'version_is', _rx(
-        r'(?i:\b(?:is|are|now|currently|still)\s+(?:(?:now|currently|still|at|on|running)\s+){0,2}'
-        r'(?:v\d+(?:\.\d+)+|\d+\.\d+\.\d+)\b(?!\s*(?:ms|s|kb|mb|gb|x)\b|%)'
-        r'|\b(?:installed|current)\s+version\s+(?:is|=|:)\s*v?\d+(?:\.\d+)+)'), _VERSION_ANCHOR),
-    Rule('install', 'tool_missing', _rx(
-        r'(?i:\b(?:playwright|node_modules|chromium|ffmpeg|cloudflared|pyright'
-        r'|[\w.@/-]+\s+(?:cli|plugin|package|module|binary|extension|dependency))\s+'
-        r'(?:is|are|looks?)\s+(?:still\s+|now\s+|not\s+)?'
-        r'(?:missing|absent|present|available|unavailable|outdated|up to date|not found|retired|removed)\b)'), None),
-
-    # account — credentials, sign-ins, allowances
-    Rule('account', 'credential_state', _rx(
-        r'(?i:\b(?:token|credentials?|api key|app password|password|cookies?|login|oauth'
-        r'|allowance|quota|credits?|subscription|trial|certificate'
-        r'|(?:usage|weekly|daily|rate|session|5-hour)\s+limit)\s+'
-        r'(?:(?:is|are|has|have|now|still|currently|already)\s+){0,2}'
-        r'(?:expired|dead|revoked|invalid|exhausted|depleted|used up|rate[- ]limited|capped'
-        r'|lapsed|reached|hit)\b)'), None),
-    Rule('account', 'signed_in', _rx(
-        r"(?i:\b(?:is|are|isn't|aren't|not|already|still|currently|stays|remains|now)\s+"
-        r'(?:signed|logged)[ -](?:in|out)\b)'), None),
-    Rule('account', 'vault_locked', _rx(
-        r'(?i:\bvault\s+(?:(?:is|stays|still|remains|currently|now)\s+){0,2}(?:locked|unlocked)\b)'), None),
-    Rule('account', 'account_state', _rx(
-        r'(?i:\b(?:account|profile|membership|enrollment)\s+(?:is|are)\s+(?:still\s+|now\s+)?'
-        r'(?:suspended|banned|locked|flagged|restricted|verified|approved|active|pending|under review)\b)'), None),
-
-    # deploy — what is released, live, or waiting on a store
-    Rule('deploy', 'latest_version', _rx(
-        r'(?i:\bv?\d+\.\d+(?:\.\d+)*\b[^.;]{0,20}?\b(?:is|are)\s+(?:the\s+|now\s+the\s+|still\s+the\s+)?'
-        r'(?:latest|current|newest|live)\b'
-        r'|\b(?:latest|newest)\s+(?:release|version|build|tag|apk|installer)\s+(?:is|=|:)\s)'), None),
-    Rule('deploy', 'is_deployed', _rx(
-        r"(?i:\b(?:is|are|now|currently|still|already|not yet|not|isn't|aren't)\s+"
-        r'(?:yet\s+|now\s+|already\s+|still\s+)?(?:deployed|published|released|in production|live)\b(?!-)'
-        r"|\b(?:not yet|not|isn't|aren't|hasn't)\s+(?:been\s+)?shipped\b"
-        r'|\b(?:unreleased|undeployed|unpublished)\b)'), None),
-    Rule('deploy', 'site_shows', _rx(
-        r'(?i:\b(?:site|homepage|landing page|clayrune\.(?:io|com|dev|ai)|store listing|listing'
-        r'|download link|release page)\s+(?:(?:still|currently|now)\s+)?'
-        r'(?:shows?|serves?|points? to|links? to|returns?|404s)\b)'), None),
-    Rule('deploy', 'in_review', _rx(
-        r"(?i:\b(?:awaiting|pending|blocked on|stuck in|waiting (?:on|for)|in|under)\s+"
-        r"(?:(?:external|beta|apple(?:'s)?|google(?:'s)?|app store|play store|play|testflight|app)\s+){1,3}"
-        r'(?:review|approval)\b)'), None),
-)
-
-
-def config_rules(config_keys: Iterable[str]) -> List[Rule]:
-    """Rules for named config keys. The key list is INJECTED (spec 4.4) so the
-    lexicon tracks the code's own registry. One-word keys ("port") are left
-    out: they are ordinary words in prose."""
-    keys = sorted({k for k in config_keys if '_' in k}, key=lambda k: (-len(k), k))
-    if not keys:
-        return []
-    key = r'(?<![\w-])[`"\']?(?:' + '|'.join(re.escape(k) for k in keys) + r')[`"\']?'
-    return [
-        Rule('config', 'key_eq', _rx(key + r'\s*=\s*[`"\']?[\w.-]+'), None),
-        Rule('config', 'key_colon', _rx(
-            key + r'\s*:\s*[`"\']?(?:(?i:true|false|null)\b|\d+\b|ON\b|OFF\b|"[^"]*")'), None),
-        Rule('config', 'key_state', _rx(
-            key + r'(?:\s*\([^)]{0,30}\))?\s+(?i:' + _AUX + r')(?:\s+(?i:' + _AUX + r'))?\s+[`"\']?'
-            + _VALUE), None),
-        Rule('config', 'key_bare', _rx(key + r'\W{1,3}(?:ON|OFF)\b'), None),
-    ]
-
-
-# A match is not an assertion of present state when one of these comes just
-# before it: a condition, a modal, a purpose, or a generic ("any branch that
-# is not pushed"). Spec 4.2 wants a present-tense or unqualified predicate.
-_HEDGE = re.compile(
-    r"(?i:\b(?:if|when|whenever|unless|until|once|whether|while|in case|so that"
-    r"|would|should|must|could|might|may|will|shall|won't|to be|ensure[sd]?"
-    r"|make sure|verif(?:y|ies)|assum\w+|expect\w*|want\w*|where|whose|any|every"
-    r"|each)\b)")
-_HEDGE_WINDOW = 60
-
-# A state told as history is not a present state.
-_PAST = re.compile(r'(?i:\b(?:was|were|had|been|used to|previously|formerly|at the time)\b)')
-_PAST_WINDOW = 30
-
-_QUOTES = '"\u201c\u201d'
-
-
-def _asserted(sentence: str, start: int) -> bool:
-    if _HEDGE.search(sentence, max(0, start - _HEDGE_WINDOW), start):
-        return False
-    if _PAST.search(sentence, max(0, start - _PAST_WINDOW), start):
-        return False
-    # Inside a double-quoted span: somebody's words, not this note's claim.
-    if sum(sentence.count(q, 0, start) for q in _QUOTES) % 2 == 1:
-        return False
-    return True
-
-
-def classify(sentence: str, key_rules: Sequence[Rule] = ()) -> List[Hit]:
-    """Every volatile-claim hit in one sentence, in rule order; [] when the
-    sentence is durable. Pure. `key_rules` is `config_rules(<registry keys>)`."""
-    text = sentence.strip()
-    if not text or text.endswith('?'):
-        return []
-    hits: List[Hit] = []
-    rules: Sequence[Rule] = (list(key_rules) if '_' in text else []) + list(_RULES)
-    for rule in rules:
-        if rule.anchor is not None and not rule.anchor.search(text):
-            continue
-        for m in rule.pattern.finditer(text):
-            if _asserted(text, m.start()):
-                hits.append(Hit(rule.cls, rule.name, m.start(), m.end()))
-                break
-    return hits
-
-
-def primary_class(hits: Sequence[Hit]) -> Optional[str]:
-    """The one class a sentence is filed under: the first in CLASSES order."""
-    found = {h.cls for h in hits}
-    for cls in CLASSES:
-        if cls in found:
-            return cls
-    return None
-
-# ── LEXICON END ──────────────────────────────────────────────────────────────
+from mc import memory_claims  # noqa: E402
+from mc.memory_claims import (  # noqa: E402,F401  (re-exported: the tests and sheets use these names)
+    CLASSES, Rule, classify, config_rules, primary_class, split_sentences)
 
 
 GRADING_RULE = ('A flagged sentence is correct if it asserts a present state of '
@@ -281,7 +58,6 @@ GRADING_RULE = ('A flagged sentence is correct if it asserts a present state of 
 GATE = 0.9
 CLASS_FLOOR = 5          # sample at least this many claims of each class
 CONTEXT_CAP = 1500       # characters of unit context on a grading sheet
-MIN_SENTENCE_CHARS = 15
 
 INDEX_FILE = 'MEMORY.md'
 ARCHIVE_FILE = 'MEMORY_ARCHIVE.md'
@@ -298,11 +74,11 @@ CORPUS_LABEL = {
 
 
 def lexicon_hash() -> str:
-    """sha256 of this file's lexicon block, so a sheet names what it measured."""
-    src = Path(__file__).read_text(encoding='utf-8')
-    begin = src.index('# ── LEXICON BEGIN')
-    end = src.index('# ── LEXICON END')
-    return hashlib.sha256(src[begin:end].encode('utf-8')).hexdigest()[:16]
+    """sha256 of the classifier module, rules and sentence splitter both, so a
+    sheet names what it measured. Read as text: the same commit hashes the
+    same under either line ending."""
+    src = Path(memory_claims.__file__).read_text(encoding='utf-8')
+    return hashlib.sha256(src.encode('utf-8')).hexdigest()[:16]
 
 
 # ── config-key registry, read from source without importing it ──────────────
@@ -348,13 +124,6 @@ class Unit(NamedTuple):
     line: int          # 1-based line in the file (index and entry corpora)
 
 
-_FENCE = re.compile(r'```.*?```', re.S)
-_COMMENT = re.compile(r'<!--.*?-->', re.S)
-_SENT_SPLIT = re.compile(
-    r'(?<=[.!?])\s+(?=[A-Z0-9`\[("\'*_>-])|;\s+|\s*\n\s*|\s+\|\|\s+|\s+_why:_\s+')
-_LEAD = re.compile(r'^(?:[-*+>]\s+|#{1,6}\s+|\d+\.\s+)+')
-_TABLE_RULE = re.compile(r'^\|?[\s:|-]+\|?$')
-_MINT_HEADER = re.compile(r'^\*\*(?:Trigger|Date|Artifact):\*\*')
 _ENTRY_START = re.compile(r'^- \[')
 _ENTRY = re.compile(
     r'^- \[(?P<date>\d{4}-\d{2}-\d{2})[^\]]*\]\s*'
@@ -364,22 +133,6 @@ _FM_KEY = re.compile(r'^([A-Za-z_]+):\s*(.*)$')
 # Frontmatter values that are the note's own statements. `expires_when` is a
 # condition and `triggers` a keyword list: neither is a claim.
 _FM_CLAIM_KEYS = ('description', 'subject', 'position', 'reason')
-
-
-def split_sentences(text: str) -> List[str]:
-    """Sentences of a unit, in order, deduped. Fenced code is not prose."""
-    text = _COMMENT.sub(' ', _FENCE.sub(' ', text))
-    out: List[str] = []
-    seen = set()
-    for piece in _SENT_SPLIT.split(text):
-        s = _LEAD.sub('', piece.strip())
-        s = re.sub(r'\s+', ' ', s).strip()
-        if (len(s) < MIN_SENTENCE_CHARS or _TABLE_RULE.match(s)
-                or _MINT_HEADER.match(s) or len(s.split()) < 3 or s in seen):
-            continue
-        seen.add(s)
-        out.append(s)
-    return out
 
 
 def _read(path: Path) -> str:
@@ -401,6 +154,8 @@ def _entries(path: Path, corpus: str) -> List[Unit]:
         m = _ENTRY.match(raw)
         date = m.group('date') if m else ''
         body = m.group('body') if m else raw[2:]
+        if m and m.group('title') is None and body.startswith('**') and '**' not in body[2:]:
+            body = ''      # a title cut at its first line break: all prompt, no summary
         units.append(Unit(corpus, f'{path.name}#{len(units) + 1}', date, body,
                           raw[:CONTEXT_CAP], start))
 
@@ -575,14 +330,18 @@ def _norm(sentence: str) -> str:
 
 def _unique(claims: Iterable[Claim], excluded: set) -> List[Claim]:
     """One claim per distinct sentence (the archive holds the same summary as
-    a live entry and again as its reconciled one), minus `excluded`."""
+    a live entry and again as its reconciled one), minus `excluded`. A
+    sentence that holds an excluded one, or is a part of one, is left out
+    too: a splitter change cuts the same graded text at different points."""
     seen = set(excluded)
+    graded = sorted(excluded)
     out = []
     for c in claims:
         k = _norm(c.sentence)
-        if k not in seen:
-            seen.add(k)
-            out.append(c)
+        if k in seen or any(g in k or k in g for g in graded):
+            continue
+        seen.add(k)
+        out.append(c)
     return out
 
 

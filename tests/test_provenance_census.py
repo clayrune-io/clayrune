@@ -12,7 +12,9 @@ What these tests pin:
     local only" is state;
   * the same seed draws the same sheet, byte for byte;
   * the scoring arithmetic, and that an unfinished sheet has no precision;
-  * a run leaves the memory directory byte-identical.
+  * a run leaves the memory directory byte-identical;
+  * the classifier is `mc/memory_claims.py` (U1), imported, never copied. Its
+    own rules are tested in tests/test_memory_claims.py.
 
 Every fixture is invented text. No real memory is read.
 """
@@ -148,6 +150,7 @@ ARCHIVE = """## Archived Session Log
 - [2026-01-03] **Tidy the docs** — Moved three files on the docs shelf; nothing else changed in this pass.
 - [2026-01-04] **Ship the widget** _(live)_ — Merged abc1234 into master and pushed.
 continuation line says the server needs a restart to load it.
+- [2026-01-09] **Context: the widget mail is live (abc1234 done). tools/widget.py
 """
 SESSION_LOG = """<!-- clayrune:managed:begin -->
 ## Session Log
@@ -214,12 +217,14 @@ def test_the_census_counts_units_and_sentences_per_corpus(pc, vault):
     units = pc.read_vault(vault)
     rows = pc.census(units, pc.claims_of(units, pc.config_rules(KEYS)))
     flagged = {k: (r['units'], r['units_flagged']) for k, r in rows.items()}
-    assert flagged == {'archive': (3, 2), 'session_log': (1, 1), 'index': (3, 1),
+    assert flagged == {'archive': (4, 2), 'session_log': (1, 1), 'index': (3, 1),
                        'topic': (1, 1), 'mint': (1, 1), 'position': (1, 1)}
     # Entry 1's bold title is a question about the server; a title is the
     # prompt, not a claim, so only the local-only sentence counts.
     assert rows['archive']['sentences_by_class']['runtime'] == 1   # the continuation line
     assert rows['archive']['sentences_by_class']['vcs'] == 1
+    # Entry 4 is a title cut at its first line break: all prompt, no summary.
+    assert rows['archive']['sentences_by_class']['deploy'] == 0
     # The watermark comment and the fenced block are not prose.
     assert rows['session_log']['sentences_by_class']['runtime'] == 0
     assert rows['topic']['sentences_by_class'] == {
@@ -289,6 +294,34 @@ def test_a_new_round_excludes_what_was_already_graded(pc, tmp_path):
     seen = {r['sentence'] for r in first['claims'] + first['unflagged']}
     assert not seen & {r['sentence'] for r in second['claims'] + second['unflagged']}
     assert second['meta']['excluded_sentences'] == 30
+
+
+def test_a_sentence_cut_differently_still_counts_as_graded(pc, tmp_path):
+    # An earlier sheet graded two pieces. A later splitter keeps the first as
+    # part of a longer sentence and cuts the second shorter: both were graded.
+    earlier = tmp_path / 'earlier.json'
+    earlier.write_text(json.dumps({'claims': [
+        {'sentence': 'Commit abc0001f is local only.'},
+        {'sentence': 'The vault is locked for run 2. Build 2 is stuck in App Store review.'}]}),
+        encoding='utf-8')
+    d = tmp_path / 'v'
+    d.mkdir()
+    (d / 'MEMORY_ARCHIVE.md').write_text(
+        '- [2026-02-01] **T** — The widget is rebuilt; Commit abc0001f is local only. and more; '
+        'Build 2 is stuck in App Store review.; Commit abc0003f is local only.\n', encoding='utf-8')
+    claims = pc.claims_of(pc.read_vault(d), ())
+    assert sum(1 for c in claims if c.cls) == 3
+    sheet = pc.draw_sheet(claims, 10, seed=1, floor=0, excluded=pc.excluded_keys([earlier]))
+    assert [r['sentence'] for r in sheet['claims']] == ['Commit abc0003f is local only.']
+
+
+def test_the_tool_holds_no_rule_of_its_own(pc):
+    from mc import memory_claims
+    assert pc.classify is memory_claims.classify
+    assert pc.split_sentences is memory_claims.split_sentences
+    source = (PROJECT_ROOT / 'mc' / 'memory_claims.py').read_text(encoding='utf-8')
+    assert pc.lexicon_hash() == hashlib.sha256(source.encode('utf-8')).hexdigest()[:16]
+    assert 'Rule(' not in (EVAL_DIR / 'provenance_census.py').read_text(encoding='utf-8')
 
 
 # ── scoring ─────────────────────────────────────────────────────────────────

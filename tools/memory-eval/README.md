@@ -85,11 +85,17 @@ memory.** Keep them in `data/memory-eval/` (the default, gitignored),
 `_scratch/` or a journal, never in a commit. `tests/test_provenance_census.py`
 uses invented text only.
 
-The lexicon is the block between the `LEXICON BEGIN` and `LEXICON END`
-markers and depends on nothing else in the file, so the runtime classifier
-(`mc/memory_claims.py`, U1) can lift it. Patterns are case-sensitive unless
-wrapped in `(?i:...)`: the first census flagged 67% of the archive because a
-case-insensitive `ON\b` matched the word "on".
+The probe holds no rule of its own. The classifier and the sentence splitter
+are `mc/memory_claims.py` (U1), the module the server will run, and the hash
+stamped on a sheet is that file's. Its rules are tested in
+`tests/test_memory_claims.py`; `trace()` there shows, for one sentence, every
+rule that matched and the guard that discounted it. Patterns are
+case-sensitive unless wrapped in `(?i:...)`: the first census flagged 67% of
+the archive because a case-insensitive `ON\b` matched the word "on".
+
+`--exclude-sheet` also leaves out a sentence that contains an earlier-sheet
+sentence or is part of one, because a splitter change cuts the same graded
+text at different points. `--class-floor 0` gives a plain proportional draw.
 
 ## NEVER import `server` from a probe
 
