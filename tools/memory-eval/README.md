@@ -52,6 +52,45 @@ already ARE that vault shape" as a live miss. That block is harness
 boilerplate, not the user, and `tests/test_fact_canary_probe.py` pins the
 regression.
 
+## How much of the vault is a volatile claim (`provenance_census.py`, MC-916 U0)
+
+`docs/MEMORY_PROVENANCE_SPEC.md` labels a memory sentence that asserts a
+present state of the system ("abc123 is local only", "the server needs a
+restart"), and gates that label on measured precision (section 15, row U0).
+This probe is the measurement. It reads the memory directory and writes
+nothing there; an output path inside it is refused. It calls no model.
+
+```bash
+python tools/memory-eval/provenance_census.py              # units and sentences flagged, per corpus and claim class
+python tools/memory-eval/provenance_census.py --index      # volatile lines of the curated MEMORY.md (spec section 10)
+python tools/memory-eval/provenance_census.py --sample 50 --seed 916 --unflagged 30 --sheet <path>
+python tools/memory-eval/provenance_census.py --score <path>   # precision against the 0.9 gate
+```
+
+The gate is only as honest as the grading, so the order matters: write the
+grading rule down, freeze the lexicon (commit it; its hash is stamped on the
+sheet), draw the sample, then grade every row by reading it in context. Set
+each `grade` to `correct` or `incorrect` (`volatile` or `durable` for the
+unflagged rows, which are a rough recall read and not part of the gate). A
+sheet with a blank grade has no precision. **After a lexicon change, draw a
+new seed with `--exclude-sheet <every earlier sheet>`**: a precision figure
+from a sample the lexicon was tuned against measures nothing.
+
+The sample takes at least five claims of each class so a rare class is not
+graded on one row. That over-draws rare classes, so `--score` prints the
+plain precision (the gate figure) and a class-weighted estimate beside it.
+
+**A sheet, the JSON report and the `--index` listing quote the operator's
+memory.** Keep them in `data/memory-eval/` (the default, gitignored),
+`_scratch/` or a journal, never in a commit. `tests/test_provenance_census.py`
+uses invented text only.
+
+The lexicon is the block between the `LEXICON BEGIN` and `LEXICON END`
+markers and depends on nothing else in the file, so the runtime classifier
+(`mc/memory_claims.py`, U1) can lift it. Patterns are case-sensitive unless
+wrapped in `(?i:...)`: the first census flagged 67% of the archive because a
+case-insensitive `ON\b` matched the word "on".
+
 ## NEVER import `server` from a probe
 
 `_harness.py` wires `mc.memory` directly. Use it. The old `scorer_ab.py` called
