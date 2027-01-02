@@ -722,7 +722,7 @@ def _refuse_project_path_in_install_dir(candidate_path: str, previous_path):
     Blocks a project's workspace from being the running Clayrune install's own
     source tree (or anywhere under it) — see the CLAUDE.md UPDATES-MUST-NEVER-
     BE-BLOCKED task and `allow_project_in_install_dir`'s docstring in
-    server.py's config defaults. Root-caused 2026-09-14 (Amit): nothing ever
+    server.py's config defaults. Root-caused 2026-09-14 (user report): nothing ever
     stopped `project_path` from pointing there, an agent dispatched against
     that project did real feature work, and Settings -> Update Clayrune came
     up permanently "Blocked: local changes" with no self-service way out for

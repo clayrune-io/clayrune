@@ -4,13 +4,13 @@
  *
  * WHY THIS EXISTS
  * ----------------
- * Real case, 2026-09-14 (Amit): a dirty working tree left this row stuck on
+ * Real case, 2026-09-14 (user report): a dirty working tree left this row stuck on
  * "Blocked: Local changes... Stash or commit first." with NO path forward for
  * someone who doesn't use git — updates must never be blocked for a
  * non-developer. The fix adds a self-service "Set aside local changes and
  * update" button (POST /api/system/update {stash:true}) plus a warning when a
  * project's workspace points at the install directory itself (the root cause
- * of Amit's case — see mc/blueprints/project_routes.py's
+ * of that case — see mc/blueprints/project_routes.py's
  * _refuse_project_path_in_install_dir).
  *
  * This smoke pins the UI side of that fix:
@@ -54,7 +54,7 @@ const CLEAN_STATUS = {
 const DIRTY_STATUS = {
   ...CLEAN_STATUS,
   behind: 3, update_available: false, has_local_changes: true,
-  projects_in_install_dir: [{ id: 'amit_proj', name: "Amit's Clayrune" }],
+  projects_in_install_dir: [{ id: 'sample_proj', name: "Sample Clayrune" }],
 };
 
 let statusBody = CLEAN_STATUS;
@@ -163,7 +163,7 @@ try {
     ? ok('dirty tree: "Set aside local changes and update" button is shown')
     : fail('stash button not shown on a dirty tree — no self-service path for a non-developer');
   const warningText = await page.textContent('#update-install-dir-warning');
-  /Amit's Clayrune/.test(warningText)
+  /Sample Clayrune/.test(warningText)
     ? ok(`install-dir warning names the offending project: "${warningText.trim().slice(0, 80)}..."`)
     : fail(`install-dir warning missing/wrong: "${warningText}"`);
 

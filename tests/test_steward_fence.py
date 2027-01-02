@@ -383,7 +383,7 @@ def test_fence_blocks_edits_to_its_own_source(path):
         assert d.blocked, f"{tool} to {path} must be fenced (fence supply chain)"
 
 
-# ── Install-dir project-boundary guard (2026-09-14, Amit's "update blocked"
+# ── Install-dir project-boundary guard (2026-09-14, a user's "update blocked"
 #    report) ────────────────────────────────────────────────────────────────
 # Root cause: a project's workspace pointed at the running Clayrune install's
 # own source tree, so an agent dispatched there did real feature work IN the

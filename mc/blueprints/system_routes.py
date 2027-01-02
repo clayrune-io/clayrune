@@ -2415,7 +2415,7 @@ def system_update_status():
         'ahead': ahead,
         'has_local_changes': has_local_changes,
         'update_available': behind > 0 and not has_local_changes and ahead == 0,
-        # Settings warning (2026-09-14, Amit's "update blocked" report): a
+        # Settings warning (2026-09-14, a user's "update blocked" report): a
         # project whose workspace is this install's own source tree is how an
         # agent ends up editing Clayrune itself and freezing self-updates.
         # project_routes.update_project blocks NEW assignments of this kind
@@ -2655,7 +2655,7 @@ def system_update():
     changed. Does NOT auto-restart — the UI prompts the user separately.
 
     Body: {"stash": true} — self-service path for a dirty tree (2026-09-14,
-    Amit's "Blocked" report). A non-developer has no way to run `git stash`
+    a user's "Blocked" report). A non-developer has no way to run `git stash`
     themselves, so a dirty tree used to freeze updates forever with no path
     forward except asking someone who can use git. Human-only, same guard as
     every other update/config action: an agent must never silently discard or

@@ -84,7 +84,7 @@ def _load_config():
         'projects_base': str(Path.home()),
         'auto_workspace_base': str(projects_folder()),
         # Off by default: a project's workspace folder must never be the
-        # running install's own source tree (2026-09-14, Amit's "Blocked
+        # running install's own source tree (2026-09-14, a user's "Blocked
         # update" report — root cause was a project pointed there with
         # nothing to stop it, so an agent ended up editing Clayrune's own
         # code). A source-checkout dev box (this one included) legitimately

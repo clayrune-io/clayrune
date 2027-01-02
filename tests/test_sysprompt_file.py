@@ -1,7 +1,7 @@
 """Regression: agent dispatch must not crash on Windows when the system
 prompt exceeds cmd.exe's 8191-char limit.
 
-Symptom Amit's user reported: after a transcript-too-large auto-fresh
+Symptom a user reported: after a transcript-too-large auto-fresh
 fallback, the new dispatch died with "The command line is too long" +
 rc=1. Root cause: every dispatch site passed context inline as
 `--append-system-prompt <context>`, and a multi-KB context

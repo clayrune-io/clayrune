@@ -1,5 +1,5 @@
 """Regression tests for the self-service "set aside local changes and update"
-path on /api/system/update (2026-09-14, Amit's "Blocked" report).
+path on /api/system/update (2026-09-14, a user's "Blocked" report).
 
 Before this, a dirty working tree left Settings -> Update Clayrune
 permanently disabled ("Blocked: Local changes... Stash or commit first.")
@@ -174,7 +174,7 @@ class TestDirtyTreeStash:
 class TestInstallDirWarning:
     """GET /api/system/update/status surfaces which projects (if any) have a
     project_path inside the install dir — the Settings-UI warning banner
-    that tells a human about exactly the state Amit's report was caused by,
+    that tells a human about exactly the state that report was caused by,
     instead of leaving it silent (2026-09-14)."""
 
     def test_no_projects_in_install_dir_empty(self, client, lab, monkeypatch):
@@ -190,14 +190,14 @@ class TestInstallDirWarning:
         from mc.blueprints import system_routes as sr
         co = lab['checkout']
         monkeypatch.setattr(sr, 'load_projects', lambda: [
-            {'id': 'amit_proj', 'name': "Amit's Clayrune", 'project_path': str(co)},
+            {'id': 'sample_proj', 'name': "Sample Clayrune", 'project_path': str(co)},
             {'id': 'other', 'project_path': str(co.parent / 'unrelated')},
         ])
         r = client.get('/api/system/update/status')
         assert r.status_code == 200
         hits = r.get_json()['projects_in_install_dir']
         assert len(hits) == 1
-        assert hits[0]['id'] == 'amit_proj'
+        assert hits[0]['id'] == 'sample_proj'
 
     def test_nested_path_under_install_dir_is_reported(self, client, lab, monkeypatch):
         from mc.blueprints import system_routes as sr

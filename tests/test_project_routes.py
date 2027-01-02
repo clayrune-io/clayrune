@@ -438,7 +438,7 @@ def test_create_project_duplicate_path_409(client):
     assert 'already used' in r.get_json()['error']
 
 
-# ── project_path vs. the install directory (2026-09-14, Amit's "update
+# ── project_path vs. the install directory (2026-09-14, a user's "update
 #    blocked" report) — root cause was this exact field, unguarded ─────────
 
 def _install_dir(client, monkeypatch):
